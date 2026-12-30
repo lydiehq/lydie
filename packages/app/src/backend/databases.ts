@@ -1,7 +1,8 @@
 // A view window for the local backend (the store's live view), with optimistic paint for value
 // edits.
 import type { DatabaseProperty, ViewResult } from "@lydie/contract";
-import type { DatabaseViewItem, DatabaseViewParams } from "@lydie/plugin-api/core";
+import type { ViewParams } from "@lydie/contract/collection";
+import type { DatabaseViewItem } from "@lydie/plugin-api/core";
 import { queries, rowKey } from "@lydie/store";
 import type { LiveQuery, Store } from "@lydie/store";
 
@@ -29,7 +30,7 @@ export type PropertyIndex = { byId: Map<string, DatabaseProperty> };
 
 export function liveView(
   store: Store,
-  params: DatabaseViewParams,
+  params: ViewParams,
   index: PropertyIndex,
 ): LiveQuery<DatabaseViewItem> {
   const view = store.liveView(params) as unknown as LiveQuery<DatabaseViewItem>;

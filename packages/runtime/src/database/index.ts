@@ -47,6 +47,7 @@ export {
   runView,
   scalarsOf,
   sortRank,
+  TITLE_SEPARATOR,
   toViewRow,
   viewSummaries,
 } from "./view.ts";

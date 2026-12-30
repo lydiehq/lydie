@@ -72,7 +72,7 @@ const row = (i: number): ViewRow => ({
 });
 const rows = Array.from({ length: COUNT }, (_, i) => row(i));
 
-function setup(count = COUNT) {
+function setup(count = COUNT, shown = view) {
   const handles = new Map<string, unknown>();
   const executed: [string, unknown][] = [];
   const backend = {
@@ -124,8 +124,8 @@ function setup(count = COUNT) {
       <HostProvider host={host}>
         <ViewProvider
           definition={definition}
-          savedView={view}
-          view={view}
+          savedView={shown}
+          view={shown}
           overlay={{}}
           overlayKey="overlay"
           params={{ databaseId: "db", viewId: "v" }}
@@ -195,8 +195,8 @@ test("a long column renders the cards near its viewport, and more as it scrolls"
 test("a card dragged within its column lands where the line was, whichever way it went", async () => {
   // Cards 72 px high and 6 apart: the middle of card n is at 78n + 36.
   const between = (n: number) => 78 * n + 36 + 39;
-  const drop = async (moving: number, y: number) => {
-    const { executed } = setup(4);
+  const drop = async (moving: number, y: number, shown = view) => {
+    const { executed } = setup(4, shown);
     await act(async () => {});
     const list = screen.getByTestId("column-cards");
     const data = JSON.stringify({ row: row(moving), key: "Todo", sub: null });
@@ -219,6 +219,10 @@ test("a card dragged within its column lands where the line was, whichever way i
   expect(await drop(0, between(1))).toEqual(["database.moveRow before r2"]);
   expect(await drop(3, between(0))).toEqual(["database.moveRow before r1"]);
   expect(await drop(1, between(3))).toEqual(["database.moveRow after r3"]);
+  // The property it is sorted by is deleted: the cards are in their own order.
+  const sorts = [{ propertyId: "gone", direction: "asc" as const }];
+  const unsorted = { ...view, config: { ...view.config, sorts } };
+  expect(await drop(0, between(1), unsorted)).toEqual(["database.moveRow before r2"]);
   // On either side of itself it stays: nothing to write, or to undo.
   expect(await drop(1, between(0))).toEqual([]);
   expect(await drop(1, between(1))).toEqual([]);

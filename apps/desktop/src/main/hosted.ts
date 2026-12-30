@@ -505,7 +505,12 @@ export class HostedManager {
       runtime: parts.runtime,
       blob,
       events: hub,
-      info: { mode: "synced", workspaceId: scope.workspaceId, persistent: true },
+      info: {
+        mode: "synced",
+        userId: parts.user.id,
+        workspaceId: scope.workspaceId,
+        persistent: true,
+      },
       status: {
         get: () => parts.backendStatus.get(),
         subscribe: (listener) => parts.backendStatus.subscribe(listener),

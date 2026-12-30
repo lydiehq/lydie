@@ -22,6 +22,8 @@ export type ViewParams = {
   me?: string | null;
   // The user's local date (YYYY-MM-DD) for relative date filters; default the device's.
   today?: string;
+  // The IANA time zone whose days created and updated times fall on; default the device's.
+  timeZone?: string;
   // Also compute the view's summaries (`config.summaries`): on the meta item over the whole view,
   // and on each group when the view is grouped but not sub-grouped. A backend may leave some or
   // all out; compute those from the rows.

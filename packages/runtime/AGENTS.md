@@ -223,7 +223,7 @@ rollupTarget(relation, targetId, ctx), isComputed(type), MAX_HOPS
 planRelated(properties, { targets, schemas }) → RelatedPlan   // relations each hop follows, from
 //   the relations themselves, rollups and what formulas read (refsIn)
 resolveSchemas(properties, targets, loadProperties) → DatabaseProperty[]  // ViewQuery.schemas
-viewQueryOf({ database, properties }, { config, window, me, now, today, aggregates? }, { byId, ofDatabases })
+viewQueryOf({ database, properties }, { config, window, me, now, today, timeZone?, aggregates? }, { byId, ofDatabases })
   → ViewQuery   // a view's query with its rollup targets and schemas; database.query and liveView
 loadRelated(rows, plan, load) → Map<id, RowDoc>   // one load (live docs among ids) per hop
 queryRelated(q: ViewQuery, rows, load), queryContext(q, related): ViewContext, schemaMap(props)
@@ -234,7 +234,7 @@ evaluate(expr, scope), DateValue, LinkValue, FileValue, parseDate, addDuration, 
 truthy, isEmptyValue, toJson, toText, EvalError, MAX_LIST, MAX_TEXT, MAX_STEPS
                                               // Bases expression evaluator (formulas, raw filters)
 pageFile(row, schema, ctx)                    // a page as Bases' file type (see "Formulas")
-definitionOf(tx, id), queryView(ctx, def, config, window, today), requireDatabase(tx, id)
+definitionOf(tx, id), queryView(ctx, def, config, window, today, timeZone?), requireDatabase(tx, id)
 targetKey(target)                             // link target → title key; "X.base" → "x"
 reconcileTwoWay({ forward, reverse }, rows, changed?) → Map<rowId, { key: ids | null }>
                                               // two-way pair agreement (see "Two-way relations")
@@ -515,12 +515,11 @@ hosted core (which runs these handlers).
   `resolveActions` (ids for names; values checked against types: a date for `now`/`today`, a
   number for `add`, a person for `me`, `checkValue` for literals; ids of deleted properties pass
   through, for undo).
-- Renaming an option (`database.updateOption`) renames it in the collection's automations too
-  (`renameAutomationValues`: triggers on that property, values its page actions set), in the same
-  undo step. Buttons and actions on other collections' pages keep the old name (follow-up).
-- It renames it in the collection's filter and in its views' filters and groups as well
-  (`renameFilterValues`). Expressions, and filters of relations in other collections
-  (`relation.filter`; editing those needs access there), keep the old name.
+- Renaming an option (`database.updateOption`) renames it in automations, buttons and the limited
+  choices of relations too, in every collection the caller may edit (`renameElsewhere`), in the
+  same undo step.
+- Renaming or deleting one does so in the collection's filter and in its views' filters and groups
+  as well (`rewriteViewSettings`). Expressions keep the old name.
 - A status option joins the end of its group (`optionIndex` in the contract: To-do for a value that
   was not an option), so sorting follows the order the groups are shown in.
 - `database.pressButton` (composite) runs the button's actions with `ctx.runActions`, labelled

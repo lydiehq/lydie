@@ -6,6 +6,7 @@
 import { docPath, PageLink, useApp } from "@lydie/plugin-api";
 import type { OpenMode } from "@lydie/plugin-api";
 import {
+  activeSorts,
   canGroupBy,
   groupLabel,
   moveGroup,
@@ -353,7 +354,7 @@ function BoardColumn({
     view.config.layout.colorColumns && option
       ? OPTION_COLORS[option.color]
       : `${BOARD_COLUMN_BG} data-drop-target:bg-gray-950/[0.06]`;
-  const manual = view.config.sorts.length === 0;
+  const manual = activeSorts(view.config, ctx.definition.properties).length === 0;
   const layout = cardLayout(
     rows.map((r) => r.id),
     heights,

@@ -1,5 +1,11 @@
 // A collection's views as every phone asks for them, over the shared model in ../../collection.
-import { titleProperty, visibleColumns, withSearch } from "../../collection/index.ts";
+import {
+  activeSorts,
+  queriedGroups,
+  titleProperty,
+  visibleColumns,
+  withSearch,
+} from "../../collection/index.ts";
 import type { ViewParams } from "../../collection/index.ts";
 import { isStoredType } from "../../database/index.ts";
 import type { DatabaseDefinition, DatabaseProperty, DatabaseView } from "../../database/index.ts";
@@ -41,17 +47,16 @@ export function listParams(
 ): ViewParams {
   const date = placingDate(definition, view);
   const uniqueIds = definition.properties.filter((p) => p.type === "uniqueId");
-  const { filter, sorts } = view.config;
+  const { filter } = view.config;
+  const sorts = activeSorts(view.config, definition.properties);
   const found = withSearch(filter, titleProperty(definition)?.id ?? null, search, uniqueIds);
   return {
     databaseId: view.databaseId,
     viewId: view.id,
     view: {
       config: {
-        // A list has one level of groups; a board's lanes would repeat them.
-        subGroupBy: null,
-        // Said in full: `view` can differ from the saved one the id names.
-        groupBy: view.config.groupBy,
+        // Said in full: `view` can differ from the saved one the id names. A phone draws no lanes.
+        ...queriedGroups(view, false),
         filter: found,
         sorts: date && sorts.length === 0 ? [{ propertyId: date.id, direction: "asc" }] : sorts,
       },

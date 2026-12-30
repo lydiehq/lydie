@@ -4,7 +4,7 @@ import type { Updater, UpdateState } from "@lydie/plugin-api";
 // - restart: it is downloaded; restarting installs it.
 // - download: this build cannot install it in place (an unsigned macOS build): the release page,
 //   to install it by hand.
-// An update this build can install shows nothing until it is downloaded, as in Linear.
+// An update this build can install shows nothing until it is downloaded.
 export type UpdateOffer =
   | { readonly kind: "restart"; readonly version: string }
   | { readonly kind: "download"; readonly version: string; readonly releaseUrl: string };

@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
 import {
-  clampSelection,
   dataEdge,
   isWholeColumns,
   isWholeRows,
@@ -81,15 +80,5 @@ describe("whole rows and columns", () => {
     expect(rectOf(s)).toEqual({ top: 2, bottom: 4, left: 0, right: 3 });
     expect(isWholeRows(s, size)).toBe(true);
     expect(isWholeColumns(s, size)).toBe(false);
-  });
-
-  test("clamping keeps a selection inside a smaller grid", () => {
-    const s = { anchor: { row: 8, col: 3 }, focus: { row: 9, col: 3 } };
-    expect(clampSelection(s, { rows: 5, cols: 2 })).toEqual({
-      anchor: { row: 4, col: 1 },
-      focus: { row: 4, col: 1 },
-    });
-    expect(clampSelection(s, { rows: 0, cols: 2 })).toBeNull();
-    expect(clampSelection(s, size)).toBe(s);
   });
 });

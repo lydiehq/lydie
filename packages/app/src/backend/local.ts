@@ -9,6 +9,7 @@ import type {
   OutputOf,
   SearchHit,
 } from "@lydie/contract";
+import type { ViewParams } from "@lydie/contract/collection";
 import type {
   Backend,
   BackendInfo,
@@ -20,6 +21,7 @@ import type {
   LiveState,
   OperationOptions,
 } from "@lydie/plugin-api/core";
+import { LOCAL_USER_ID } from "@lydie/plugin-api/core";
 import { addAttachment, BLOB_GRACE_MS, scheduleBlobCollection, uuid } from "@lydie/runtime";
 import type { Blob as BlobPort, Events, Runtime } from "@lydie/runtime";
 import { liveDefinition, queries, queryDefinition } from "@lydie/store";
@@ -44,7 +46,9 @@ import type { LiveSource } from "./live-registry.ts";
 export type LocalBackendOptions = {
   store: Store;
   runtime: Runtime<Operations>;
-  info: Omit<BackendInfo, "mode"> & { mode?: BackendInfo["mode"] };
+  // `userId`: the account the runtime acts as.
+  info: Omit<BackendInfo, "mode" | "userId"> &
+    ({ mode?: "local" } | { mode: "synced"; userId: string });
   // Where attachment bytes live (the runtime's blob port). Without it attachments cannot be added.
   blob?: BlobPort;
   // Domain events published after commit (see `createEventHub`); re-runs queries the store cannot
@@ -213,7 +217,14 @@ const storeQueries: StoreBacked = {
 
 export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
   const { store, runtime } = options;
-  const info: BackendInfo = { mode: store.mode, ...options.info };
+  const info: BackendInfo =
+    options.info.mode === "synced"
+      ? options.info
+      : { ...options.info, mode: "local", userId: LOCAL_USER_ID };
+  const viewParams = (params: LiveParams<"database.view">): ViewParams => ({
+    ...params,
+    me: info.userId,
+  });
   const registry = createLiveRegistry({
     ...(options.lingerMs !== undefined ? { lingerMs: options.lingerMs } : {}),
   });
@@ -498,7 +509,7 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
             >;
           }
           if (name === "database.view") {
-            const p = params as LiveParams<"database.view">;
+            const p = viewParams(params as LiveParams<"database.view">);
             const index: PropertyIndex = { byId: new Map() };
             return storeSource(
               () => liveView(store, p, index),
@@ -554,7 +565,7 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
         )) as unknown as readonly LiveRow<N>[];
       }
       if (name === "database.view") {
-        const result = await store.queryView(params as LiveParams<"database.view">);
+        const result = await store.queryView(viewParams(params as LiveParams<"database.view">));
         return viewItems(result) as unknown as readonly LiveRow<N>[];
       }
       const build = storeQueries[name] as
@@ -695,8 +706,9 @@ const ONE_SHOT_SEARCH_TIMEOUT_MS = 3000;
 
 // The device's hits, then the server's for pages it did not find (their text is not here, or
 // changed elsewhere), as this device knows them: pages trashed here or not synced down yet are
-// left out, and the title is the one shown everywhere else. A real match comes before a title
-// that only looks like the query (the typo fallback, without <mark>), from either side.
+// left out, and the title is the one shown everywhere else. Each side keeps its own order: their
+// scores are on different scales. Only the sign means the same on both: a real match is below zero,
+// a title that only looks like the query (the typo fallback) is not, and comes after.
 async function withRemoteHits(
   store: Pick<Store, "query">,
   workspaceId: string,
@@ -714,8 +726,11 @@ async function withRemoteHits(
     if (!doc || doc.deletedAt || doc.workspaceId !== workspaceId) continue;
     added.push({ ...hit, title: doc.title });
   }
-  const marked = (hit: SearchHit) => Number(hit.snippet.includes("<mark>"));
-  return [...local, ...added].sort((a, b) => marked(b) - marked(a)).slice(0, limit);
+  const hits = [...local, ...added];
+  return [...hits.filter((hit) => hit.score < 0), ...hits.filter((hit) => hit.score >= 0)].slice(
+    0,
+    limit,
+  );
 }
 
 // Windows of a database view come and go as a list scrolls; each live one re-runs on every

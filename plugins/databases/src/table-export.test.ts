@@ -4,6 +4,7 @@ import type {
   DatabaseDefinition,
   DatabaseProperty,
   DatabaseView,
+  ViewConfig,
   ViewRow,
 } from "@lydie/plugin-api/databases";
 import { parseTableText } from "@lydie/plugin-api/grid";
@@ -153,7 +154,7 @@ describe("CSV", () => {
 });
 
 describe("reading a view", () => {
-  test("every page in pages of 1,000, ungrouped, each page once", async () => {
+  test("every page in pages of 1,000", async () => {
     const all = Array.from({ length: 2500 }, (_, i) => row(`Page ${i}`));
     const calls: unknown[] = [];
     const backend = {
@@ -168,8 +169,27 @@ describe("reading a view", () => {
     expect(calls).toHaveLength(3);
     expect(calls[0]).toMatchObject({
       viewId: "v1",
-      view: { config: { sorts: [], groupBy: null, subGroupBy: null } },
+      view: { config: { sorts: [] } },
       window: { offset: 0, limit: 1000 },
     });
+  });
+
+  // Two groups shown, "Done" first, a page in both; "Later" is only in a hidden group.
+  test.each([
+    ["board", ["Ship", "Plan"]],
+    ["calendar", ["Plan", "Ship", "Later"]],
+  ] as const)("a %s's pages as it shows them, each once", async (type, expected) => {
+    const [plan, ship, later] = [row("Plan"), row("Ship"), row("Later")];
+    const groupBy = { propertyId: "Status", direction: "asc" as const, order: ["Done", "Todo"] };
+    const grouped = { ...view, type, config: { ...view.config, groupBy } };
+    const backend = {
+      query: async (_name: string, params: { view: { config: Partial<ViewConfig> } }) => {
+        const config = { ...grouped.config, ...params.view.config };
+        const shown = config.groupBy ? [ship, plan, ship] : [plan, ship, later];
+        return shown.map((r) => ({ kind: "row", key: r.id, row: r }));
+      },
+    };
+    const read = await readViewRows(backend as never, definition, grouped, {});
+    expect(read.map((r) => r.title)).toEqual([...expected]);
   });
 });

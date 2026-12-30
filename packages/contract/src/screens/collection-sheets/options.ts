@@ -1,4 +1,5 @@
 import {
+  activeSorts,
   allColumns,
   canGroupBy,
   groupEntries,
@@ -13,6 +14,7 @@ import {
   RELATIVE_DATES,
   showGroup,
   visibleColumns,
+  withBucket,
   withColumn,
   withOrder,
 } from "../../collection/index.ts";
@@ -218,7 +220,8 @@ export function viewOptionsScreen(
       const pageOf = (open: OpenSheet): ViewOptionsPage => {
         const { definition, view } = open;
         const { properties } = definition;
-        const { filter, sorts } = view.config;
+        const { filter } = view.config;
+        const sorts = activeSorts(view.config, properties);
         const { names, me, today } = ports.context.getSnapshot();
         const entries = filterEntries(filter);
         const named = (id: string | undefined) => properties.find((p) => p.id === id);
@@ -542,10 +545,9 @@ export function viewOptionsScreen(
             change({ groupBy: propertyId === null ? null : { propertyId, direction: "asc" } });
             return;
           }
-          // Other groups: an order of the old ones would hide them all.
           case "pickBucket":
             if (kind === "grouping" && groupBy && isDateGrouping(named(groupBy.propertyId)))
-              change({ groupBy: { ...withOrder(groupBy, null), dateBucket: action.bucket } });
+              change({ groupBy: withBucket(groupBy, action.bucket) });
             return;
           case "pickDirection":
             if (kind === "grouping" && groupBy)

@@ -15,6 +15,7 @@ export { VIEW_ICONS, VIEW_LABELS } from "./ViewIcon.tsx";
 export { OPTION_COLORS } from "./option-colors.ts";
 
 export {
+  activeSorts,
   ADDABLE_TYPES,
   addChip,
   addCondition,
@@ -92,6 +93,7 @@ export {
   placeholderItems,
   placementOf,
   placeProperties,
+  queriedGroups,
   relatedRows,
   RELATIVE_DATES,
   relativeLabel,
@@ -121,6 +123,7 @@ export {
   valuesOf,
   valueText,
   visibleColumns,
+  withBucket,
   withChipOperator,
   withColumn,
   withOrder,
@@ -163,7 +166,6 @@ export {
   FORMULA_GROUPS,
   parseExpression,
   parseUniqueId,
-  groupable,
   isStoredType,
   isUuid,
   LIST_TYPES,

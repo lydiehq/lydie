@@ -4,6 +4,7 @@
 // Changes to the view are personal until saved (`ViewContext.updateView`); the search is per tab
 // and never saved.
 import {
+  activeSorts,
   allColumns,
   canGroupBy,
   chartKind,
@@ -21,6 +22,7 @@ import {
   sortable,
   TypeIcon,
   useDatabaseView,
+  withBucket,
   withColumn,
   withOrder,
 } from "@lydie/plugin-api/databases";
@@ -253,10 +255,13 @@ function DisplaySection({ title, children }: { title: string; children: ReactNod
 
 function SortMenu() {
   const { definition, view, updateView } = useViewContext();
-  const [sorts, setSorts] = useDraft(view.config.sorts);
+  const [stored, setStored] = useDraft(view.config.sorts);
+  const sorts = activeSorts({ sorts: stored }, definition.properties);
+  const inactive = stored.filter((s) => !sorts.includes(s));
   const candidates = definition.properties.filter((p) => sortable(p.type));
-  const save = (next: Sort[]) => {
-    setSorts(next);
+  const save = (shown: Sort[]) => {
+    const next = [...shown, ...inactive];
+    setStored(next);
     updateView({ sorts: next }, { label: "Change sort" });
   };
   const unused = candidates.find((p) => !sorts.some((s) => s.propertyId === p.id));
@@ -413,7 +418,7 @@ function GroupPicker({
                 aria-label="Date grouping"
                 selectedKey={value.dateBucket ?? "month"}
                 onSelectionChange={(key) =>
-                  onChange({ ...value, dateBucket: key as GroupBy["dateBucket"] })
+                  onChange(withBucket(value, key as NonNullable<GroupBy["dateBucket"]>))
                 }
               >
                 <SelectItem id="day">Day</SelectItem>

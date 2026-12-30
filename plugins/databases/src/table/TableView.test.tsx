@@ -78,15 +78,23 @@ afterEach(() => {
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: clipboard });
 });
 
-function setup(write: () => Promise<void>) {
+function setup(
+  write: () => Promise<void>,
+  loaded: (window?: { offset: number; limit: number }) => DatabaseViewItem[] = windowOf,
+) {
   const executed: string[] = [];
+  const inputs: unknown[] = [];
+  const emits: (() => void)[] = [];
   const told: string[] = [];
   const handles = new Map<string, unknown>();
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { write } });
   Object.assign(globalThis, { ClipboardItem: class {} });
   const backend = {
     info: { mode: "local", workspaceId: "ws", persistent: true },
-    execute: async (id: string) => void executed.push(id),
+    execute: async (id: string, input: unknown) => {
+      executed.push(id);
+      inputs.push(input);
+    },
     query: async (_: string, params: { window: { offset: number; limit: number } }) =>
       windowOf(params.window),
     live: (name: string, params: { window?: { offset: number; limit: number } }) => {
@@ -94,10 +102,25 @@ function setup(write: () => Promise<void>) {
       if (handles.has(key)) return handles.get(key);
       const { offset = 0 } = params.window ?? {};
       const meta = { kind: "meta", key: "meta", total: COUNT, offset, viewType: "table" };
-      const data =
-        name === "database.view" ? [...windowOf(params.window), meta as DatabaseViewItem] : [];
-      const state: LiveState<DatabaseViewItem> = { data, isLoading: false, error: undefined };
-      const handle = { key, getSnapshot: () => state, subscribe: () => () => {} };
+      const read = (): LiveState<DatabaseViewItem> => ({
+        data: name === "database.view" ? [...loaded(params.window), meta as DatabaseViewItem] : [],
+        isLoading: false,
+        error: undefined,
+      });
+      let state = read();
+      const listeners = new Set<() => void>();
+      emits.push(() => {
+        state = read();
+        for (const listener of listeners) listener();
+      });
+      const handle = {
+        key,
+        getSnapshot: () => state,
+        subscribe: (listener: () => void) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+      };
       handles.set(key, handle);
       return handle;
     },
@@ -134,7 +157,10 @@ function setup(write: () => Promise<void>) {
       </HostProvider>
     </BackendProvider>,
   );
-  return { executed, told };
+  const emit = () => {
+    for (const run of emits) run();
+  };
+  return { executed, inputs, told, emit };
 }
 
 test("cutting more cells than are loaded clears them only once they are on the clipboard", async () => {
@@ -154,4 +180,29 @@ test("cutting more cells than are loaded clears them only once they are on the c
   cleanup();
   const { executed } = await cutAll(() => Promise.resolve());
   await waitFor(() => expect(executed).toEqual(["database.setValues"]));
+});
+
+test("a cell edited while the rows reorder is saved on the page it was opened on", async () => {
+  let swapped = false;
+  const { inputs, emit } = setup(
+    () => Promise.resolve(),
+    (window) => {
+      const items = windowOf(window);
+      return swapped ? [items[2]!, items[1]!, items[0]!, ...items.slice(3)] : items;
+    },
+  );
+  await act(async () => {});
+  const grid = screen.getByRole("grid");
+  grid.focus();
+  await act(async () => fireEvent.keyDown(grid, { key: "ArrowDown" }));
+  await act(async () => fireEvent.keyDown(grid, { key: "ArrowRight" }));
+  await act(async () => fireEvent.keyDown(grid, { key: "Enter" }));
+  const field = await screen.findByRole("textbox", { name: "note" });
+  await act(async () => fireEvent.change(field, { target: { value: "typed for r0" } }));
+  swapped = true;
+  await act(async () => emit());
+  await act(async () =>
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "note" }), { key: "Enter" }),
+  );
+  expect(inputs).toEqual([{ databaseId: "db", rowIds: ["r0"], set: { note: "typed for r0" } }]);
 });

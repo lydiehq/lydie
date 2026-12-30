@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, setSystemTime } from "bun:test";
 
 import { SUMMARY_NAMES } from "@lydie/contract";
 import type {
@@ -10,6 +10,7 @@ import type {
   ViewRow,
   ViewWindowInput,
 } from "@lydie/contract";
+import type { ViewItem } from "@lydie/contract/collection";
 import { createRuntime } from "@lydie/runtime";
 import type { Runtime } from "@lydie/runtime";
 import { createMemoryPorts } from "@lydie/runtime/memory";
@@ -127,6 +128,11 @@ async function scenario(runtime: Runtime) {
   });
   await ops.doc.setProperties({ id: rows[1]!.id, set: { Tags: "a", Due: "", Priority: 5 } });
   await ops.doc.setProperties({ id: rows[2]!.id, set: { Owner: "solo", Done: "true" } });
+  // An item listed twice, and text that differs from another row's only in case.
+  await ops.doc.setProperties({
+    id: rows[4]!.id,
+    set: { Tags: ["a", "a"], Owner: [ME, ME], Notes: "ALPHA" },
+  });
   await ops.doc.delete({ id: rows[3]!.id });
   // A row created by an agent, for createdBy filters.
   await runtime
@@ -781,6 +787,96 @@ describe("database view parity (SQL vs JavaScript)", () => {
     // Over 100 cases on two runtimes: slow when every package's tests run at once beside it.
   }, 120_000);
 
+  it("agrees on the day of a created time in a time zone", async () => {
+    const memoryPorts = createMemoryPorts();
+    const { store } = await openTestStore();
+    // Copenhagen: 23:30 on Feb 28, 00:30 on Mar 1 (a Sunday) and Jul 2, both sides of summer time.
+    const instants = [
+      "2026-02-28T22:30:00.000Z",
+      "2026-02-28T23:30:00.000Z",
+      "2026-03-01T22:59:59.999Z",
+      "2026-07-01T21:59:00.000Z",
+      "2026-07-01T22:30:00.000Z",
+    ];
+    const cases = async (ports: typeof memoryPorts | typeof store.ports) => {
+      let at = "2026-02-01T00:00:00.000Z";
+      const { ops } = createRuntime({
+        ...ports,
+        actor: { type: "user", id: ME },
+        clock: { now: () => new Date(at) },
+      });
+      const { database } = await ops.database.create({ workspaceId: WS, title: "Log" });
+      const databaseId = database.id;
+      const created = await ops.database.addProperty({
+        databaseId,
+        name: "Created",
+        type: "createdTime",
+      });
+      const due = await ops.database.addProperty({ databaseId, name: "Due", type: "date" });
+      for (const [i, instant] of instants.entries()) {
+        at = instant;
+        await ops.database.createRow({
+          databaseId,
+          title: String(i),
+          values: { [due.id]: "2026-02-28T23:30" },
+        });
+      }
+      at = "2026-03-01T12:00:00.000Z";
+      const query = async (
+        config: ViewConfigInput,
+        window: ViewWindowInput = {},
+        timeZone: string | undefined = "Europe/Copenhagen",
+      ) =>
+        ops.database.query({
+          databaseId,
+          view: { type: "table", config },
+          window,
+          ...(timeZone ? { timeZone } : {}),
+        });
+      const filtered = async (p: { id: string }, op: string, value: unknown, zone?: string) =>
+        (
+          await query(
+            { filter: { type: "condition", propertyId: p.id, op, value } as FilterNode },
+            {},
+            zone,
+          )
+        ).rows.map((r) => r.title);
+      const grouped = async (p: { id: string }, dateBucket: GroupBy["dateBucket"]) =>
+        (await query({ groupBy: { propertyId: p.id, direction: "asc", dateBucket } })).groups.map(
+          (g) => `${g.key} ${g.count}`,
+        );
+      return {
+        today: await filtered(created, "eq", { relative: "today" }),
+        todayInUtc: await filtered(created, "eq", { relative: "today" }, "UTC"),
+        before: await filtered(created, "lt", "2026-03-01"),
+        since: await filtered(created, "gte", "2026-02-28T23:30:00.000Z"),
+        days: await grouped(created, "day"),
+        weeks: await grouped(created, "week"),
+        months: await grouped(created, "month"),
+        calendar: (
+          await query(
+            {},
+            { range: { propertyId: created.id, start: "2026-03-01", end: "2026-07-02" } },
+          )
+        ).rows.map((r) => r.title),
+        dates: await grouped(due, "day"),
+      };
+    };
+    const expected = {
+      today: ["1", "2"],
+      todayInUtc: ["2"],
+      before: ["0"],
+      since: ["1", "2", "3", "4"],
+      days: ["2026-02-28 1", "2026-03-01 2", "2026-07-01 1", "2026-07-02 1"],
+      weeks: ["2026-02-23 3", "2026-06-29 2"],
+      months: ["2026-02 1", "2026-03 2", "2026-07 2"],
+      calendar: ["1", "2", "3"],
+      dates: ["2026-02-28 5"],
+    };
+    expect(await cases(memoryPorts)).toEqual(expected);
+    expect(await cases(store.ports)).toEqual(expected);
+  });
+
   it("agrees on every database operation's results", async () => {
     const { memory, sqlite, db, P } = await both();
     for (const runtime of [memory, sqlite]) {
@@ -1130,6 +1226,122 @@ describe("live views", () => {
         ),
       );
     } finally {
+      await view.close();
+    }
+  });
+
+  it("follow a linked page wherever it is, and no page they do not read", async () => {
+    const { store, runtime } = await openTestStore();
+    const { ops } = runtime;
+    const linked = await ops.database.create({ workspaceId: WS, title: "Projects" });
+    const projects = linked.database.id;
+    const databaseId = (await ops.database.create({ workspaceId: WS, title: "Tasks" })).database.id;
+    const project = await ops.database.addProperty({
+      databaseId,
+      name: "Project",
+      type: "relation",
+      config: { relation: { databaseId: projects } },
+    });
+    const add = async (id: string, title: string, values = {}) =>
+      (await ops.database.createRow({ databaseId: id, title, values })).id;
+    const zeta = await add(projects, "Zeta");
+    const mid = await add(projects, "Mid");
+    const spare = await add(projects, "Spare");
+    await add(databaseId, "one", { [project.id]: [zeta] });
+    await add(databaseId, "two", { [project.id]: [mid] });
+    await ops.doc.move({ id: zeta, parentId: null });
+    const count = await ops.database.addProperty({
+      databaseId,
+      name: "Projects",
+      type: "rollup",
+      config: {
+        rollup: {
+          relationPropertyId: project.id,
+          targetPropertyId: linked.properties[0]!.id,
+          function: "count",
+        },
+      },
+    });
+    const runs = { n: 0 };
+    const getAll = store.db.getAll.bind(store.db);
+    (store.db as { getAll: typeof getAll }).getAll = ((sql: string, params?: unknown[]) => {
+      if (sql.includes("f AS MATERIALIZED")) runs.n++;
+      return getAll(sql, params);
+    }) as typeof getAll;
+    const open = (config: ViewConfigInput, limit: number) =>
+      store.liveView({ databaseId, view: { config }, window: { limit }, today: TODAY });
+    const cells = open({}, 10);
+    // One row each: the other row's page is read only to sort or filter.
+    const sorted = open({ sorts: [{ propertyId: project.id }] }, 1);
+    const counted = open(
+      { filter: { type: "condition", propertyId: count.id, op: "gt", value: 0 } },
+      0,
+    );
+    const shown = (items: readonly ViewItem[]) =>
+      items.flatMap((i) =>
+        i.kind === "row"
+          ? (i.row.computed[project.id] as { title: string }[]).map((r) => r.title)
+          : [],
+      );
+    const total = (items: readonly ViewItem[]) =>
+      items.flatMap((i) => (i.kind === "meta" ? [i.total] : []))[0];
+    try {
+      await nextLive(cells, (items) => shown(items).join() === "Zeta,Mid");
+      await nextLive(sorted, (items) => shown(items).join() === "Mid");
+      await nextLive(counted, (items) => total(items) === 2);
+      const settle = () => new Promise((r) => setTimeout(r, 80));
+      await settle();
+      const base = runs.n;
+      await ops.doc.rename({ id: spare, title: "Spare 2" });
+      await settle();
+      expect(runs.n).toBe(base);
+
+      await ops.doc.rename({ id: zeta, title: "Alpha" });
+      await nextLive(cells, (items) => shown(items).join() === "Alpha,Mid");
+      await nextLive(sorted, (items) => shown(items).join() === "Alpha");
+      await ops.doc.delete({ id: zeta });
+      await nextLive(cells, (items) => shown(items).join() === "Mid");
+      await nextLive(counted, (items) => total(items) === 1);
+      // Looked for and not found, then there again.
+      await ops.doc.restore({ id: zeta });
+      await nextLive(cells, (items) => shown(items).join() === "Alpha,Mid");
+      await nextLive(counted, (items) => total(items) === 2);
+    } finally {
+      await Promise.all([cells.close(), sorted.close(), counted.close()]);
+    }
+  });
+
+  it("move on to the next day's rows at midnight, with nothing written", async () => {
+    const { store, runtime } = await openTestStore();
+    const { ops } = runtime;
+    const { database } = await ops.database.create({ workspaceId: WS, title: "Tasks" });
+    const databaseId = database.id;
+    const due = await ops.database.addProperty({ databaseId, name: "Due", type: "date" });
+    for (const day of ["2026-03-01", "2026-03-02"])
+      await ops.database.createRow({ databaseId, title: day, values: { [due.id]: day } });
+    const titles = (items: readonly ViewItem[]) =>
+      items.flatMap((i) => (i.kind === "row" ? [i.row.title] : []));
+    setSystemTime(new Date(2026, 2, 1, 23, 59, 59, 950));
+    const view = store.liveView({
+      databaseId,
+      view: {
+        config: {
+          filter: {
+            type: "condition",
+            propertyId: due.id,
+            op: "eq",
+            value: { relative: "today" },
+          },
+        },
+      },
+    });
+    try {
+      expect(titles(await nextLive(view, (items) => items.length > 0))).toEqual(["2026-03-01"]);
+      setSystemTime(new Date(2026, 2, 2));
+      const next = await nextLive(view, (items) => !titles(items).includes("2026-03-01"));
+      expect(titles(next)).toEqual(["2026-03-02"]);
+    } finally {
+      setSystemTime();
       await view.close();
     }
   });

@@ -1,7 +1,7 @@
 // Database views for the UI: one-shot (`queryView`) and live (`liveView`). A live view re-runs
 // when documents or the database's schema or views change, and keeps unchanged rows and groups as
 // the same objects, so `memo` row components skip re-rendering.
-import { ViewConfig, ViewWindow } from "@lydie/contract";
+import { deviceTimeZone, ViewConfig, ViewWindow } from "@lydie/contract";
 import type { ViewResult, ViewRow, ViewType } from "@lydie/contract";
 import type { ViewItem, ViewParams } from "@lydie/contract/collection";
 import { viewQueryOf } from "@lydie/runtime";
@@ -18,7 +18,8 @@ import {
   VIEW_COLUMNS,
 } from "./rows.ts";
 import type { LiveQuery, LiveState } from "./store.ts";
-import { runViewQuery } from "./views.ts";
+import { docVersions, runViewQuery } from "./views.ts";
+import type { DocVersions } from "./views.ts";
 
 export type LiveView = LiveQuery<ViewItem> & {
   // The same data as a ViewResult (rows keep their identity), or null while loading.
@@ -27,11 +28,45 @@ export type LiveView = LiveQuery<ViewItem> & {
 
 type Row = Record<string, unknown>;
 
+const MINUTE_MS = 60_000;
+
 const TABLES = ["documents", "databases", "database_properties", "database_views"];
 
-export function localToday(): string {
-  const d = new Date();
+export function localToday(d = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+// What relative dates and days are relative to. Read on every run: a definition outlives the day.
+function clockOf(params: ViewParams) {
+  const now = new Date();
+  return {
+    now: now.toISOString(),
+    today: params.today ?? localToday(now),
+    timeZone: params.timeZone ?? deviceTimeZone(),
+  } satisfies Partial<ViewQuery>;
+}
+
+// Calls `changed` when the local date or the time zone does. Looks every minute, on the minute,
+// instead of waiting for midnight: timers stop while the computer sleeps.
+function watchClock(changed: () => void): () => void {
+  const here = () => `${localToday()} ${deviceTimeZone()}`;
+  let last = here();
+  let timer: ReturnType<typeof setTimeout>;
+  const wait = () => {
+    timer = setTimeout(
+      () => {
+        const next = here();
+        if (next !== last) {
+          last = next;
+          changed();
+        }
+        wait();
+      },
+      MINUTE_MS - (Date.now() % MINUTE_MS),
+    );
+  };
+  wait();
+  return () => clearTimeout(timer);
 }
 
 export function rowKey(row: Pick<ViewRow, "id" | "group" | "subGroup">): string {
@@ -79,8 +114,7 @@ export function createViews(db: CommonPowerSyncDatabase) {
           window: ViewWindow.parse(params.window ?? {}),
           ...(params.rowId ? { rowId: params.rowId } : {}),
           me: params.me ?? null,
-          now: new Date().toISOString(),
-          today: params.today ?? localToday(),
+          ...clockOf(params),
           ...(params.aggregates ? { aggregates: true } : {}),
         },
         { byId: ofIds("id"), ofDatabases: ofIds("database_id") },
@@ -91,9 +125,10 @@ export function createViews(db: CommonPowerSyncDatabase) {
   async function queryView(
     params: ViewParams,
     cached?: { query: ViewQuery; type: ViewType },
+    related?: DocVersions,
   ): Promise<ViewResult & { viewType: ViewType }> {
     const { query, type } = cached ?? (await resolve(params));
-    return { ...(await runViewQuery(read, query)), viewType: type };
+    return { ...(await runViewQuery(read, query, related)), viewType: type };
   }
 
   function liveView(params: ViewParams, options: { throttleMs?: number } = {}): LiveView {
@@ -108,22 +143,18 @@ export function createViews(db: CommonPowerSyncDatabase) {
     let resolved: { query: ViewQuery; type: ViewType } | null = null;
     let definition: string | null = null;
     let schemaChanged = false;
-    // The change counters (derived `doc_parent_versions`) of the databases whose rows the view
-    // shows or reads (relation targets, and theirs for rollups of rollups), as of the last run. A
-    // write elsewhere in the workspace leaves them alone, and the view does not re-run for it.
-    let versions: string | null = null;
-    const versionsOf = async (query: ViewQuery) => {
-      const parents = [
-        query.databaseId,
-        ...[...query.properties, ...(query.schemas ?? [])].flatMap((p) =>
-          p.type === "relation" && p.config.relation ? [p.config.relation.databaseId] : [],
-        ),
-      ];
-      const rows = await read(
-        "SELECT parent_id, version FROM doc_parent_versions WHERE parent_id IN (SELECT value FROM json_each(?)) ORDER BY parent_id",
-        [JSON.stringify(parents)],
-      );
-      return JSON.stringify(rows);
+    // Change counters as of the last run: of the collection's rows (derived `doc_parent_versions`),
+    // and of each page the run looked for through a relation, wherever that page is. A write
+    // elsewhere in the workspace leaves them alone, and the view does not re-run for it.
+    let version: unknown = null;
+    let related: DocVersions = new Map();
+    const versionOf = async (databaseId: string) =>
+      (await read("SELECT version FROM doc_parent_versions WHERE parent_id = ?", [databaseId]))[0]
+        ?.version ?? null;
+    const relatedMoved = async () => {
+      if (related.size === 0) return false;
+      const current = await docVersions(read, [...related.keys()]);
+      return [...related].some(([id, was]) => current.get(id) !== was);
     };
 
     const emit = () => {
@@ -136,18 +167,18 @@ export function createViews(db: CommonPowerSyncDatabase) {
           schemaChanged = false;
           resolved = await resolve(params);
         }
-        const { now: _, ...stable } = resolved.query;
+        const query = { ...resolved.query, ...clockOf(params) };
+        const { now: _, ...stable } = query;
         const nextDefinition = JSON.stringify([resolved.type, stable]);
         // Read before the view, so a write in between only causes one more run.
-        const current = await versionsOf(resolved.query);
+        const current = await versionOf(query.databaseId);
         const settled = !state.isLoading && state.error === undefined;
-        if (settled && nextDefinition === definition && current === versions) return;
+        const same = settled && nextDefinition === definition && current === version;
+        if (same && !(await relatedMoved())) return;
         definition = nextDefinition;
-        versions = current;
-        const next = await queryView(params, {
-          type: resolved.type,
-          query: { ...resolved.query, now: new Date().toISOString() },
-        });
+        version = current;
+        related = new Map();
+        const next = await queryView(params, { type: resolved.type, query }, related);
         if (closed) return;
         const fresh: ViewItem[] = [
           ...next.rows.map((row): ViewItem => ({ kind: "row", key: rowKey(row), row })),
@@ -216,6 +247,7 @@ export function createViews(db: CommonPowerSyncDatabase) {
       },
       { tables: TABLES, throttleMs: 0 },
     );
+    const stopWatchingClock = params.today && params.timeZone ? null : watchClock(rerun.changed);
     rerun.changed();
 
     return {
@@ -231,6 +263,7 @@ export function createViews(db: CommonPowerSyncDatabase) {
       },
       async close() {
         closed = true;
+        stopWatchingClock?.();
         rerun.dispose();
         dispose();
         listeners.clear();

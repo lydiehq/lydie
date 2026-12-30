@@ -36,6 +36,10 @@ test("several values are any of them, and none is no condition", () => {
     op: "notIn",
     value: ["x", "y"],
   });
+  expect(conditionOf(due, "between", ["2027-01-05", "2027-01-08"])).toMatchObject({
+    value: ["2027-01-05", "2027-01-08"],
+  });
+  expect(conditionOf(due, "between", ["2027-01-05"])).toBeNull();
   expect(conditionOf(title, "isEmpty", ["left over"])).toEqual({
     type: "condition",
     propertyId: "Name",

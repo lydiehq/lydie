@@ -579,6 +579,7 @@ async function composeHosted(options: {
         events: hub,
         info: {
           mode: "synced",
+          userId: parts.user.id,
           workspaceId: scope.workspaceId,
           persistent: (parts.store as { persistent?: boolean }).persistent ?? true,
         },

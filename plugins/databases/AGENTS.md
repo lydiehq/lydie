@@ -430,7 +430,8 @@ inbox (`inbox.capture`). The setting is `@lydie/plugin-web-clipper`'s page, not 
 - `table-write.ts`: writes such a table into a collection that has only its title, inside the
   caller's transaction (`changeSchema` then `writeRows` in calls of 1,000).
 - `table-export.ts` (pure parts tested): the view as this device shows it (saved view plus overlay,
-  not the search) read in pages of 1,000 with groups off, each page once; the visible columns in
+  not the search) read in pages of 1,000, in its groups' order and without the groups it hides (a
+  calendar has no groups), each page once; the visible columns in
   order; values as `cellText` copies them; RFC 4180, CRLF, UTF-8 with a BOM; named
   "<Collection> - <View>.csv"; saved with `app.saveFile`. Import of an export round-trips (test).
   The view's menu "Export as CSV" exports that view (also another tab's view, right-clicked).

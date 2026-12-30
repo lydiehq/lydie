@@ -70,7 +70,7 @@ keeps the types `AppApi` and `PluginContext` name (`HostServices`, `PluginsApi`,
 ```ts
 // Backend (src/backend.ts) — what the UI needs from the data layer, wherever the database runs
 type Backend = {
-  info: { mode: "local" | "synced"; workspaceId; persistent;   // only what cannot change while
+  info: { mode: "local" | "synced"; workspaceId; userId; persistent;   // only what cannot change while
           // the window is open: the name, picture and address are `workspace.get`'s row
           ephemeral? /* in memory on purpose (the site's try-out): the sidebar does not warn */;
           welcomeDocId? /* the Getting started page this open created (a new folder) */ };
@@ -98,7 +98,8 @@ LiveQueries: "doc.children" | "doc.tree" | "doc.get" | "doc.ancestors" ({ id } �
   "doc.blockBacklinks" | "doc.unresolvedLinks" | "doc.withValue" ({ workspaceId, key, value } → the
   pages `doc.deletePropertyValue` changes) | "doc.unlinkedMentions" | "trash.list" | "attachment.list" |
   "database.get" ({ id } → 0/1 DatabaseDefinition) | "database.list" ({ workspaceId } → DatabaseSummaryRow) |
-  "database.view" (DatabaseViewParams { databaseId, viewId?, view?: { type?, config? }, window?, me?, today? }
+  "database.view" (DatabaseViewParams { databaseId, viewId?, view?: { type?, config? }, window?, today?, timeZone? }: "me" in its
+    filters is `info.userId`
     → DatabaseViewItem: rows in order, then group headers, then { kind: "meta", total, offset, viewType };
     `database.setValues` and `doc.rename` paint into it optimistically; windows linger 1 s, not 10) |
   "workspace.get" ({ workspaceId } → 0/1 WorkspaceRow { id, name, image, slug }: the workspace's
@@ -492,7 +493,7 @@ PropertyLike { id, name, type, key, config, databaseId? }; rowValue(property, ro
   shows), TYPE_GLYPHS (plain text, only where an icon cannot go), ADDABLE_TYPES, PAGE_TYPES, OPTION_COLORS, optionsOf, optionFor,
   isEditableType, isListType, convertPageValue, VIEW_LABELS, VIEW_ICONS (per view type: the
   collection's view tabs and the sidebar tree)
-// re-exported from the contract: operatorsFor, groupable, sortable, convertValue, checkValue,
+// re-exported from the contract: operatorsFor, sortable, convertValue, checkValue,
 // parseExpression, ExpressionError, tryParseExpression, isStoredType, isUuid, normalizeId, COLORS, PROPERTY_TYPES,
 // VIEW_TYPES, ROLLUP_FUNCTIONS, SUMMARY_FUNCTIONS, LIST_TYPES, STORED_TYPES + database entity types,
 // CAPTURE_TYPES, CAPTURE_FIELDS, clipProperty (web clips a collection takes: ClipRule)
@@ -605,11 +606,13 @@ table; boards and lists can share its selection and keyboard model). Plain TypeS
 co-located tests, plus one React hook.
 
 ```ts
-createGridStore() → GridStore { getState, subscribe, dispatch(GridEvent), setGeometry(geometry, scroll),
+createGridStore() → GridStore { getState, subscribe, dispatch(GridEvent), setLayout(geometry, order, scroll),
   scrolled(scroll) /* moves the rendered window only when it changes */, revealTarget(cell, scroll) }
 useStoreSelector(store, selector, isEqual?)   // re-renders only when the selected slice changes
 reduce(state, event)   // modes: idle | selecting | editing | filling | resizing | rowDragging | columnDragging;
-                       // selection { anchor, focus }; rows (picked ids + anchor); escape unwinds one step
+                       // selection { anchor, focus }; rows (picked ids + anchor); escape unwinds one step.
+                       // Edits, drags, the selection and the pick anchor hold rows (`RowRef`: id + group);
+                       // "layout" (the rows now shown) moves their indexes, and ends them when a row is gone
 keyCommand(key, state, { page, editable, checkbox, isBlank }) → GridCommand | null   // select, edit,
   // toggle, open, peek, clear, toggleRow (X), selectAllRows (Mod+A), escape, filter (Shift+F),
   // fill { source, target } (Mod+D down / Mod+R right), ignore (Mod+D/R with nothing to copy:
@@ -618,7 +621,7 @@ createGeometry({ columnWidths, frozen, rowHeight, header, footer, inset?, leadin
   rowToItem }) → Geometry; cellBox, rangeBoxes (frozen / scrolling parts), columnLeft, itemTop,
   stickyStart, onScreen, nextViewport, reveal, hitTest(g, x, y, scroll), nearestRow, withColumnWidth
 selection: single, rectOf, isRange, inRect, moveSelection (Mod: data edges), tabSelection, dataEdge,
-  rowsSelection, columnsSelection, allSelection, clampSelection
+  rowsSelection, columnsSelection, allSelection
 clipboard: toTsv, parseTsv, toHtmlTable, parseHtmlTable, clipboardMatrix({ html, text }), pasteTargets
   (one value fills a range, one row fills rows, an even divisor tiles)
 parse: parseNumberText (separators, currency, %, accounting), parseDateText / parseDateRangeText,
