@@ -1,6 +1,6 @@
 {
  "name": "cover",
- "about": "an icon, and a cover of a colour or an image",
+ "about": "an icon, and a cover the file still has, which nothing shows",
  "screen": "pageHead",
  "open": "00000000-0000-7000-8000-000000000101",
  "context": {
@@ -30,7 +30,8 @@
     "parentId": "00000000-0000-7000-8000-000000000100",
     "properties": {
      "icon": "🎒",
-     "cover": "Sand"
+     "cover": "Sand",
+     "cover-position": 20
     }
    }
   }
@@ -48,10 +49,6 @@
    "titleText": "Packing",
    "placeholder": "Untitled",
    "icon": "🎒",
-   "cover": {
-    "kind": "fill",
-    "fill": "sand"
-   },
    "properties": [],
    "more": null
   },
@@ -64,7 +61,8 @@
    "input": {
     "id": "00000000-0000-7000-8000-000000000101",
     "set": {
-     "cover": "gradient:dawn"
+     "icon": "🧳",
+     "cover": "https://a.example/b.jpg"
     }
    },
    "expect": {
@@ -72,37 +70,9 @@
      {
       "op": "set",
       "path": [
-       "cover",
-       "fill"
+       "icon"
       ],
-      "value": "gradient:dawn"
-     }
-    ],
-    "effects": []
-   }
-  },
-  {
-   "do": "change",
-   "operation": "doc.setProperties",
-   "input": {
-    "id": "00000000-0000-7000-8000-000000000101",
-    "set": {
-     "cover": "https://a.example/b.jpg",
-     "cover-position": 120
-    }
-   },
-   "expect": {
-    "patches": [
-     {
-      "op": "set",
-      "path": [
-       "cover"
-      ],
-      "value": {
-       "kind": "image",
-       "image": "https://a.example/b.jpg",
-       "position": 100
-      }
+      "value": "🧳"
      }
     ],
     "effects": []
@@ -169,13 +139,6 @@
       "op": "set",
       "path": [
        "icon"
-      ],
-      "value": null
-     },
-     {
-      "op": "set",
-      "path": [
-       "cover"
       ],
       "value": null
      }

@@ -15,7 +15,6 @@ import co.lydie.screens.LydiePropertyEdit
 import co.lydie.screens.LydiePropertyLine
 import co.lydie.screens.LydiePropertyType
 import co.lydie.screens.PageHeadAction
-import co.lydie.screens.PageHeadCover
 import co.lydie.screens.PageHeadEffect
 import co.lydie.screens.PageHeadPhase
 import co.lydie.screens.PageHeadState
@@ -201,12 +200,7 @@ class PageHeadReading(private val page: String) : Reading<PageHeadState, PageHea
         if (state.canEdit) seen.want(title?.value == state.titleText) { "title: want ${state.titleText} have ${title?.value}" }
         else seen.want(title?.label == state.title) { "title: want ${state.title} have ${title?.label}" }
         seen.want(("icon" in seen.byId) == (state.icon != null)) { "whether there is an icon" }
-        val cover = when (val cover = state.cover) {
-            is PageHeadCover.Fill -> cover.fill
-            is PageHeadCover.Image -> cover.image
-            PageHeadCover.Unknown, null -> null
-        }
-        seen.want(seen.byId["cover"]?.value == cover) { "cover: want $cover have ${seen.byId["cover"]?.value}" }
+        seen.want("cover" !in seen.byId) { "a cover, which pages do not have" }
         seen.want(seen.has("New page inside") == state.canAddInside) { "whether a page can be made inside" }
         state.inside?.let { seen.want(seen.byId["bar title"]?.label == "In $it") { "what it is in: $it" } }
         seen.says("more properties", state.more)

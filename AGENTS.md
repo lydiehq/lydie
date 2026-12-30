@@ -61,7 +61,7 @@ bun run dev:web        # web app on http://localhost:3000
 bun run dev:desktop    # Electron app
 bun run bench          # seeds 10k notes, a 5k-row database and a 2k-block document; runs the store
                        # budgets and prints one line per measurement (median, p95, budget, ok/OVER)
-bun run design         # the native apps' colours, sizes, page icons and covers, from the web's theme and
+bun run design         # the native apps' colours, sizes and page icons, from the web's theme and
                        # artwork (design:check: whether they are up to date)
 bun run screens        # the screens' Swift, Kotlin, JSON Schema, recordings and parity table, from the
                        # contracts (packages/contract/src/screens/README.md); screens:fuzz plays them at random

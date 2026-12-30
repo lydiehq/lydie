@@ -44,7 +44,7 @@ private struct OpenPage: View {
     @State private var isTitleGone = false
 
     // How far the page is scrolled when its title is under the bar.
-    private var titleGoneAt: CGFloat { LydieLogic.titleGoneAt(hasCover: state.cover != nil) }
+    private let titleGoneAt: CGFloat = 48
 
     var body: some View {
         content
@@ -72,7 +72,7 @@ private struct OpenPage: View {
         case .gone, .failed, .unknown: ScrollView { Message(text: state.message) }.frame(maxWidth: .infinity)
         case .ready:
             if state.content == .collection {
-                CollectionScreen(id: id, head: AnyView(PageHeadView(page: id, isNew: isNew, state: state, dispatch: dispatch)))
+                CollectionScreen(id: id, head: AnyView(PageHeadView(isNew: isNew, state: state, dispatch: dispatch)))
                     .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > titleGoneAt } action: { isTitleGone = $1 }
             } else { written }
         }
@@ -82,14 +82,14 @@ private struct OpenPage: View {
         ZStack {
             if let text = open?.text {
                 PageTextView(text: text) {
-                    PageHeadView(page: id, isNew: isNew, state: state, dispatch: dispatch, onReturn: { text.focus() })
+                    PageHeadView(isNew: isNew, state: state, dispatch: dispatch, onReturn: { text.focus() })
                     TextNotes(text: text)
                 } foot: { PagesInside(pages: text.state.pages).environment(\.rowMenus, text.state.menus) }
                     .ignoresSafeArea()
                     .onChange(of: shell.sheets.isEmpty, initial: true) { text.isCovered = !$1 }
             } else {
                 // Without a core there is no text to show: a recording has only the head.
-                ScrollView { PageHeadView(page: id, isNew: isNew, state: state, dispatch: dispatch) }
+                ScrollView { PageHeadView(isNew: isNew, state: state, dispatch: dispatch) }
             }
         }
         .onAppear {
@@ -107,7 +107,6 @@ private struct OpenPage: View {
             }
         }
         .onChange(of: state.canAddInside) { open?.text.newPageInside = state.canAddInside ? { dispatch(.newPageInside) } : nil }
-        .onChange(of: titleGoneAt) { open?.text.titleGoneAt = titleGoneAt }
     }
 }
 

@@ -429,7 +429,7 @@ docUrl? }`). Don't copy this logic into a server.
 - `attachmentForPage(candidates, documentId)` (`src/attachment-names.ts`): which of the
   attachments of one file name `![[name]]` on a page means: the page's own, else a workspace file,
   else another page's, in `candidates` order within each. File names are not unique, so every
-  by-name lookup (embeds, covers, publishing, exports) goes through it. `attachmentAt(candidates,
+  by-name lookup (embeds, publishing, exports) goes through it. `attachmentAt(candidates,
 target, documentId)` first takes the one at the path the target names (keyed by
   `attachmentNameKey`); `relativeFileOf(href)` is the file a Markdown link or image names, or null.
 - `webDocUrl(webUrl, workspace, { id, title })` (`src/web-url.ts`): a hosted document's link,

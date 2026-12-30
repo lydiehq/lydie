@@ -2262,7 +2262,6 @@
        "ordered": true,
        "groupName": "Status",
        "lineCount": 3,
-       "cover": null,
        "columns": [
         {
          "id": "\"Todo\"",
@@ -2277,200 +2276,175 @@
            "title": "Card 0001",
            "icon": null,
            "menu": "b",
-           "lines": [],
-           "image": null
+           "lines": []
           },
           {
            "id": "00000000-0000-7000-8001-000000000002",
            "title": "Card 0002",
            "icon": null,
            "menu": "b",
-           "lines": [],
-           "image": null
+           "lines": []
           },
           {
            "id": "00000000-0000-7000-8001-000000000003",
            "title": "Card 0003",
            "icon": null,
            "menu": "b",
-           "lines": [],
-           "image": null
+           "lines": []
           },
           {
            "id": "00000000-0000-7000-8001-000000000004",
            "title": "Card 0004",
            "icon": null,
            "menu": "b",
-           "lines": [],
-           "image": null
+           "lines": []
           },
           {
            "id": "00000000-0000-7000-8001-000000000005",
            "title": "Card 0005",
            "icon": null,
            "menu": "b",
-           "lines": [],
-           "image": null
+           "lines": []
           },
           {
            "id": "00000000-0000-7000-8001-000000000006",
            "title": "Card 0006",
            "icon": null,
            "menu": "b",
-           "lines": [],
-           "image": null
+           "lines": []
           },
           {
            "id": "00000000-0000-7000-8001-000000000007",
            "title": "Card 0007",
            "icon": null,
            "menu": "b",
-           "lines": [],
-           "image": null
+           "lines": []
           },
           {
            "id": "00000000-0000-7000-8001-000000000008",
            "title": "Card 0008",
            "icon": null,
            "menu": "b",
-           "lines": [],
-           "image": null
+           "lines": []
           },
           {
            "id": "00000000-0000-7000-8001-000000000009",
            "title": "Card 0009",
            "icon": null,
            "menu": "b",
-           "lines": [],
-           "image": null
+           "lines": []
           },
           {
            "id": "00000000-0000-7000-8001-000000000010",
            "title": "Card 0010",
            "icon": null,
            "menu": "b",
-           "lines": [],
-           "image": null
+           "lines": []
           },
           {
            "id": "00000000-0000-7000-8001-000000000011",
            "title": "Card 0011",
            "icon": null,
            "menu": "b",
-           "lines": [],
-           "image": null
+           "lines": []
           },
           {
            "id": "00000000-0000-7000-8001-000000000012",
            "title": "Card 0012",
            "icon": null,
            "menu": "b",
-           "lines": [],
-           "image": null
+           "lines": []
           },
           {
            "id": "00000000-0000-7000-8001-000000000013",
            "title": "Card 0013",
            "icon": null,
            "menu": "b",
-           "lines": [],
-           "image": null
+           "lines": []
           },
           {
            "id": "00000000-0000-7000-8001-000000000014",
            "title": "Card 0014",
            "icon": null,
            "menu": "b",
-           "lines": [],
-           "image": null
+           "lines": []
           },
           {
            "id": "00000000-0000-7000-8001-000000000015",
            "title": "Card 0015",
            "icon": null,
            "menu": "b",
-           "lines": [],
-           "image": null
+           "lines": []
           },
           {
            "id": "00000000-0000-7000-8001-000000000016",
            "title": "Card 0016",
            "icon": null,
            "menu": "b",
-           "lines": [],
-           "image": null
+           "lines": []
           },
           {
            "id": "00000000-0000-7000-8001-000000000017",
            "title": "Card 0017",
            "icon": null,
            "menu": "b",
-           "lines": [],
-           "image": null
+           "lines": []
           },
           {
            "id": "00000000-0000-7000-8001-000000000018",
            "title": "Card 0018",
            "icon": null,
            "menu": "b",
-           "lines": [],
-           "image": null
+           "lines": []
           },
           {
            "id": "00000000-0000-7000-8001-000000000019",
            "title": "Card 0019",
            "icon": null,
            "menu": "b",
-           "lines": [],
-           "image": null
+           "lines": []
           },
           {
            "id": "00000000-0000-7000-8001-000000000020",
            "title": "Card 0020",
            "icon": null,
            "menu": "b",
-           "lines": [],
-           "image": null
+           "lines": []
           },
           {
            "id": "00000000-0000-7000-8001-000000000021",
            "title": "Card 0021",
            "icon": null,
            "menu": "b",
-           "lines": [],
-           "image": null
+           "lines": []
           },
           {
            "id": "00000000-0000-7000-8001-000000000022",
            "title": "Card 0022",
            "icon": null,
            "menu": "b",
-           "lines": [],
-           "image": null
+           "lines": []
           },
           {
            "id": "00000000-0000-7000-8001-000000000023",
            "title": "Card 0023",
            "icon": null,
            "menu": "b",
-           "lines": [],
-           "image": null
+           "lines": []
           },
           {
            "id": "00000000-0000-7000-8001-000000000024",
            "title": "Card 0024",
            "icon": null,
            "menu": "b",
-           "lines": [],
-           "image": null
+           "lines": []
           },
           {
            "id": "00000000-0000-7000-8001-000000000025",
            "title": "Card 0025",
            "icon": null,
            "menu": "b",
-           "lines": [],
-           "image": null
+           "lines": []
           }
          ],
          "more": 35
@@ -2576,200 +2550,175 @@
         "title": "Card 0026",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        },
        {
         "id": "00000000-0000-7000-8001-000000000027",
         "title": "Card 0027",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        },
        {
         "id": "00000000-0000-7000-8001-000000000028",
         "title": "Card 0028",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        },
        {
         "id": "00000000-0000-7000-8001-000000000029",
         "title": "Card 0029",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        },
        {
         "id": "00000000-0000-7000-8001-000000000030",
         "title": "Card 0030",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        },
        {
         "id": "00000000-0000-7000-8001-000000000031",
         "title": "Card 0031",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        },
        {
         "id": "00000000-0000-7000-8001-000000000032",
         "title": "Card 0032",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        },
        {
         "id": "00000000-0000-7000-8001-000000000033",
         "title": "Card 0033",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        },
        {
         "id": "00000000-0000-7000-8001-000000000034",
         "title": "Card 0034",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        },
        {
         "id": "00000000-0000-7000-8001-000000000035",
         "title": "Card 0035",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        },
        {
         "id": "00000000-0000-7000-8001-000000000036",
         "title": "Card 0036",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        },
        {
         "id": "00000000-0000-7000-8001-000000000037",
         "title": "Card 0037",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        },
        {
         "id": "00000000-0000-7000-8001-000000000038",
         "title": "Card 0038",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        },
        {
         "id": "00000000-0000-7000-8001-000000000039",
         "title": "Card 0039",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        },
        {
         "id": "00000000-0000-7000-8001-000000000040",
         "title": "Card 0040",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        },
        {
         "id": "00000000-0000-7000-8001-000000000041",
         "title": "Card 0041",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        },
        {
         "id": "00000000-0000-7000-8001-000000000042",
         "title": "Card 0042",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        },
        {
         "id": "00000000-0000-7000-8001-000000000043",
         "title": "Card 0043",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        },
        {
         "id": "00000000-0000-7000-8001-000000000044",
         "title": "Card 0044",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        },
        {
         "id": "00000000-0000-7000-8001-000000000045",
         "title": "Card 0045",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        },
        {
         "id": "00000000-0000-7000-8001-000000000046",
         "title": "Card 0046",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        },
        {
         "id": "00000000-0000-7000-8001-000000000047",
         "title": "Card 0047",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        },
        {
         "id": "00000000-0000-7000-8001-000000000048",
         "title": "Card 0048",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        },
        {
         "id": "00000000-0000-7000-8001-000000000049",
         "title": "Card 0049",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        },
        {
         "id": "00000000-0000-7000-8001-000000000050",
         "title": "Card 0050",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        }
       ]
      },
@@ -2871,80 +2820,70 @@
         "title": "Card 0051",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        },
        {
         "id": "00000000-0000-7000-8001-000000000052",
         "title": "Card 0052",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        },
        {
         "id": "00000000-0000-7000-8001-000000000053",
         "title": "Card 0053",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        },
        {
         "id": "00000000-0000-7000-8001-000000000054",
         "title": "Card 0054",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        },
        {
         "id": "00000000-0000-7000-8001-000000000055",
         "title": "Card 0055",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        },
        {
         "id": "00000000-0000-7000-8001-000000000056",
         "title": "Card 0056",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        },
        {
         "id": "00000000-0000-7000-8001-000000000057",
         "title": "Card 0057",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        },
        {
         "id": "00000000-0000-7000-8001-000000000058",
         "title": "Card 0058",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        },
        {
         "id": "00000000-0000-7000-8001-000000000059",
         "title": "Card 0059",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        },
        {
         "id": "00000000-0000-7000-8001-000000000060",
         "title": "Card 0060",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        }
       ]
      },

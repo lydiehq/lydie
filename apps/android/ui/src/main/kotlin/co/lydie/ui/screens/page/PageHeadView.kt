@@ -52,10 +52,9 @@ import co.lydie.ui.parts.Quiet
 import co.lydie.ui.parts.now
 import co.lydie.ui.shell.Dispatch
 
-// The cover, the icon, the title and the first properties of a page.
+// The icon, the title and the first properties of a page.
 @Composable
-fun PageHeadView(page: String, isNew: Boolean, state: PageHeadState, dispatch: Dispatch<PageHeadAction>) = Column(Modifier.fillMaxWidth()) {
-    state.cover?.let { PageCover(page, it) }
+fun PageHeadView(isNew: Boolean, state: PageHeadState, dispatch: Dispatch<PageHeadAction>) = Column(Modifier.fillMaxWidth()) {
     Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 12.dp), Arrangement.spacedBy(8.dp)) {
         state.icon?.let { icon ->
             Box(Modifier.testTag("icon").semantics { contentDescription = "Icon" }) { PageMark(icon, state.content == PageHeadContent.Collection, 40) }

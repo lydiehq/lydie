@@ -144,7 +144,7 @@ private struct BoardColumn: View {
     }
 
     @ViewBuilder private func card(_ card: CollectionCard) -> some View {
-        let view = Button { dispatch(.openPage(.init(page: card.id))) } label: { CardFace(card: card, cover: board.cover) }
+        let view = Button { dispatch(.openPage(.init(page: card.id))) } label: { CardFace(card: card) }
             .buttonStyle(PressStyle(radius: WebTheme.Radius.lg, onPress: { dispatch(.pressPage(.init(page: card.id))) }))
             .accessibilityLabel(([card.title] + card.lines.flatMap { $0.values.map(\.text) }).joined(separator: ", "))
             .accessibilityIdentifier("card:\(card.id)")
@@ -218,14 +218,9 @@ private struct BesideDrop: DropDelegate {
 
 private struct CardFace: View {
     let card: CollectionCard
-    let cover: CollectionCover?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let cover, let image = card.image, let url = URL(string: image), url.scheme != nil {
-                AsyncImage(url: url) { $0.resizable().aspectRatio(contentMode: cover.whole ? .fit : .fill) } placeholder: { Ink.pressed }
-                    .frame(height: cover.height).frame(maxWidth: .infinity).clipped()
-            }
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     if let icon = card.icon { PageMark(icon: icon) }
@@ -250,7 +245,7 @@ private struct WaitingCard: View {
             if board.lineCount > 0 { WaitingBar(width: 90, height: 10) }
         }
         .padding(12)
-        .frame(maxWidth: .infinity, minHeight: (board.cover?.height ?? 0) + 22 + (21 + 24 * CGFloat(min(2, board.lineCount))) * scale, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 22 + (21 + 24 * CGFloat(min(2, board.lineCount))) * scale, alignment: .topLeading)
         .background(Ink.raised, in: .rect(cornerRadius: WebTheme.Radius.lg))
     }
 }
