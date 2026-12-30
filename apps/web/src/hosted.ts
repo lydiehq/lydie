@@ -478,7 +478,10 @@ export function createHandoff(options: {
 
 // ---- Collab: the pool's documents as the plugin API types them
 
-export function collabApi(collab: Collab, user: { name: string; color: string }): CollabApi {
+export function collabApi(
+  collab: Pick<Collab, "open" | "warm">,
+  user: { name: string; color: string },
+): CollabApi {
   return {
     open(documentId): CollabSession {
       const doc = collab.open(documentId);

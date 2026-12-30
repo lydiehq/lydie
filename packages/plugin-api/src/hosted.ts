@@ -270,6 +270,8 @@ export type CollabDocState = {
   // Why the document is unavailable (e.g. "forbidden" after access was removed, "not_found").
   reason: string | null;
   lastSyncedAt: string | null;
+  // `ydoc` is not the document's any more: release the session and open the document again.
+  replaced?: boolean;
 };
 
 export type CollabSession = {

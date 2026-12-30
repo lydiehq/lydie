@@ -1,0 +1,323 @@
+import { afterEach, describe, expect, test } from "bun:test";
+
+import * as Y from "yjs";
+
+import { append, noise, PAGE, until } from "../test/devices.ts";
+import { TestRelay } from "../test/test-relay.ts";
+import { SyncClient } from "./client.ts";
+import type { ClientOptions, Refusal } from "./client.ts";
+import { threadsOf } from "./kinds.ts";
+import { foldThreads } from "./log.ts";
+import { fileText, fromFile } from "./page.ts";
+import { decodeClient } from "./protocol.ts";
+import type { ClientMessage } from "./protocol.ts";
+import { memoryStorage } from "./storage.ts";
+import type { SyncStorage } from "./storage.ts";
+import type { Transport } from "./transport.ts";
+
+const OTHER = "page-2";
+const THREADS = threadsOf(PAGE);
+const utf8 = new TextEncoder();
+const open: SyncClient[] = [];
+afterEach(() => {
+  for (const client of open.splice(0)) client.disconnect();
+});
+
+async function device(
+  relay: TestRelay,
+  user: string,
+  storage?: SyncStorage,
+  options: ClientOptions = {},
+) {
+  const client = storage ? await SyncClient.open(storage, options) : new SyncClient(options);
+  const refusals: Refusal[] = [];
+  client.onRefused = (list) => refusals.push(...list);
+  open.push(client);
+  client.connect(relay.transport(user));
+  await client.whenIdle();
+  return { client, refusals };
+}
+
+// What a client sends over it, decoded, and the size of each message.
+function spied(transport: Transport) {
+  const sent: { message: ClientMessage; bytes: number }[] = [];
+  const spy: Transport = (handlers) => {
+    const link = transport(handlers);
+    return {
+      ...link,
+      send(bytes) {
+        sent.push({ message: decodeClient(bytes), bytes: bytes.byteLength });
+        link.send(bytes);
+      },
+    };
+  };
+  return { sent, spy, pushes: () => sent.filter(({ message }) => message.type === "push") };
+}
+
+const say = (client: SyncClient, text: string) =>
+  client.append(THREADS, { op: "create", target: "thread", payload: utf8.encode(text) });
+const said = (client: SyncClient) =>
+  foldThreads(client.records(THREADS)).flatMap((t) =>
+    t.comments.map((c) => new TextDecoder().decode(c.payload)),
+  );
+const textOf = (state: Uint8Array) => {
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, state);
+  return fileText(doc);
+};
+
+describe("what a device keeps between runs", () => {
+  test("comments, received and not sent yet, survive, and a deleted one leaves its words nowhere", async () => {
+    const relay = new TestRelay();
+    const storage = memoryStorage();
+    const bob = await device(relay, "bob");
+    const ada = await device(relay, "ada", storage);
+    append(ada.client.doc(PAGE), "Hello.");
+    const doomed = say(ada.client, "wombat");
+    say(ada.client, "stays");
+    await ada.client.whenIdle();
+    await ada.client.save();
+    bob.client.append(THREADS, { op: "delete", target: doomed });
+    await bob.client.whenIdle();
+    await until(() => ada.client.seen === bob.client.seen, "the deletion");
+    ada.client.disconnect();
+    say(ada.client, "from the train");
+    await ada.client.save();
+    const { records } = await storage.load();
+    expect(records.map(({ record }) => new TextDecoder().decode(record.payload))).toEqual([
+      "",
+      "stays",
+      "",
+    ]);
+
+    const again = await SyncClient.open(storage);
+    expect(said(again)).toEqual(["stays"]);
+    expect(again.drafts(THREADS)).toHaveLength(1);
+    again.connect(relay.transport("ada"));
+    await again.whenIdle();
+    await until(() => bob.client.seen === again.seen, "the comment");
+    expect(said(bob.client)).toEqual(["stays", "from the train"]);
+    await again.save();
+    expect((await storage.load()).items).toEqual([]);
+    again.disconnect();
+  });
+
+  test("a change across two pages is still all or nothing after a restart, a raised model with it", async () => {
+    const relay = new TestRelay();
+    const storage = memoryStorage();
+    const ada = await device(relay, "ada", storage, { model: 2 });
+    fromFile(ada.client.doc(PAGE), "One", "One.\n");
+    fromFile(ada.client.doc(OTHER), "Two", "Two.\n");
+    await ada.client.whenIdle();
+    ada.client.disconnect();
+    append(ada.client.doc(PAGE), "Before.");
+    ada.client.atomic(() => {
+      ada.client.raise(PAGE, 2);
+      append(ada.client.doc(PAGE), "half");
+      append(ada.client.doc(OTHER), "other half");
+      say(ada.client, "and a comment");
+    });
+    append(ada.client.doc(PAGE), "After.");
+    await ada.client.save();
+    relay.setLevel("ada", OTHER, "view");
+
+    const again = await SyncClient.open(storage, { model: 2 });
+    const refusals: Refusal[] = [];
+    again.onRefused = (list) => refusals.push(...list);
+    const { spy, pushes } = spied(relay.transport("ada"));
+    again.connect(spy);
+    await again.whenIdle();
+    const [first, second] = pushes().map(({ message }) => message);
+    expect(first).toMatchObject({ atomic: false, models: [], items: [{ doc: PAGE }] });
+    expect(second).toMatchObject({
+      atomic: true,
+      models: [{ doc: PAGE, model: 2 }],
+      items: [{ doc: PAGE }, { doc: OTHER }],
+      records: [{ doc: THREADS, op: "create" }],
+    });
+    expect(refusals.map((r) => `${r.doc} ${r.reason}`).sort()).toEqual([
+      `${PAGE} atomic`,
+      `${OTHER} forbidden`,
+      `${THREADS} atomic`,
+    ]);
+    const bob = await device(relay, "bob");
+    expect(fileText(bob.client.doc(PAGE))).toBe("One.\n\nBefore.\n");
+    expect(fileText(bob.client.doc(OTHER))).toBe("Two.\n");
+    expect(bob.client.tooOldFor(PAGE)).toBeNull();
+    again.disconnect();
+  });
+
+  // What is stored must be the page without the refused edit at every moment, or a device that stops
+  // before the relay's copy arrives keeps the edit for good, or misses an update for good.
+  test("a device that stops between a refusal and the reload starts with the page as others have it", async () => {
+    const relay = new TestRelay();
+    const storage = memoryStorage();
+    const bob = await device(relay, "bob");
+    const ada = await device(relay, "ada", storage);
+    append(ada.client.doc(PAGE), "Taken.");
+    ada.client.disconnect();
+    append(ada.client.doc(PAGE), "Also taken.");
+    // Both edits share a stored row; the relay takes the first of them only.
+    const { client } = ada;
+    let isLate = false;
+    client.connect((handlers) => {
+      const link = relay.transport("ada")(handlers);
+      return {
+        ...link,
+        send(bytes) {
+          const { type } = decodeClient(bytes);
+          if (type === "push" && !isLate) {
+            isLate = true;
+            append(client.doc(PAGE), "Refused.");
+            void client.save();
+            link.send(bytes);
+            setImmediate(() => relay.setLevel("ada", PAGE, "view"));
+          } else if (type !== "fetch") link.send(bytes);
+        },
+      };
+    });
+    await until(() => ada.refusals.length > 0, "the refusal");
+    append(bob.client.doc(PAGE), "Meanwhile.");
+    await bob.client.whenIdle();
+    await until(() => client.seen === bob.client.seen, "the other edit");
+    await client.save();
+    client.disconnect();
+
+    const again = await SyncClient.open(storage);
+    expect(again.unsent(PAGE)).toBe(0);
+    expect(again.seen).toBe(bob.client.seen);
+    expect(fileText(again.doc(PAGE))).toBe("Taken.\n\nAlso taken.\n\nMeanwhile.\n");
+    expect(again.mayWrite(PAGE)).toBe(false);
+  });
+});
+
+describe("what a device may do", () => {
+  test("it knows its level before it writes, is told of a change, and remembers it offline", async () => {
+    const relay = new TestRelay();
+    const storage = memoryStorage();
+    const ada = await device(relay, "ada");
+    for (const id of [PAGE, OTHER, "page-3"]) append(ada.client.doc(id), "Text.");
+    await ada.client.whenIdle();
+    relay.setLevel("vera", PAGE, "view");
+    relay.setLevel("vera", OTHER, "comment");
+    const { client } = await device(relay, "vera", storage);
+    const known = (c: SyncClient) => [PAGE, OTHER, "page-3", "new"].map((id) => c.level(id));
+    expect(known(client)).toEqual(["view", "comment", "full", null]);
+    expect([PAGE, OTHER, threadsOf(OTHER), "new"].map((id) => client.mayWrite(id))).toEqual([
+      false,
+      false,
+      true,
+      true,
+    ]);
+    const doc = client.doc(PAGE);
+    relay.setLevel("vera", PAGE, "edit");
+    await until(() => client.mayWrite(PAGE), "the change");
+    expect(client.doc(PAGE)).toBe(doc);
+    client.disconnect();
+    relay.setLevel("vera", PAGE, "view");
+    relay.setLevel("vera", "page-3", "none");
+    await client.save();
+    expect(known(await SyncClient.open(storage))).toEqual(["edit", "comment", "full", null]);
+    client.connect(relay.transport("vera"));
+    await client.whenIdle();
+    expect(known(client)).toEqual(["view", "comment", null, null]);
+  });
+
+  test("access lost with edits waiting hands them over, online and after being away", async () => {
+    const relay = new TestRelay();
+    const ada = await device(relay, "ada", memoryStorage());
+    for (const id of [PAGE, OTHER]) append(ada.client.doc(id), "Start.");
+    await ada.client.whenIdle();
+    const gone: string[][] = [];
+    ada.client.onGone = (docs) => gone.push(docs);
+
+    relay.setLevel("ada", PAGE, "none");
+    append(ada.client.doc(PAGE), "Typed as access went.");
+    await until(() => gone.length === 1, "the loss");
+    ada.client.disconnect();
+    append(ada.client.doc(OTHER), "Typed on the train.");
+    relay.setLevel("ada", OTHER, "none");
+    ada.client.connect(relay.transport("ada"));
+    await ada.client.whenIdle();
+
+    expect(gone).toEqual([[PAGE], [OTHER]]);
+    expect(ada.client.ids()).toEqual([]);
+    const handed = ada.refusals.map((r) => r.kind === "document" && [r.reason, textOf(r.state)]);
+    expect(handed).toEqual([
+      ["forbidden", "Start.\n\nTyped as access went.\n"],
+      ["forbidden", "Start.\n\nTyped on the train.\n"],
+    ]);
+  });
+});
+
+describe("a push larger than a message may be", () => {
+  const LIMIT = 4096;
+
+  test("is split between pages, edits and comments, and no more is under way than the relay takes", async () => {
+    const relay = new TestRelay();
+    const client = new SyncClient({ maxMessageBytes: LIMIT });
+    open.push(client);
+    const texts = Array.from({ length: 12 }, (_, i) => `${i} ${noise(300)}`);
+    for (const [i, text] of texts.entries()) fromFile(client.doc(`p${i}`), `Page ${i}`, text);
+    for (const text of texts) append(client.doc(PAGE), text);
+    for (const text of texts) say(client, text);
+    let underWay = 0;
+    let most = 0;
+    const { spy, sent, pushes } = spied((handlers) =>
+      relay.transport("ada")({
+        ...handlers,
+        message(bytes) {
+          handlers.message(bytes);
+          underWay = 0;
+        },
+      }),
+    );
+    client.connect((handlers) => {
+      const link = spy(handlers);
+      return {
+        ...link,
+        send(bytes) {
+          underWay += bytes.byteLength;
+          most = Math.max(most, underWay);
+          link.send(bytes);
+        },
+      };
+    });
+    await client.whenIdle();
+
+    expect(pushes().length).toBeGreaterThan(5);
+    expect(Math.max(...sent.map(({ bytes }) => bytes))).toBeLessThanOrEqual(LIMIT);
+    expect(most).toBeLessThan(3 * LIMIT);
+    const bob = await device(relay, "bob");
+    for (const [i] of texts.entries()) {
+      expect(fileText(bob.client.doc(`p${i}`))).toBe(fileText(client.doc(`p${i}`)));
+    }
+    expect(fileText(bob.client.doc(PAGE))).toBe(`${texts.join("\n\n")}\n`);
+    expect(said(bob.client)).toEqual(texts);
+  });
+
+  test("and cannot be split is handed back, and the rest is sent", async () => {
+    const relay = new TestRelay();
+    const { client, refusals } = await device(relay, "ada", undefined, { maxMessageBytes: LIMIT });
+    append(client.doc(PAGE), "Kept.");
+    await client.whenIdle();
+    append(client.doc(PAGE), noise(LIMIT));
+    say(client, noise(LIMIT));
+    say(client, "short");
+    client.atomic(() => {
+      for (let i = 0; i < 6; i++) append(client.doc(`all-${i}`), noise(500));
+    });
+    append(client.doc(OTHER), "small");
+    await client.whenIdle();
+
+    expect(client.state).toBe("online");
+    const lost = refusals.map((r) => `${r.kind} ${r.doc} ${r.reason}`);
+    const whole = Array.from({ length: 6 }, (_, i) => `document all-${i} invalid`);
+    expect(lost).toEqual([`document ${PAGE} invalid`, `record ${THREADS} invalid`, ...whole]);
+    const bob = await device(relay, "bob");
+    expect(bob.client.ids().sort()).toEqual([PAGE, OTHER].sort());
+    expect(fileText(bob.client.doc(PAGE))).toBe("Kept.\n");
+    expect(fileText(client.doc(PAGE))).toBe("Kept.\n");
+    expect(said(bob.client)).toEqual(["short"]);
+  });
+});

@@ -25,13 +25,14 @@ export function mayChange(
 
 const NOTHING = new Uint8Array();
 
-// Takes the words of a comment, and of every edit of it, out of `records`.
-export function redact(records: LogRecord[], comment: string): void {
-  for (const r of records) {
-    const words =
-      (r.op === "create" && r.id === comment) || (r.op === "edit" && r.target === comment);
-    if (words) r.payload = NOTHING;
-  }
+// Takes the words of a comment, and of every edit of it, out of `records`. Returns the records that
+// held them.
+export function redact(records: LogRecord[], comment: string): LogRecord[] {
+  const held = records.filter(
+    (r) => (r.op === "create" && r.id === comment) || (r.op === "edit" && r.target === comment),
+  );
+  for (const r of held) r.payload = NOTHING;
+  return held;
 }
 
 export type Comment = {

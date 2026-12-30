@@ -96,7 +96,8 @@ export const ALLOWED_INTERNAL: Record<string, readonly string[]> = {
     "@lydie/bridge-fs",
     "@lydie/mcp-local",
   ],
-  "@lydie/web": APP_SHELL,
+  // The relay is behind a switch that only development builds have.
+  "@lydie/web": [...APP_SHELL, "@lydie/relay"],
   // The browser extension: a client of the hosted API (inbox.capture) with its own small UI.
   "@lydie/clipper": ["@lydie/contract", "@lydie/markdown", "@lydie/editor", "@lydie/ui"],
   "@lydie/desktop": [...APP_SHELL, "@lydie/mcp-local"],

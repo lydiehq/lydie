@@ -1,4 +1,5 @@
 import { LEVELS } from "./kinds.ts";
+import type { Level } from "./kinds.ts";
 import { LOG_OPS } from "./log.ts";
 import type { LogDraft, LogRecord } from "./log.ts";
 
@@ -10,6 +11,24 @@ export type DraftItem = LogDraft & { doc: string };
 export type RecordItem = LogRecord & { doc: string };
 export type Model = { doc: string; model: number };
 
+// What the device may do with a page and what belongs to it.
+export type PageLevel = { page: string; level: Level };
+
+// The largest message a relay takes. A device splits what it has to send (`SyncClient`).
+export const MAX_MESSAGE_BYTES = 16 * 1024 * 1024;
+
+// Why a connection ended, as WebSocket close codes. A device may come back after any of them but
+// `signedOut` (its token is not good, or the session ended) and `noAccess` (not in this workspace).
+export const CLOSE = {
+  invalid: 1008,
+  failed: 1011,
+  restart: 1012,
+  again: 1013,
+  signedOut: 4401,
+  noAccess: 4403,
+  tooLarge: 4413,
+} as const;
+
 // Why the relay did not take something. "atomic": nothing was wrong with this part, another part
 // of the same all-or-nothing push was refused.
 export const REASONS = ["forbidden", "too-old", "fenced", "invalid", "atomic"] as const;
@@ -19,6 +38,7 @@ export type Refused = { doc: string; reason: Reason; record: string };
 
 // `model` in `hello` is the highest document model the device can write; `models` in a push raises
 // the number of documents it is about to write in a newer one. `fetch` asks for one document whole.
+// `ping` is answered with `pong` at once: a connection can be dead without either end being told.
 export type ClientMessage =
   | { type: "hello"; since: number; model: number }
   | {
@@ -31,14 +51,26 @@ export type ClientMessage =
     }
   | { type: "snapshot"; doc: string; covers: number; state: Uint8Array }
   | { type: "presence"; doc: string; state: Uint8Array }
-  | { type: "fetch"; doc: string };
+  | { type: "fetch"; doc: string }
+  | { type: "ping" };
 
 // `from` is the head this connection was last told, `head` the one it has now: a connection is
 // only sent the documents it may read, so the numbers in between are not all its to see.
 // `whole` replaces the device's copy of one document. `models` lists documents this device is too
 // old to write. `refused` answers a snapshot, or with no document says why the relay hangs up.
+// `levels` names the pages whose level this connection was not told yet; in `sync` it is the
+// exceptions, and `level` holds for every other page the device has.
+// `peer` is a number for a connection, so that `left` can say whose presence ended with it.
 export type RelayMessage =
-  | { type: "sync"; head: number; items: Item[]; records: RecordItem[]; gone: string[] }
+  | {
+      type: "sync";
+      head: number;
+      items: Item[];
+      records: RecordItem[];
+      gone: string[];
+      level: Level;
+      levels: PageLevel[];
+    }
   | { type: "ack"; ref: number; from: number; head: number; refused: Refused[] }
   | {
       type: "updates";
@@ -47,10 +79,12 @@ export type RelayMessage =
       items: Item[];
       records: RecordItem[];
       gone: string[];
+      levels: PageLevel[];
     }
   | {
       type: "whole";
       doc: string;
+      level: Level;
       from: number;
       head: number;
       items: Item[];
@@ -59,23 +93,28 @@ export type RelayMessage =
   | { type: "compact"; docs: string[] }
   | { type: "models"; docs: Model[] }
   | { type: "refused"; doc: string; reason: Reason }
-  | { type: "presence"; doc: string; author: string; state: Uint8Array };
+  | { type: "presence"; doc: string; author: string; peer: number; state: Uint8Array }
+  | { type: "left"; doc: string; peer: number }
+  | { type: "pong" };
 
-// 1, 2, 10, 11 and 12 were earlier shapes of hello, push, sync, ack and updates.
+// 1, 2, 10-12, 14, 15, 17 and 18 were earlier shapes of messages that have another code now.
 const CODES = {
   snapshot: 3,
   presence: 4,
   hello: 5,
   push: 6,
   fetch: 7,
+  ping: 8,
   compact: 13,
-  seen: 14,
-  sync: 15,
   ack: 16,
-  updates: 17,
-  whole: 18,
   models: 19,
   refused: 20,
+  sync: 21,
+  updates: 22,
+  whole: 23,
+  seen: 24,
+  left: 25,
+  pong: 26,
 };
 
 const ATOMIC = 1;
@@ -195,6 +234,12 @@ const writeModels = (w: Writer, models: Model[]) =>
 const readModels = (r: Reader): Model[] =>
   readList(r, () => ({ doc: r.string(), model: r.uint() }));
 
+const writeLevels = (w: Writer, levels: PageLevel[]) =>
+  writeList(w, levels, (l) => w.string(l.page).uint(LEVELS.indexOf(l.level)));
+const readLevel = (r: Reader): Level => named(LEVELS, r.uint());
+const readLevels = (r: Reader): PageLevel[] =>
+  readList(r, () => ({ page: r.string(), level: readLevel(r) }));
+
 export function writeDraft(w: Writer, d: LogDraft) {
   w.uint(LOG_OPS.indexOf(d.op)).string(d.id).string(d.target).bytes(d.payload);
 }
@@ -212,7 +257,7 @@ export function readRecord(r: Reader): LogRecord {
   const stamp = {
     seq: r.uint(),
     author: r.string(),
-    level: named(LEVELS, r.uint()),
+    level: readLevel(r),
     time: r.uint(),
   };
   return { ...stamp, ...readDraft(r) };
@@ -245,14 +290,15 @@ export function encode(m: ClientMessage | RelayMessage): Uint8Array {
       w.uint(CODES.fetch).string(m.doc);
       break;
     case "presence":
-      if ("author" in m) w.uint(CODES.seen).string(m.doc).string(m.author).bytes(m.state);
-      else w.uint(CODES.presence).string(m.doc).bytes(m.state);
+      if ("author" in m) {
+        w.uint(CODES.seen).string(m.doc).string(m.author).uint(m.peer).bytes(m.state);
+      } else w.uint(CODES.presence).string(m.doc).bytes(m.state);
       break;
     case "sync":
       w.uint(CODES.sync).uint(m.head);
       writeItems(w, m.items);
       writeRecords(w, m.records);
-      w.strings(m.gone);
+      writeLevels(w.strings(m.gone).uint(LEVELS.indexOf(m.level)), m.levels);
       break;
     case "ack":
       w.uint(CODES.ack).uint(m.ref).uint(m.from).uint(m.head);
@@ -264,10 +310,10 @@ export function encode(m: ClientMessage | RelayMessage): Uint8Array {
       w.uint(CODES.updates).uint(m.from).uint(m.head);
       writeItems(w, m.items);
       writeRecords(w, m.records);
-      w.strings(m.gone);
+      writeLevels(w.strings(m.gone), m.levels);
       break;
     case "whole":
-      w.uint(CODES.whole).string(m.doc).uint(m.from).uint(m.head);
+      w.uint(CODES.whole).string(m.doc).uint(LEVELS.indexOf(m.level)).uint(m.from).uint(m.head);
       writeItems(w, m.items);
       writeRecords(w, m.records);
       break;
@@ -279,6 +325,13 @@ export function encode(m: ClientMessage | RelayMessage): Uint8Array {
       break;
     case "refused":
       w.uint(CODES.refused).string(m.doc).uint(REASONS.indexOf(m.reason));
+      break;
+    case "left":
+      w.uint(CODES.left).string(m.doc).uint(m.peer);
+      break;
+    case "ping":
+    case "pong":
+      w.uint(CODES[m.type]);
       break;
   }
   return w.done();
@@ -308,6 +361,8 @@ export function decodeClient(bytes: Uint8Array): ClientMessage {
       return { type: "presence", doc: r.string(), state: r.bytes() };
     case CODES.fetch:
       return { type: "fetch", doc: r.string() };
+    case CODES.ping:
+      return { type: "ping" };
   }
   throw new Error(`unknown client message ${code}`);
 }
@@ -323,6 +378,8 @@ export function decodeRelay(bytes: Uint8Array): RelayMessage {
         items: readItems(r),
         records: readRecords(r),
         gone: r.strings(),
+        level: readLevel(r),
+        levels: readLevels(r),
       };
     case CODES.ack:
       return {
@@ -344,11 +401,13 @@ export function decodeRelay(bytes: Uint8Array): RelayMessage {
         items: readItems(r),
         records: readRecords(r),
         gone: r.strings(),
+        levels: readLevels(r),
       };
     case CODES.whole:
       return {
         type: "whole",
         doc: r.string(),
+        level: readLevel(r),
         from: r.uint(),
         head: r.uint(),
         items: readItems(r),
@@ -361,7 +420,17 @@ export function decodeRelay(bytes: Uint8Array): RelayMessage {
     case CODES.refused:
       return { type: "refused", doc: r.string(), reason: named(REASONS, r.uint()) };
     case CODES.seen:
-      return { type: "presence", doc: r.string(), author: r.string(), state: r.bytes() };
+      return {
+        type: "presence",
+        doc: r.string(),
+        author: r.string(),
+        peer: r.uint(),
+        state: r.bytes(),
+      };
+    case CODES.left:
+      return { type: "left", doc: r.string(), peer: r.uint() };
+    case CODES.pong:
+      return { type: "pong" };
   }
   throw new Error(`unknown relay message ${code}`);
 }

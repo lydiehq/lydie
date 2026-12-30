@@ -1,12 +1,25 @@
 import * as Y from "yjs";
 
-import { kindOf } from "./kinds.ts";
+import { atLeast, kindOf } from "./kinds.ts";
+import type { Level } from "./kinds.ts";
 import { mayChange, redact } from "./log.ts";
 import type { LogDraft, LogRecord } from "./log.ts";
-import { decodeRelay, encode } from "./protocol.ts";
-import type { DraftItem, Item, Reason, RecordItem, Refused, RelayMessage } from "./protocol.ts";
+import { CLOSE, decodeRelay, encode, MAX_MESSAGE_BYTES } from "./protocol.ts";
+import type {
+  DraftItem,
+  Item,
+  Model,
+  PageLevel,
+  Push,
+  Reason,
+  RecordItem,
+  Refused,
+  RelayMessage,
+} from "./protocol.ts";
 import { squeeze, squeezeSnapshot, unsqueeze } from "./seal.ts";
 import type { Seal } from "./seal.ts";
+import { rowId, Saver } from "./storage.ts";
+import type { Edit, StoredItem, SyncStorage } from "./storage.ts";
 import type { Link, Transport } from "./transport.ts";
 
 export const REMOTE = Symbol("remote");
@@ -15,7 +28,9 @@ export const REMOTE = Symbol("remote");
 const later: (run: () => void) => void =
   typeof setImmediate === "function" ? (run) => setImmediate(run) : (run) => setTimeout(run, 0);
 
-export type ClientState = "offline" | "connecting" | "online";
+// `signed-out`: the relay does not take this device's token, or its session ended. `no-access`: the
+// person is not in this workspace. In both, everything stays on the device and may be edited.
+export type ClientState = "offline" | "connecting" | "online" | "signed-out" | "no-access";
 
 export type ClientOptions = {
   // Updates are sealed before they leave and opened when they arrive. Without one they travel
@@ -25,6 +40,8 @@ export type ClientOptions = {
   note?: (doc: string, ydoc: Y.Doc) => Uint8Array | null;
   // The highest document model this app can write (1 when left out).
   model?: number;
+  // The largest message the relay takes.
+  maxMessageBytes?: number;
 };
 
 // What the relay did not take and this device no longer has.
@@ -35,33 +52,68 @@ export type Refusal =
   | { kind: "document"; doc: string; reason: Reason; lost: Uint8Array; state: Uint8Array }
   | { kind: "record"; doc: string; reason: Reason; draft: LogDraft };
 
-// Local changes waiting to be sent or acknowledged, in one push.
+// Each has a hook of the same name on the client, for one listener; `subscribe` hears them all.
+export type ClientEvent =
+  | { type: "state"; state: ClientState }
+  // A message's updates were applied.
+  | { type: "remote"; docs: Set<string> }
+  // What waits to be taken by the relay changed.
+  | { type: "unsent"; docs: ReadonlySet<string> }
+  // Documents this device may no longer read; its copies were dropped first.
+  | { type: "gone"; docs: string[] }
+  // Changes the relay refused, or that were waiting when access was lost. The device's copy of a
+  // refused document is dropped and asked for again, since an edit cannot be taken out of a Yjs
+  // document.
+  | { type: "refused"; refusals: Refusal[] }
+  // Documents whose copy was replaced by the relay's: a Y.Doc from `doc(id)` is dead, ask again.
+  | { type: "reload"; docs: string[] }
+  // What this device may do with these pages changed.
+  | { type: "level"; pages: ReadonlySet<string> }
+  // Documents in a newer model than this app writes: readable, but every change is refused.
+  | { type: "too-old"; docs: string[] }
+  | { type: "snapshot-refused"; doc: string; reason: Reason }
+  // The relay is about to hang up, and why. What was not acknowledged is kept.
+  | { type: "stopped"; reason: Reason }
+  // `peer`: the connection it came from. `left`: that one's presence in the document is over.
+  | { type: "presence"; doc: string; author: string; peer: number; state: Uint8Array }
+  | { type: "left"; doc: string; peer: number };
+
+type QueuedRecord = Extract<StoredItem, { kind: "record" }>;
+type QueuedModel = Extract<StoredItem, { kind: "model" }>;
+
+// Local changes waiting to be sent or acknowledged. With a `group` they are stored all or none.
 type Batch = {
-  atomic: boolean;
-  docs: Map<string, Uint8Array[]>;
-  records: DraftItem[];
-  models: Map<string, number>;
+  group: string | null;
+  edits: Map<string, Edit[]>;
+  records: QueuedRecord[];
+  models: QueuedModel[];
 };
 
-const newBatch = (atomic: boolean): Batch => ({
-  atomic,
-  docs: new Map(),
+const newBatch = (group: string | null): Batch => ({
+  group,
+  edits: new Map(),
   records: [],
-  models: new Map(),
+  models: [],
 });
 
-const isEmpty = (b: Batch) => !b.docs.size && !b.records.length && !b.models.size;
+const isEmpty = (b: Batch) => !b.edits.size && !b.records.length && !b.models.length;
 
-const documentsOf = (b: Batch) => [...b.docs.keys(), ...b.models.keys()];
+const documentsOf = (b: Batch) => [...b.edits.keys(), ...b.models.map((m) => m.doc)];
 
-function addTo(batch: Batch, doc: string, updates: Uint8Array[]) {
-  const list = batch.docs.get(doc);
-  if (list) list.push(...updates);
-  else batch.docs.set(doc, [...updates]);
+function addTo(edits: Map<string, Edit[]>, doc: string, more: Edit[]) {
+  const list = edits.get(doc);
+  if (list) list.push(...more);
+  else edits.set(doc, [...more]);
 }
+
+// More than the numbers and lengths around one part of a push take.
+const PART_OVERHEAD = 32;
+const nameBytes = (...names: string[]) => names.reduce((sum, name) => sum + 3 * name.length, 0);
 
 const merge = (updates: Uint8Array[]) =>
   updates.length === 1 ? updates[0]! : Y.mergeUpdates(updates);
+
+const bytesOf = (edits: Edit[]) => merge(edits.map((e) => e.update));
 
 const newId = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) =>
@@ -83,35 +135,31 @@ type Closed = { updates: Uint8Array[]; note: Uint8Array | null };
 // acknowledged when the connection drops is sent again, which Yjs makes harmless.
 export class SyncClient {
   seen = 0;
-  state: ClientState = "offline";
-  // After a message's updates were applied.
   onRemote: ((docs: Set<string>) => void) | null = null;
-  // Documents this device may no longer read; its copies are dropped first.
   onGone: ((docs: string[]) => void) | null = null;
-  // Changes the relay refused, or that were waiting when access was lost. The device's copy of a
-  // refused document is dropped and asked for again, since an edit cannot be taken out of a Yjs
-  // document.
   onRefused: ((refusals: Refusal[]) => void) | null = null;
-  // Documents whose copy was replaced by the relay's: a Y.Doc from `doc(id)` is dead, ask again.
   onReload: ((docs: string[]) => void) | null = null;
-  // Documents in a newer model than this app writes: readable, but every change is refused.
   onTooOld: ((docs: string[]) => void) | null = null;
   onSnapshotRefused: ((doc: string, reason: Reason) => void) | null = null;
-  // The relay is about to hang up, and why. What was not acknowledged is kept.
   onStopped: ((reason: Reason) => void) | null = null;
   onPresence: ((doc: string, author: string, state: Uint8Array) => void) | null = null;
 
+  private current: ClientState = "offline";
   private open = new Map<string, Y.Doc>();
   private closed = new Map<string, Closed>();
   private logs = new Map<string, LogRecord[]>();
+  // By page, for every page the relay has told this device of.
+  private levels = new Map<string, Level>();
   private queue: Batch[] = [];
   private grouping: Batch | null = null;
-  private inflight = new Map<number, Batch>();
+  private inflight = new Map<number, { batch: Batch; bytes: number }>();
   // Documents asked for whole, whose answer has not come.
   private wanted = new Set<string>();
   // Documents the relay asked a snapshot of, made once nothing is waiting to be sent.
   private due = new Set<string>();
   private newer = new Map<string, number>();
+  private listeners = new Set<(event: ClientEvent) => void>();
+  private saver: Saver | null = null;
   private link: Link | null = null;
   private transport: Transport | null = null;
   private nextRef = 1;
@@ -120,11 +168,136 @@ export class SyncClient {
   private readonly seal: Seal | null;
   private readonly noteOf: ClientOptions["note"];
   private readonly model: number;
+  private readonly maxMessageBytes: number;
 
   constructor(options: ClientOptions = {}) {
     this.seal = options.seal ?? null;
     this.noteOf = options.note;
     this.model = options.model ?? 1;
+    this.maxMessageBytes = options.maxMessageBytes ?? MAX_MESSAGE_BYTES;
+  }
+
+  // A client that starts from what `storage` holds and keeps it up to date.
+  static async open(storage: SyncStorage, options: ClientOptions = {}): Promise<SyncClient> {
+    const client = new SyncClient(options);
+    const stored = await storage.load();
+    client.seen = stored.seen;
+    const waiting: { id: string; group: string | null; add(batch: Batch): void }[] = [];
+    for (const { id, doc, update, unsent, note, group = null } of stored.updates) {
+      const closed = client.closed.get(doc);
+      if (closed) {
+        closed.updates.push(update);
+        closed.note = null;
+      } else {
+        client.closed.set(doc, { updates: [update], note: (!unsent && note) || null });
+      }
+      if (!unsent) continue;
+      const edit: Edit = { id, update, group, state: "waiting", row: null };
+      edit.row = { id, edits: [edit] };
+      waiting.push({ id, group, add: (batch) => addTo(batch.edits, doc, [edit]) });
+    }
+    for (const item of stored.items) {
+      const add = (batch: Batch) => {
+        if (item.kind === "record") batch.records.push(item);
+        else batch.models.push(item);
+      };
+      waiting.push({ id: item.id, group: item.group, add });
+    }
+    const groups = new Map<string, Batch>();
+    for (const { group, add } of waiting.sort((a, b) => (a.id < b.id ? -1 : 1))) {
+      let batch = group === null ? client.batch() : groups.get(group);
+      if (!batch) {
+        batch = newBatch(group);
+        groups.set(group!, batch);
+        client.queue.push(batch);
+      }
+      add(batch);
+    }
+    for (const { doc, record } of stored.records.sort((a, b) => a.record.seq - b.record.seq)) {
+      const log = client.logs.get(doc);
+      if (log) log.push(record);
+      else client.logs.set(doc, [record]);
+    }
+    for (const { page, level } of stored.levels) {
+      if (level !== "none") client.levels.set(page, level);
+    }
+    client.saver = new Saver(storage, () => client.seen);
+    return client;
+  }
+
+  get state(): ClientState {
+    return this.current;
+  }
+
+  private enter(state: ClientState) {
+    if (this.current === state) return;
+    this.current = state;
+    this.tell({ type: "state", state });
+  }
+
+  subscribe(listener: (event: ClientEvent) => void): () => void {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  }
+
+  private tell(event: ClientEvent) {
+    switch (event.type) {
+      case "remote":
+        this.onRemote?.(event.docs);
+        break;
+      case "gone":
+        this.onGone?.(event.docs);
+        break;
+      case "refused":
+        this.onRefused?.(event.refusals);
+        break;
+      case "reload":
+        this.onReload?.(event.docs);
+        break;
+      case "too-old":
+        this.onTooOld?.(event.docs);
+        break;
+      case "snapshot-refused":
+        this.onSnapshotRefused?.(event.doc, event.reason);
+        break;
+      case "stopped":
+        this.onStopped?.(event.reason);
+        break;
+      case "presence":
+        this.onPresence?.(event.doc, event.author, event.state);
+        break;
+    }
+    for (const listener of [...this.listeners]) listener(event);
+  }
+
+  // What this device may do with a document's page; null while the relay has not said, as for a page
+  // just made here.
+  level(id: string): Level | null {
+    return this.levels.get(kindOf(id)?.page ?? id) ?? null;
+  }
+
+  // Whether the relay would take a change to this document, as far as this device was told.
+  mayWrite(id: string): boolean {
+    const kind = kindOf(id);
+    if (!kind || this.newer.has(id)) return false;
+    const level = this.levels.get(kind.page);
+    return level === undefined || atLeast(level, kind.write);
+  }
+
+  // How many changes made here to a document the relay has not taken.
+  unsent(id: string): number {
+    let count = 0;
+    for (const batch of this.batches()) {
+      count += batch.edits.get(id)?.length ?? 0;
+      for (const { doc } of batch.records) if (doc === id) count++;
+      for (const { doc } of batch.models) if (doc === id) count++;
+    }
+    return count;
+  }
+
+  // Resolves when everything so far is stored; at once without a storage.
+  save(): Promise<void> {
+    return this.saver?.flush() ?? Promise.resolve();
   }
 
   private out(doc: string, bytes: Uint8Array): Uint8Array {
@@ -157,8 +330,13 @@ export class SyncClient {
     }
     ydoc.on("update", (update: Uint8Array, origin: unknown) => {
       if (origin === REMOTE) return;
-      addTo(this.batch(), id, [update]);
+      const batch = this.batch();
+      const { group } = batch;
+      const edit: Edit = { id: rowId(), update, group, state: "waiting", row: null };
+      addTo(batch.edits, id, [edit]);
+      this.saver?.edited(id, edit);
       this.scheduleFlush();
+      this.tell({ type: "unsent", docs: new Set([id]) });
     });
     this.open.set(id, ydoc);
     return ydoc;
@@ -192,27 +370,32 @@ export class SyncClient {
   }
 
   // Records of a log that the relay has not stored yet.
-  unsent(id: string): LogDraft[] {
+  drafts(id: string): LogDraft[] {
     const stored = new Set(this.records(id).map((r) => r.id));
-    return [...this.inflight.values(), ...this.queue]
+    return this.batches()
       .flatMap((b) => b.records)
-      .filter((d) => d.doc === id && !stored.has(d.id));
+      .filter((q) => q.doc === id && !stored.has(q.draft.id))
+      .map((q) => q.draft);
   }
 
   // Adds a record to a log and returns its id (for "create", the comment's).
   append(id: string, record: Omit<LogDraft, "id" | "payload"> & Partial<LogDraft>): string {
     if (!kindOf(id)?.log) throw new Error(`${id} is not a log`);
     const { op, target, payload = new Uint8Array() } = record;
-    const draft = { doc: id, op, id: record.id ?? newId(), target, payload };
-    this.batch().records.push(draft);
+    const draft = { op, id: record.id ?? newId(), target, payload };
+    const batch = this.batch();
+    const item: QueuedRecord = { id: rowId(), doc: id, group: batch.group, kind: "record", draft };
+    batch.records.push(item);
+    this.saver?.queued(item);
     this.scheduleFlush();
+    this.tell({ type: "unsent", docs: new Set([id]) });
     return draft.id;
   }
 
   // Changes made in `run`, across any number of documents, are stored all or not at all.
   atomic<T>(run: () => T): T {
     if (this.grouping) return run();
-    const batch = newBatch(true);
+    const batch = newBatch(rowId());
     this.queue.push(batch);
     this.grouping = batch;
     try {
@@ -227,9 +410,13 @@ export class SyncClient {
   // Says that a document needs at least `model` to be written, before writing it that way.
   raise(id: string, model: number): void {
     if (model > this.model) throw new Error(`this device writes model ${this.model}`);
-    const { models } = this.batch();
-    models.set(id, Math.max(model, models.get(id) ?? 0));
+    const { models, group } = this.batch();
+    if (models.some((m) => m.doc === id && m.model >= model)) return;
+    const item: QueuedModel = { id: rowId(), doc: id, group, kind: "model", model };
+    models.push(item);
+    this.saver?.queued(item);
     this.scheduleFlush();
+    this.tell({ type: "unsent", docs: new Set([id]) });
   }
 
   // The model a document needs when this app is too old to write it, or null.
@@ -240,26 +427,31 @@ export class SyncClient {
   private batch(): Batch {
     if (this.grouping) return this.grouping;
     const last = this.queue.at(-1);
-    if (last && !last.atomic) return last;
-    const batch = newBatch(false);
+    if (last?.group === null) return last;
+    const batch = newBatch(null);
     this.queue.push(batch);
     return batch;
   }
 
-  private waiting(id: string): Uint8Array[] {
-    return [...this.inflight.values(), ...this.queue].flatMap((b) => b.docs.get(id) ?? []);
+  // Everything the relay has not answered, oldest first.
+  private batches(): Batch[] {
+    return [...[...this.inflight.values()].map((sent) => sent.batch), ...this.queue];
+  }
+
+  private waiting(id: string): Edit[] {
+    return this.batches().flatMap((b) => b.edits.get(id) ?? []);
   }
 
   connect(transport: Transport): void {
     if (this.link) return;
     this.transport = transport;
-    this.state = "connecting";
+    this.enter("connecting");
     const link = transport({
       message: (bytes) => {
         if (this.link === link) this.receive(decodeRelay(bytes));
       },
-      close: () => {
-        if (this.link === link) this.dropped();
+      close: (code) => {
+        if (this.link === link) this.dropped(code);
       },
     });
     this.link = link;
@@ -273,25 +465,25 @@ export class SyncClient {
     link.close();
   }
 
-  private dropped() {
+  private dropped(code?: number) {
     this.link = null;
-    this.state = "offline";
-    const waiting = [...this.inflight.values(), ...this.queue];
+    const waiting = this.batches();
     this.inflight.clear();
     this.due.clear();
     this.queue = [];
     for (const batch of waiting) {
       const last = this.queue.at(-1);
-      if (!last || last.atomic || batch.atomic) {
+      if (last?.group !== null || batch.group !== null) {
         this.queue.push(batch);
         continue;
       }
-      for (const [doc, updates] of batch.docs) addTo(last, doc, updates);
+      for (const [doc, edits] of batch.edits) addTo(last.edits, doc, edits);
       last.records.push(...batch.records);
-      for (const [doc, model] of batch.models) {
-        last.models.set(doc, Math.max(model, last.models.get(doc) ?? 0));
-      }
+      last.models.push(...batch.models);
     }
+    if (code === CLOSE.signedOut) this.enter("signed-out");
+    else if (code === CLOSE.noAccess) this.enter("no-access");
+    else this.enter("offline");
   }
 
   presence(doc: string, state: Uint8Array): void {
@@ -309,42 +501,108 @@ export class SyncClient {
   }
 
   private flush() {
-    if (this.state !== "online" || !this.link) return;
-    for (const batch of this.queue.splice(0)) {
-      for (const [doc, updates] of batch.docs) batch.docs.set(doc, [merge(updates)]);
+    while (this.link && this.state === "online" && this.queue.length) {
+      // A relay hangs up on a device that sends faster than it handles. The next answer goes on.
+      let bytes = 0;
+      for (const sent of this.inflight.values()) bytes += sent.bytes;
+      if (bytes >= this.maxMessageBytes) return;
+      const batch = this.queue[0]!;
+      const push = this.cut(batch);
+      this.queue = this.queue.filter((b) => b !== batch || !isEmpty(b));
+      if (!push) continue;
       const ref = this.nextRef++;
-      this.inflight.set(ref, batch);
-      this.link.send(
-        encode({
-          type: "push",
-          ref,
-          atomic: batch.atomic,
-          items: [...batch.docs].map(([doc, [update]]) => ({
-            doc,
-            update: this.out(doc, squeeze(update!)),
-          })),
-          records: batch.records.map((d) => ({
-            ...d,
-            payload: d.payload.byteLength
-              ? this.out(recordContext(d.doc, d), squeeze(d.payload))
-              : d.payload,
-          })),
-          models: [...batch.models].map(([doc, model]) => ({ doc, model })),
-        }),
-      );
+      const message = encode({ type: "push", ref, ...push.parts });
+      this.inflight.set(ref, { batch: push.batch, bytes: message.byteLength });
+      this.link.send(message);
     }
+  }
+
+  // Moves as much of a batch as one message takes into a batch of its own, sealed and ready. What
+  // cannot be sent at all, because it does not fit alone, is handed back as refused: null then.
+  private cut(batch: Batch) {
+    const all = newBatch(batch.group);
+    const parts = {
+      atomic: batch.group !== null,
+      items: [] as Push[],
+      records: [] as DraftItem[],
+      models: [] as Model[],
+    };
+    let bytes = PART_OVERHEAD;
+    const fits = (more: number) => bytes + more <= this.maxMessageBytes;
+    const tooLarge = (docs: Iterable<string>) => {
+      this.giveBack(new Map([...docs].map((doc) => [doc, "invalid"])));
+      return null;
+    };
+    const everything = () => [...documentsOf(batch), ...batch.records.map((q) => q.doc)];
+
+    for (const item of batch.models) bytes += PART_OVERHEAD + nameBytes(item.doc);
+    parts.models = batch.models.map(({ doc, model }) => ({ doc, model }));
+    all.models = batch.models;
+    const edits = new Map(batch.edits);
+    let said = 0;
+    // Leaves in the batch what is not in this message.
+    const done = () => {
+      batch.models = [];
+      batch.edits = edits;
+      batch.records = batch.records.slice(said);
+      return { batch: all, parts };
+    };
+    for (const [doc, waiting] of batch.edits) {
+      let count = waiting.length;
+      for (;;) {
+        const update = this.out(doc, squeeze(bytesOf(waiting.slice(0, count))));
+        const more = update.byteLength + PART_OVERHEAD + nameBytes(doc);
+        if (fits(more)) {
+          bytes += more;
+          parts.items.push({ doc, update });
+          break;
+        }
+        if (parts.atomic) return tooLarge(everything());
+        if (parts.items.length || parts.models.length) return done();
+        if (count === 1) return tooLarge([doc]);
+        count = Math.ceil(count / 2);
+      }
+      all.edits.set(doc, waiting.slice(0, count));
+      if (count < waiting.length) {
+        edits.set(doc, waiting.slice(count));
+        return done();
+      }
+      edits.delete(doc);
+    }
+    for (const [i, { doc, draft }] of batch.records.entries()) {
+      const payload = draft.payload.byteLength
+        ? this.out(recordContext(doc, draft), squeeze(draft.payload))
+        : draft.payload;
+      const more = payload.byteLength + PART_OVERHEAD + nameBytes(doc, draft.id, draft.target);
+      if (!fits(more)) {
+        if (parts.atomic) return tooLarge(everything());
+        if (parts.items.length || parts.models.length || i) return done();
+        const [item] = batch.records.splice(0, 1);
+        this.saver?.unqueued(item!);
+        this.giveBack(new Map(), [{ kind: "record", doc, reason: "invalid", draft }]);
+        return null;
+      }
+      bytes += more;
+      parts.records.push({ ...draft, doc, payload });
+      all.records.push(batch.records[i]!);
+      said = i + 1;
+    }
+    return done();
   }
 
   private read(item: Item): { update: Uint8Array; note: Uint8Array | null } {
     return unsqueeze(this.seal ? this.seal.open(item.doc, item.update) : item.update);
   }
 
-  private apply(items: Item[], records: RecordItem[]) {
+  private apply(items: Item[], records: RecordItem[], levels: PageLevel[]) {
     const byDoc = new Map<string, Closed>();
     for (const item of items) {
-      // The whole document is on its way and has this in it.
-      if (this.wanted.has(item.doc)) continue;
       const { update, note } = this.read(item);
+      // The whole document is on its way and has this in it. The stored copy still counts on it.
+      if (this.wanted.has(item.doc)) {
+        this.saver?.received(item.doc, [update], null);
+        continue;
+      }
       const got = byDoc.get(item.doc);
       if (got) {
         got.updates.push(update);
@@ -354,6 +612,7 @@ export class SyncClient {
       }
     }
     for (const [doc, got] of byDoc) {
+      this.saver?.received(doc, got.updates, this.has(doc) ? null : got.note);
       const ydoc = this.open.get(doc);
       if (ydoc) {
         Y.applyUpdate(ydoc, merge(got.updates), REMOTE);
@@ -372,7 +631,28 @@ export class SyncClient {
       this.store(record);
       changed.add(record.doc);
     }
-    if (changed.size) this.onRemote?.(changed);
+    this.setLevels(levels);
+    if (changed.size) this.tell({ type: "remote", docs: changed });
+  }
+
+  private setLevels(levels: Iterable<PageLevel>) {
+    const pages = new Set<string>();
+    for (const { page, level } of levels) {
+      if (this.levels.get(page) === level) continue;
+      this.levels.set(page, level);
+      this.saver?.leveled({ page, level });
+      pages.add(page);
+    }
+    if (pages.size) this.tell({ type: "level", pages });
+  }
+
+  // `sync` names only the pages whose level is not the one most of them have.
+  private allLevels({ items, records, level, levels }: Extract<RelayMessage, { type: "sync" }>) {
+    const all = new Map<string, Level>();
+    for (const page of this.levels.keys()) all.set(page, level);
+    for (const { doc } of [...items, ...records]) all.set(kindOf(doc)?.page ?? doc, level);
+    for (const exception of levels) all.set(exception.page, exception.level);
+    return [...all].map(([page, its]) => ({ page, level: its }));
   }
 
   private store({ doc, ...record }: RecordItem) {
@@ -390,9 +670,11 @@ export class SyncClient {
         record.payload = new Uint8Array();
       }
     }
+    this.saver?.recorded(doc, record);
     if (record.op === "delete") {
       const comment = log.find((r) => r.op === "create" && r.id === record.target);
-      if (comment && mayChange("delete", record, comment)) redact(log, comment.id);
+      if (!comment || !mayChange("delete", record, comment)) return;
+      for (const changed of redact(log, comment.id)) this.saver?.recorded(doc, changed);
     }
   }
 
@@ -408,17 +690,23 @@ export class SyncClient {
   // for one of them, so its other documents join them.
   private lose(reasons: Map<string, Reason>): Refusal[] {
     const refusals: Refusal[] = [];
-    const lost = new Map<string, Uint8Array[]>();
-    const takeRecords = (batch: Batch, taken: (d: DraftItem) => boolean, reason?: Reason) => {
-      for (const { doc, ...draft } of batch.records.filter(taken)) {
+    const lost = new Map<string, Edit[]>();
+    const takeRecords = (batch: Batch, taken: (q: QueuedRecord) => boolean, reason?: Reason) => {
+      for (const item of batch.records.filter(taken)) {
+        const { doc, draft } = item;
         refusals.push({ kind: "record", doc, reason: reason ?? reasons.get(doc)!, draft });
+        this.saver?.unqueued(item);
       }
-      batch.records = batch.records.filter((d) => !taken(d));
+      batch.records = batch.records.filter((q) => !taken(q));
+    };
+    const takeModels = (batch: Batch) => {
+      for (const item of batch.models) if (reasons.has(item.doc)) this.saver?.unqueued(item);
+      batch.models = batch.models.filter((item) => !reasons.has(item.doc));
     };
     for (;;) {
       const split = this.queue.find(
         (b) =>
-          b.atomic &&
+          b.group !== null &&
           (documentsOf(b).some((doc) => reasons.has(doc)) ||
             b.records.some((d) => reasons.has(d.doc))),
       );
@@ -427,30 +715,26 @@ export class SyncClient {
       takeRecords(split, (d) => reasons.has(d.doc));
       takeRecords(split, () => true, "atomic");
       for (const doc of documentsOf(split)) if (!reasons.has(doc)) reasons.set(doc, "atomic");
-      for (const [doc, updates] of split.docs)
-        lost.set(doc, [...(lost.get(doc) ?? []), ...updates]);
+      takeModels(split);
+      for (const [doc, edits] of split.edits) addTo(lost, doc, edits);
     }
-    for (const batch of [...this.inflight.values(), ...this.queue]) {
+    for (const batch of this.batches()) {
       takeRecords(batch, (d) => reasons.has(d.doc));
+      takeModels(batch);
       for (const doc of reasons.keys()) {
-        batch.models.delete(doc);
-        const updates = batch.docs.get(doc);
-        if (!updates) continue;
-        batch.docs.delete(doc);
-        lost.set(doc, [...(lost.get(doc) ?? []), ...updates]);
+        const edits = batch.edits.get(doc);
+        if (!edits) continue;
+        batch.edits.delete(doc);
+        addTo(lost, doc, edits);
       }
     }
     this.queue = this.queue.filter((b) => !isEmpty(b));
-    for (const [doc, updates] of lost) {
+    for (const [doc, edits] of lost) {
       const ydoc = this.open.get(doc);
-      const state = ydoc ? Y.encodeStateAsUpdate(ydoc) : (this.bytes(doc) ?? merge(updates));
-      refusals.push({
-        kind: "document",
-        doc,
-        reason: reasons.get(doc)!,
-        lost: merge(updates),
-        state,
-      });
+      const update = bytesOf(edits);
+      const state = ydoc ? Y.encodeStateAsUpdate(ydoc) : (this.bytes(doc) ?? update);
+      refusals.push({ kind: "document", doc, reason: reasons.get(doc)!, lost: update, state });
+      this.saver?.settled(doc, edits, "lost");
     }
     for (const doc of reasons.keys()) this.forget(doc);
     return refusals;
@@ -463,26 +747,39 @@ export class SyncClient {
     }
   }
 
-  private refused(ref: number, list: Refused[]) {
-    const batch = this.inflight.get(ref)!;
+  // The relay will not have what waits for these documents, or this device cannot send it.
+  private giveBack(reasons: Map<string, Reason>, more: Refusal[] = []) {
+    const refusals = reasons.size ? [...more, ...this.lose(reasons)] : more;
+    this.want(reasons.keys());
+    if (!refusals.length) return;
+    this.tell({ type: "refused", refusals });
+    this.tell({ type: "unsent", docs: new Set(refusals.map((r) => r.doc)) });
+  }
+
+  private answered(ref: number, list: Refused[]) {
+    const batch = this.inflight.get(ref)?.batch;
+    if (!batch) return;
     const refusals: Refusal[] = [];
     const reasons = new Map<string, Reason>();
     for (const { doc, reason, record } of list) {
       if (record) {
-        const found = batch.records.find((d) => d.doc === doc && d.id === record);
+        const found = batch.records.find((q) => q.doc === doc && q.draft.id === record);
         if (!found) continue;
         batch.records.splice(batch.records.indexOf(found), 1);
-        const { doc: _, ...draft } = found;
-        refusals.push({ kind: "record", doc, reason, draft });
-      } else if (batch.docs.has(doc) || batch.models.has(doc)) {
+        this.saver?.unqueued(found);
+        refusals.push({ kind: "record", doc, reason, draft: found.draft });
+      } else if (documentsOf(batch).includes(doc)) {
         // Otherwise an earlier answer already took it out and asked for the document.
         reasons.set(doc, reason);
       }
     }
-    if (reasons.size) refusals.push(...this.lose(reasons));
+    this.giveBack(reasons, refusals);
     this.inflight.delete(ref);
-    this.want(reasons.keys());
-    if (refusals.length) this.onRefused?.(refusals);
+    for (const [doc, edits] of batch.edits) this.saver?.settled(doc, edits, "taken");
+    for (const item of [...batch.records, ...batch.models]) this.saver?.unqueued(item);
+    const docs = new Set([...documentsOf(batch), ...batch.records.map((q) => q.doc)]);
+    if (docs.size) this.tell({ type: "unsent", docs });
+    this.flush();
   }
 
   private drop(docs: string[]) {
@@ -491,70 +788,93 @@ export class SyncClient {
     const reasons = new Map<string, Reason>(docs.map((doc) => [doc, "forbidden"]));
     const refusals = this.lose(reasons);
     for (const doc of docs) {
+      const page = kindOf(doc)?.page ?? doc;
       this.wanted.delete(doc);
       this.newer.delete(doc);
+      this.levels.delete(page);
+      this.saver?.gone(doc);
+      this.saver?.leveled({ page, level: "none" });
     }
     this.want([...reasons.keys()].filter((doc) => !gone.has(doc)));
-    if (refusals.length) this.onRefused?.(refusals);
-    this.onGone?.(docs);
+    if (refusals.length) this.tell({ type: "refused", refusals });
+    this.tell({ type: "gone", docs });
   }
 
   // Puts the relay's copy of a document in place of this device's, keeping changes that are
   // still on their way.
-  private replace(doc: string, items: Item[], records: RecordItem[]) {
+  private replace({ doc, level, items, records }: Extract<RelayMessage, { type: "whole" }>) {
     this.wanted.delete(doc);
     this.forget(doc);
+    const { page } = kindOf(doc)!;
     if (kindOf(doc)?.log) {
+      this.saver?.gone(doc);
       for (const record of records) this.store(record);
     } else {
       const read = items.map((item) => this.read(item));
-      const updates = [...read.map((r) => r.update), ...this.waiting(doc)];
+      const theirs = read.map((r) => r.update);
+      const mine = this.waiting(doc);
+      const updates = [...theirs, ...mine.map((e) => e.update)];
       const note = updates.length === 1 ? (read[0]?.note ?? null) : null;
       if (updates.length) this.closed.set(doc, { updates, note });
+      this.saver?.replaced(doc, theirs, note, mine);
     }
-    this.onReload?.([doc]);
+    this.setLevels([{ page, level }]);
+    this.tell({ type: "reload", docs: [doc] });
+  }
+
+  private reached(head: number) {
+    if (head === this.seen) return;
+    this.seen = head;
+    this.saver?.moved();
   }
 
   private receive(m: RelayMessage) {
     switch (m.type) {
       case "sync":
         this.drop(m.gone);
-        this.apply(m.items, m.records);
-        this.seen = Math.max(this.seen, m.head);
-        this.state = "online";
+        this.apply(m.items, m.records, this.allLevels(m));
+        this.reached(Math.max(this.seen, m.head));
+        this.enter("online");
         this.want(this.wanted);
         this.flush();
         break;
       case "updates":
         if (m.from !== this.seen) return this.resync();
         this.drop(m.gone);
-        this.apply(m.items, m.records);
-        this.seen = m.head;
+        this.apply(m.items, m.records, m.levels);
+        this.reached(m.head);
         break;
       case "whole":
         if (m.from !== this.seen) return this.resync();
-        this.replace(m.doc, m.items, m.records);
-        this.seen = m.head;
+        this.replace(m);
+        this.reached(m.head);
         break;
       case "ack":
         if (m.from !== this.seen) return this.resync();
-        this.seen = m.head;
-        if (m.refused.length) this.refused(m.ref, m.refused);
-        else this.inflight.delete(m.ref);
+        this.reached(m.head);
+        this.answered(m.ref, m.refused);
         break;
       case "compact":
         for (const doc of m.docs) this.due.add(doc);
         break;
       case "models":
         for (const { doc, model } of m.docs) this.newer.set(doc, model);
-        this.onTooOld?.(m.docs.map((d) => d.doc));
+        this.tell({ type: "too-old", docs: m.docs.map((d) => d.doc) });
         break;
       case "refused":
-        if (m.doc) this.onSnapshotRefused?.(m.doc, m.reason);
-        else this.onStopped?.(m.reason);
+        if (m.doc) this.tell({ type: "snapshot-refused", doc: m.doc, reason: m.reason });
+        else this.tell({ type: "stopped", reason: m.reason });
         break;
-      case "presence":
-        this.onPresence?.(m.doc, m.author, this.seal ? this.seal.open(m.doc, m.state) : m.state);
+      case "presence": {
+        const { doc, author, peer } = m;
+        const state = this.seal ? this.seal.open(doc, m.state) : m.state;
+        this.tell({ type: "presence", doc, author, peer, state });
+        break;
+      }
+      case "left":
+        this.tell({ type: "left", doc: m.doc, peer: m.peer });
+        break;
+      case "pong":
         break;
     }
     if (this.idle && this.due.size) {
@@ -576,14 +896,10 @@ export class SyncClient {
       const ydoc = this.doc(doc);
       const state = Y.encodeStateAsUpdate(ydoc);
       const note = this.noteOf?.(doc, ydoc) ?? null;
-      this.link?.send(
-        encode({
-          type: "snapshot",
-          doc,
-          covers: this.seen,
-          state: this.out(doc, note ? squeezeSnapshot(state, note) : squeeze(state)),
-        }),
-      );
+      const sealed = this.out(doc, note ? squeezeSnapshot(state, note) : squeeze(state));
+      const message = encode({ type: "snapshot", doc, covers: this.seen, state: sealed });
+      // The relay would hang up on a larger one; the page keeps its updates instead.
+      if (message.byteLength <= this.maxMessageBytes) this.link?.send(message);
       if (!wasOpen) {
         this.open.delete(doc);
         this.closed.set(doc, { updates: [state], note });
