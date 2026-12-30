@@ -84,7 +84,7 @@ export function usePageBar(scroller: RefObject<HTMLElement | null> | null, viewI
     };
     const measure = () => {
       const height = barEl.getBoundingClientRect().height;
-      screen.style.setProperty("--view-top", `calc(var(--page-bar-overlay, 0px) + ${height}px)`);
+      screen.style.setProperty("--view-top", `${height}px`);
       update();
     };
     measure();

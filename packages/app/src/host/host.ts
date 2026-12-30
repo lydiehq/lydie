@@ -27,7 +27,6 @@ import type {
   PluginPermission,
   PluginStorage,
   TabInfo,
-  TabTint,
   ToastOptions,
 } from "@lydie/plugin-api";
 import { activeGroup, findTab, groupsOf } from "@lydie/runtime/layout";
@@ -69,24 +68,6 @@ export const DEFAULT_SHELL: ShellState = {
   panelWidth: 300,
   panelId: null,
 };
-
-function sameTint(a: TabTint | null, b: TabTint | null): boolean {
-  if (a === null || b === null) return a === b;
-  const f = a.fill;
-  const g = b.fill;
-  return (
-    a.color === b.color &&
-    a.tone === b.tone &&
-    (f === g ||
-      (f !== undefined &&
-        g !== undefined &&
-        f.image === g.image &&
-        f.x === g.x &&
-        f.y === g.y &&
-        f.width === g.width &&
-        f.height === g.height))
-  );
-}
 
 export type Toast = ToastOptions & { id: number };
 
@@ -134,8 +115,6 @@ export type Host = {
   readonly overlay: Store<OverlayState>;
   readonly toasts: Store<readonly Toast[]>;
   readonly confirms: Store<readonly ConfirmRequest[]>;
-  // What the views ask their tab to be painted with (`useSetTabTint`), by tab id.
-  readonly tabTints: Store<ReadonlyMap<string, TabTint>>;
   readonly pluginErrors: Store<readonly { pluginId: string; error: Error }[]>;
   readonly mac: boolean;
   dispatch(action: LayoutAction): void;
@@ -245,7 +224,6 @@ export function createHost(options: HostOptions): Host {
   const toasts = createStore<readonly Toast[]>([]);
   const confirms = createStore<readonly ConfirmRequest[]>([]);
   const selections = createStore<readonly DocumentSelection[]>([]);
-  const tabTints = createStore<ReadonlyMap<string, TabTint>>(new Map());
   const pluginErrors = createStore<readonly { pluginId: string; error: Error }[]>([]);
   const closed: { path: TabPath; state: TabState; groupId: string }[] = [];
   let toastId = 0;
@@ -860,14 +838,6 @@ export function createHost(options: HostOptions): Host {
       get: (tabId) => layout.getTab(tabId),
       subscribe: (tabId, listener) => layout.subscribeTab(tabId, listener),
       setState: (tabId, state) => layout.dispatch({ type: "setTabState", tabId, state }),
-      setTint: (tabId, tint) =>
-        tabTints.set((previous) => {
-          if (sameTint(previous.get(tabId) ?? null, tint)) return previous;
-          const next = new Map(previous);
-          if (tint) next.set(tabId, tint);
-          else next.delete(tabId);
-          return next;
-        }),
     },
   };
 
@@ -1386,7 +1356,6 @@ export function createHost(options: HostOptions): Host {
     overlay,
     toasts,
     confirms,
-    tabTints,
     pluginErrors,
     mac,
     dispatch,

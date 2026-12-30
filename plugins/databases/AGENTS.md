@@ -47,8 +47,8 @@ Licence: AGPL-3.0-only.
   in the page's menu (`databases.describe`, tab state `DESCRIBING_KEY`) opens it (and goes to
   the top). A collection's own page is laid out as a sheet, not as a page of text: full width
   unless its frontmatter says `full-width: false` (`pageFullWidthOf(properties, true)`), and the
-  doc view gives it a smaller title 12 px under the page's bar (page-decor's "Add icon" / "Add
-  cover" show on hover at the right of the title's line) and 3rem of padding (`--page-pad`,
+  doc view gives it a smaller title 12 px under the page's bar (page-decor's "Add icon"
+  shows on hover at the right of the title's line) and 3rem of padding (`--page-pad`,
   which the insets below follow). The editor is rendered in the same place for plain pages and
   collections (wrappers with `contents`), so an agent turning a page into a collection or back
   (`database.create { documentId }`, `database.delete`) never remounts it: keep it that way, a
@@ -150,7 +150,7 @@ Licence: AGPL-3.0-only.
   The model is `@lydie/contract/collection`'s `templates-model.ts`, `templates.ts` the operations, each one undo step. A
   template is made with `doc.create`, so it takes no unique id. Deleting the default clears it; the
   page stays in `templateIds`, so restoring it from the trash brings back a template.
-  A template's page shows `TemplateBanner.tsx` (documents slot `top`, before page-decor's cover):
+  A template's page shows `TemplateBanner.tsx` (documents slot `top`, before page-decor's icon):
   "Template for {Collection}", the default switch, and "Done", which closes the panel it is in or
   opens the collection. The sidebar tree never lists a collection's pages, so templates are not in
   it either; search and the quick switcher do find them.

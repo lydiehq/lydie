@@ -1,4 +1,4 @@
-// The card beside a tree row after a hover rest (`DocCard`: cover, icon, title, the opening lines
+// The card beside a tree row after a hover rest (`DocCard`: icon, title, the opening lines
 // and a line of facts). The pointer can move onto it (to read on, or select text) without it
 // closing; the row stays the thing to click. The row's own entry draws the header at once; only the
 // body is queried.

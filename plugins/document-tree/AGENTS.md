@@ -87,7 +87,7 @@ plugin API: after a 60 ms rest and on the press), so it opens whole.
 Hover card (`DocHoverCard.tsx`): each row has a `useHoverCard` from `@lydie/ui`
 (React Aria's preview trigger). After 1.5 s on a row (twice the default, so crossing the tree
 does not set it off), a card beside the sidebar fades in and shows
-plugin-api's `DocCard` (also the link popover's card): the cover, emoji, title, the opening lines
+plugin-api's `DocCard` (also the link popover's card): the emoji, title, the opening lines
 (`summarizeDoc`: headings, text, lists, tasks, quotes, code; six lines at most, a title-repeating
 first heading skipped) and edited / documents inside / words.
 The pointer can move onto the card and it stays open there. While one is open (and briefly after),
