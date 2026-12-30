@@ -121,6 +121,7 @@ const childrenPatcher =
     if (op === "doc.create") {
       const input = raw as CreateInput;
       if (!input.id || (input.parentId ?? null) !== parentId) return null;
+      if (rows.some((r) => r.id === input.id)) return null;
       // A space's top level (hosted) shows only pages created into that space: a teamspace, or
       // (teamspaceId null) a private section.
       if (parentId === null && params.teamspaceId !== undefined) {
@@ -148,6 +149,7 @@ const docGetPatcher: Patcher<DocWithBody> = (rows, op, raw) => {
     return doc.title === title ? null : [{ ...row, document: { ...doc, title } }];
   }
   if (op === "doc.delete") {
+    if (doc.deletedAt) return null;
     return [{ ...row, document: { ...doc, deletedAt: new Date().toISOString() } }];
   }
   if (op === "doc.setProperties") {
@@ -324,19 +326,23 @@ export function patcherFor(
   }
 }
 
-// Overlays over any live source (the remote backend)
+// Overlays over any live source
 
 type Pending = { id: number; op: string; input: unknown; settled: boolean };
 
 export type Overlays = {
+  // The writes run in this process: by the first emission they are usually committed.
+  readonly inProcess: boolean;
   // Starts showing an operation's patch; settle once it is done (ok: until the next real emission
   // of each query, failed: at once).
   begin(op: string, input: unknown): (ok: boolean) => void;
   pending(): readonly Pending[];
+  // Stops showing what is done, after an undo or redo: its result may never be delivered.
+  dropSettled(): void;
   subscribe(listener: () => void): () => void;
 };
 
-export function createOverlays(): Overlays {
+export function createOverlays({ inProcess = false } = {}): Overlays {
   let pending: Pending[] = [];
   let next = 1;
   const listeners = new Set<() => void>();
@@ -344,6 +350,7 @@ export function createOverlays(): Overlays {
     for (const listener of [...listeners]) listener();
   };
   return {
+    inProcess,
     begin(op, input) {
       const entry: Pending = { id: next++, op, input, settled: false };
       pending = [...pending, entry];
@@ -364,6 +371,11 @@ export function createOverlays(): Overlays {
       };
     },
     pending: () => pending,
+    dropSettled() {
+      if (!pending.some((p) => p.settled)) return;
+      pending = pending.filter((p) => !p.settled);
+      changed();
+    },
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -371,8 +383,33 @@ export function createOverlays(): Overlays {
   };
 }
 
-// Shows `source`'s states with the pending operations' patches on top. A real emission after an
-// operation settled carries its result, so that operation's patch stops applying to this query.
+// Their patchers answer null for rows that already show the result.
+const SHOWN_WHEN_NULL: ReadonlySet<string> = new Set(["doc.create", "doc.rename", "doc.delete"]);
+
+// The operations that end with an emission of `rows`. It can be of a read made before the operation
+// (another change set it off), so for the ones above the rows themselves have to show the result.
+function carried<T>(
+  rows: readonly T[],
+  patcher: Patcher<T>,
+  { inProcess, pending }: Overlays,
+): number[] {
+  const out: number[] = [];
+  // Of several changes to one document the rows show the last, and with it the ones before.
+  const newer = new Set<string>();
+  for (const p of [...pending()].reverse()) {
+    const showsWhenNull = SHOWN_WHEN_NULL.has(p.op);
+    if (!p.settled && (showsWhenNull || !inProcess)) continue;
+    const { id } = p.input as { id?: string };
+    const shown = !showsWhenNull || patcher(rows, p.op, p.input) === null;
+    if (!shown && !(id && newer.has(id))) continue;
+    if (id) newer.add(id);
+    out.push(p.id);
+  }
+  return out;
+}
+
+// Shows `source`'s states with the pending operations' patches on top, each until the source shows
+// the result itself.
 export function overlaySource<T>(
   source: LiveSource<T>,
   patcher: Patcher<T>,
@@ -401,7 +438,7 @@ export function overlaySource<T>(
     };
     const stop = source((state, options) => {
       real = state;
-      for (const p of overlays.pending()) if (p.settled) done.add(p.id);
+      if (!state.isLoading) for (const id of carried(state.data, patcher, overlays)) done.add(id);
       show(options?.now);
     });
     const off = overlays.subscribe(() => {

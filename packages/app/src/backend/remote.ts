@@ -267,8 +267,16 @@ export async function createRemoteBackend(
       return unwrap(await client.request("query", { name, params })) as readonly LiveRow<N>[];
     },
     history: {
-      undo: async (scope) => unwrap(await client.request("undo", scope ? { scope } : {})),
-      redo: async (scope) => unwrap(await client.request("redo", scope ? { scope } : {})),
+      undo: async (scope) => {
+        const undone = unwrap(await client.request("undo", scope ? { scope } : {}));
+        overlays.dropSettled();
+        return undone;
+      },
+      redo: async (scope) => {
+        const redone = unwrap(await client.request("redo", scope ? { scope } : {}));
+        overlays.dropSettled();
+        return redone;
+      },
       canUndo: (scope) => pending.state(scope).canUndo,
       canRedo: (scope) => pending.state(scope).canRedo,
       state: (scope) => pending.state(scope),

@@ -52,6 +52,62 @@ describe("optimistic database.get", () => {
   });
 });
 
+describe("a saved change stays on screen", () => {
+  const row = (id: string, title: string) => ({ id, title, sortKey: id }) as ChildEntry;
+  function open(...rows: ChildEntry[]) {
+    const overlays = createOverlays();
+    let emit: (state: LiveState<ChildEntry>) => void = () => {};
+    const source: LiveSource<ChildEntry> = (e) => {
+      emit = e;
+      return () => {};
+    };
+    const patcher = patcherFor("doc.children", { workspaceId: "ws", parentId: null }, none)!;
+    const handle = createLiveRegistry().get("q", () =>
+      overlaySource(source, patcher as Patcher<ChildEntry>, overlays),
+    );
+    handle.subscribe(() => {});
+    const deliver = (...data: ChildEntry[]) => emit({ data, isLoading: false, error: undefined });
+    deliver(...rows);
+    return { overlays, deliver, titles: () => handle.getSnapshot().data.map((r) => r.title) };
+  }
+
+  test("a new page, through a result read before it was saved (LYD-772)", () => {
+    const { overlays, deliver, titles } = open(row("a", "A"));
+    overlays.begin("doc.create", { id: "b", workspaceId: "ws", title: "B" })(true);
+    deliver(row("a", "A!"));
+    expect(titles()).toEqual(["A!", "B"]);
+    deliver(row("a", "A!"), row("b", "B"));
+    expect(titles()).toEqual(["A!", "B"]);
+    // Shown by the source once, it goes when the source says so.
+    deliver(row("a", "A!"));
+    expect(titles()).toEqual(["A!"]);
+  });
+
+  test("a rename and a deletion, the same way", () => {
+    const { overlays, deliver, titles } = open(row("a", "A"), row("b", "B"));
+    overlays.begin("doc.rename", { id: "a", title: "New" })(true);
+    overlays.begin("doc.delete", { id: "b" })(true);
+    deliver(row("a", "A"), row("b", "B"));
+    expect(titles()).toEqual(["New"]);
+  });
+
+  test("the last of two renames wins when one result carries both", () => {
+    const { overlays, deliver, titles } = open(row("a", "A"));
+    overlays.begin("doc.rename", { id: "a", title: "One" })(true);
+    overlays.begin("doc.rename", { id: "a", title: "Two" })(true);
+    deliver(row("a", "Two"));
+    expect(titles()).toEqual(["Two"]);
+  });
+
+  test("not once it is undone", () => {
+    const { overlays, deliver, titles } = open(row("a", "A"));
+    overlays.begin("doc.create", { id: "b", workspaceId: "ws", title: "B" })(true);
+    overlays.dropSettled();
+    deliver(row("a", "A"));
+    expect(titles()).toEqual(["A"]);
+  });
+});
+
 describe("overlays in a batching registry", () => {
   test("a patch notifies at once; the source's own emissions wait for the batch (LYD-319)", () => {
     type Row = { id: string; title: string };
