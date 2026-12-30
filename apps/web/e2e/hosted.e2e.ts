@@ -1470,7 +1470,6 @@ describe("hosted MCP over OAuth", () => {
     expect(names.length).toBeGreaterThan(5);
 
     // Bob's window: the hosted MCP URL, the OAuth snippet and the connected app.
-    b!.on("dialog", (dialog) => void dialog.accept());
     const settings = await openSettingsPage(b!, "Agents & API");
     await settings
       .getByText(`${new URL("/__core", server.url).toString()}/mcp`)
@@ -1486,6 +1485,10 @@ describe("hosted MCP over OAuth", () => {
     await apps.getByText("Test agent").waitFor({ timeout: 15_000 });
     await b!.screenshot({ path: "/tmp/lydie-settings-connected-apps.png" });
     await apps.getByRole("button", { name: "Disconnect Test agent" }).click();
+    await b!
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Disconnect", exact: true })
+      .click();
     await apps.waitFor({ state: "detached", timeout: 10_000 });
     await settings.getByText("No apps connected.").waitFor();
     await until(
