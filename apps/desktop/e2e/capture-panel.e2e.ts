@@ -31,7 +31,10 @@ const panelVisible = () =>
     BrowserWindow.getAllWindows().some((w) => !w.isResizable() && w.isVisible()),
   );
 
-describe.skipIf(!existsSync(join(webDist, "index.html")))("quick-capture panel", () => {
+if (!existsSync(join(webDist, "index.html")))
+  throw new Error("No web build: run `bun run test:e2e`, which makes it");
+
+describe("quick-capture panel", () => {
   beforeAll(async () => {
     base = await realpath(await mkdtemp(join(tmpdir(), "lydie-e2e-panel-")));
     folder = join(base, "vault");
