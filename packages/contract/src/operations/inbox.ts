@@ -53,14 +53,12 @@ export const inboxCapture = defineOperation({
   summary: "Add to the inbox",
   description:
     "Adds to the workspace's inbox, a top-level page named Inbox (made when missing). Without a " +
-    "title the text is appended as a list item, after `time` (e.g. 09:41) when given. With a " +
-    "title it becomes a page in the inbox: the text as its body, `url` as its Link, `type` as " +
-    "its Type, `properties` as its other properties and `attachments` as its files (stored " +
-    "first; hosted: POST /workspaces/{workspaceId}/inbox/uploads); the first one makes the " +
-    "inbox a collection. A typed one goes to the collection that takes that type of web clip, " +
-    "when there is one (its settings; `route: false` keeps it in the inbox), filling the " +
-    "properties its fields match. Needs only inbox:write, so a capture-only token (a web " +
-    "clipper, an automation) can't read or change anything else. Returns ids and where it went.",
+    "title the text is appended as a list item, after `time` when given. With a title it becomes " +
+    "a page in the inbox (then a collection), with `url` as its Link, `type` as its Type and " +
+    "`attachments` as its files (stored first; hosted: POST " +
+    "/workspaces/{workspaceId}/inbox/uploads). A typed one goes to the collection set to take " +
+    "that type of web clip, if any. inbox:write alone reaches only the inbox and those. Returns " +
+    "ids and where it went.",
   input: z
     .object({
       workspaceId: WorkspaceId,
@@ -90,10 +88,7 @@ export const inboxCapture = defineOperation({
         .optional()
         .describe("Local time of the capture (HH:mm), shown before an appended item."),
       inbox: z.string().trim().min(1).max(255).default("Inbox").describe("The inbox page's title."),
-      route: z
-        .boolean()
-        .default(true)
-        .describe("false: the inbox, even when a collection takes this type of clip."),
+      route: z.boolean().default(true).describe("false: always the inbox."),
     })
     .refine((v) => !v.attachments?.length || v.title !== undefined, {
       message: "Attachments need a title: only a titled capture makes a page to hold them",

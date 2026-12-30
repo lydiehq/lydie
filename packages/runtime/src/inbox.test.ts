@@ -31,6 +31,30 @@ describe("inbox.capture (LYD-385)", () => {
     expect(appendTo("- 09:00 first\n", "- b")).toBe("- 09:00 first\n- b\n");
   });
 
+  it("of several pages with the name, takes the first the caller may edit", async () => {
+    const { ports } = setup();
+    const readable = new Set<string>();
+    const db: typeof ports.db = {
+      read: (fn) => ports.db.read(fn),
+      write: (fn) =>
+        ports.db.write((tx) => {
+          const editable = async (ids: readonly string[]) =>
+            new Set(ids.filter((id) => !readable.has(id)));
+          return fn({ ...tx, docs: { ...tx.docs, editable } });
+        }),
+    };
+    const runtime = createRuntime({ ...ports, db, actor: { type: "user", id: "u" } });
+    const theirs = await runtime.ops.doc.create({ workspaceId: WS, title: "Inbox" });
+    const mine = await runtime.ops.doc.create({ workspaceId: WS, title: "inbox" });
+    const capture = () => runtime.ops.inbox.capture({ workspaceId: WS, markdown: "x" });
+    expect((await capture()).inboxId).toBe(theirs.id);
+    readable.add(theirs.id);
+    expect((await capture()).inboxId).toBe(mine.id);
+    // None to edit: the first, whose refusal says why.
+    readable.add(mine.id);
+    expect((await capture()).inboxId).toBe(theirs.id);
+  });
+
   it("creates the inbox once, then appends to it", async () => {
     const { runtime } = setup();
     const first = await runtime.ops.inbox.capture({
@@ -131,6 +155,64 @@ describe("inbox.capture (LYD-385)", () => {
     // The narrow scope does not reach anything else.
     const narrow = setup(["inbox:write"]).runtime.ops.doc.create({ workspaceId: WS, title: "x" });
     await expect(narrow).rejects.toThrow("requires docs:write");
+  });
+
+  it("inbox:write alone adds to the inbox and changes no other page", async () => {
+    const { runtime } = setup();
+    const roadmap = await runtime.ops.doc.create({
+      workspaceId: WS,
+      title: "Roadmap",
+      markdown: "Ours.",
+    });
+    const people = await runtime.ops.database.create({ workspaceId: WS, title: "People" });
+    const sam = await runtime.ops.doc.create({
+      workspaceId: WS,
+      parentId: people.database.id,
+      title: "Sam",
+    });
+    const { inboxId } = await runtime.ops.inbox.capture({
+      workspaceId: WS,
+      markdown: "x",
+      title: "A",
+    });
+    for (const [name, twoWay] of [
+      ["About", true],
+      ["See", false],
+    ] as const) {
+      await runtime.ops.database.addProperty({
+        databaseId: inboxId,
+        name,
+        type: "relation",
+        config: { relation: { databaseId: people.database.id, twoWay } },
+      });
+    }
+    const before = (await runtime.ops.doc.get({ id: sam.id })).document;
+
+    const clipper = runtime.as({ type: "agent", app: "clipper", id: "c", onBehalfOf: "u" }, [
+      "inbox:write",
+    ]);
+    const capture = { workspaceId: WS, markdown: "y", title: "B" };
+    for (const properties of [{ About: [sam.id] }, { About: sam.id }]) {
+      const refused = clipper.inbox.capture({ ...capture, properties });
+      await expect(refused).rejects.toThrow("requires docs:write");
+    }
+    for (const title of [undefined, "B"]) {
+      const refused = clipper.inbox.capture({ ...capture, title, inbox: "roadmap" });
+      await expect(refused).rejects.toThrow("requires docs:write");
+    }
+    expect((await runtime.ops.doc.get({ id: sam.id })).document).toEqual(before);
+    expect((await runtime.ops.doc.get({ id: roadmap.id })).body?.markdown).toBe("Ours.");
+
+    // Text in it, and a relation that writes nothing elsewhere, are the inbox's own.
+    const own = { About: "Sam", See: [sam.id], Author: "Ada" };
+    const kept = await clipper.inbox.capture({ ...capture, inbox: "INBOX", properties: own });
+    expect(kept.inboxId).toBe(inboxId);
+    expect((await runtime.ops.doc.get({ id: sam.id })).document).toEqual(before);
+    // With docs:write the link goes both ways.
+    await runtime.ops.inbox.capture({ ...capture, properties: { About: [sam.id] } });
+    expect((await runtime.ops.doc.get({ id: sam.id })).document.properties).not.toEqual(
+      before.properties,
+    );
   });
 
   it("records a titled capture's attachments on its page, with inbox:write alone", async () => {
@@ -440,10 +522,21 @@ describe("clips that land in a collection", () => {
     ]);
   });
 
-  it("are listed for a token that can only add to the inbox, by name and nothing else", async () => {
+  it("with inbox:write alone, go where a collection takes them and nowhere else", async () => {
     const { runtime, ports } = setup();
     const { id } = await recipes(runtime);
-    await runtime.ops.database.update({ id, clips: [{ type: "recipe" }] });
+    const other = await recipes(runtime, "Other");
+    const link = await runtime.ops.database.addProperty({
+      databaseId: id,
+      name: "See",
+      type: "relation",
+      config: { relation: { databaseId: other.id, twoWay: true } },
+    });
+    const row = await runtime.ops.doc.create({ workspaceId: WS, parentId: other.id, title: "Row" });
+    await runtime.ops.database.update({
+      id,
+      clips: [{ type: "recipe", fields: { Author: link.id } }],
+    });
     const token = createRuntime({
       ...ports,
       actor: { type: "user", id: "u" },
@@ -452,6 +545,46 @@ describe("clips that land in a collection", () => {
     expect((await token.ops.inbox.destinations({ workspaceId: WS })).destinations).toEqual([
       { type: "recipe", id, title: "Recipes" },
     ]);
+    expect((await token.ops.inbox.capture(recipe)).inboxId).toBe(id);
+    for (const key of ["See", "Author"]) {
+      const linking = { ...recipe, properties: { [key]: [row.id] } };
+      await expect(token.ops.inbox.capture(linking)).rejects.toThrow("requires docs:write");
+    }
+    await expect(token.ops.inbox.capture({ ...recipe, inbox: "Other" })).rejects.toThrow(
+      "requires docs:write",
+    );
+    expect((await token.ops.inbox.capture({ ...recipe, type: "video" })).inboxId).not.toBe(id);
+    expect((await runtime.ops.doc.get({ id: row.id })).document.properties).toEqual({});
     await expect(token.ops.database.get({ id })).rejects.toThrow("docs:read");
+  });
+
+  it("go only to a collection the caller may edit", async () => {
+    const { runtime, ports } = setup();
+    const theirs = await recipes(runtime);
+    const mine = await recipes(runtime, "My recipes");
+    for (const { id } of [theirs, mine]) {
+      await runtime.ops.database.update({ id, clips: [{ type: "recipe" }] });
+    }
+    const editableOnly = (editable: string[]) =>
+      createRuntime({
+        ...ports,
+        actor: { type: "user", id: "u" },
+        db: {
+          read: (fn) =>
+            ports.db.read((tx) =>
+              fn({ ...tx, docs: { ...tx.docs, editable: async () => new Set(editable) } }),
+            ),
+          write: (fn) =>
+            ports.db.write((tx) =>
+              fn({ ...tx, docs: { ...tx.docs, editable: async () => new Set(editable) } }),
+            ),
+        },
+      });
+    const one = editableOnly([mine.id]);
+    expect((await one.ops.inbox.destinations({ workspaceId: WS })).destinations).toEqual([
+      { type: "recipe", id: mine.id, title: "My recipes" },
+    ]);
+    expect((await one.ops.inbox.capture(recipe)).inboxId).toBe(mine.id);
+    expect((await editableOnly([]).ops.inbox.capture(recipe)).destination?.title).toBe("Inbox");
   });
 });
