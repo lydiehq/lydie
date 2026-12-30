@@ -38,7 +38,7 @@ export function GroupToggle({ item, property }: Props) {
         aria-hidden
         className={`size-2.5 text-gray-500 transition-transform ${item.collapsed ? "" : "rotate-90"}`}
       />
-      {groupLabel(key, property)}
+      {groupLabel(key, property, item.group.label)}
       <span className="text-xs font-normal text-gray-500">{item.group.count}</span>
     </Button>
   );

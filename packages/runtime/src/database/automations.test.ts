@@ -5,7 +5,7 @@ import type { Actor, AutomationInput } from "@lydie/contract";
 
 import { createMemoryPorts } from "../memory/index.ts";
 import { createRuntime } from "../runtime.ts";
-import { AUTOMATION_KEY, titleFrom } from "./automations.ts";
+import { AUTOMATION_KEY, titleFrom, triggers } from "./automations.ts";
 
 const WS = "ws1";
 const user = { type: "user", id: "u1" } as const;
@@ -579,4 +579,28 @@ describe("automations and replays", () => {
       server.ports.state.activity.some((r) => r.data.automation?.name === "Close when done"),
     ).toBe(true);
   });
+});
+
+it("a relation that gets its first page sets off an automation that waits for one", async () => {
+  const ctx = setup();
+  const w = await workspace(ctx);
+  const { automations } = (
+    await automate(ctx, w.db, [
+      {
+        id: aid(1),
+        name: "Linked",
+        trigger: { type: "valueChanged", propertyId: w.project.id, to: { op: "isNotEmpty" } },
+        actions: [{ type: "setValues", values: { [w.status.id]: "Done" } }],
+      },
+    ])
+  ).config;
+  const change = (after: string[]) => ({
+    databaseId: w.db,
+    rowId: w.write.id,
+    before: { [w.project.key]: ["other"] },
+    after: { [w.project.key]: after },
+  });
+  const clock = { me: null, now: NOW, today: "2026-11-12" };
+  const sets = (after: string[]) => triggers(automations![0]!, change(after), [w.project], clock);
+  expect([sets([w.atlas.id]), sets([])]).toEqual([true, false]);
 });

@@ -80,7 +80,7 @@ import {
   VIEW_COLUMNS,
 } from "./rows.ts";
 import { nextUniqueNumber } from "./unique-numbers.ts";
-import { runViewQuery } from "./views.ts";
+import { peopleOf, runViewQuery } from "./views.ts";
 
 // Writes go to PowerSync's views (never the internal tables) so the same statements work with sync
 // on, where PowerSync turns them into upload-queue entries. Views report `rowsAffected` as 0, hence
@@ -885,6 +885,7 @@ function databases(tx: LockContext): DatabasesRead & DatabasesWrite {
       );
       return row ? toView(row) : null;
     },
+    people: (workspaceId) => peopleOf((sql, params) => tx.getAll<Row>(sql, params), workspaceId),
     query: (q) => runViewQuery((sql, params) => tx.getAll<Row>(sql, params), q),
     async insert(d) {
       await tx.execute(

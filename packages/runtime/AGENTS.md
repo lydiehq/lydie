@@ -212,7 +212,8 @@ type Prepare<O>, Prepares<R>, PrepareContext { versions, now, read(fn) }   // se
 runView(rows, { config, database?, aggregates? }, window, ctx): ViewResult   // the reference view
   // engine (JS); `aggregates` adds `summaries` to the result and its groups
 viewSummaries(config, properties) → { property, name }[]   // the summaries an engine computes
-matchFilter, matchCondition, sortRank, groupKeys, groupRank, groupCmp, allGroupKeys, groupList,
+matchFilter, matchCondition, sortRank, groupKeys, groupRank, groupCmp, allGroupKeys,
+groupList(…, shown?) (`shown`: the labels of groups whose key is a page or a person),
 countKey, bucketOf, cellValue, computeCells, rollupValue, formulaValue, rowScope, needsEvaluation,
 resolveScalar, scalarsOf, dateKey, asciiLower, toViewRow; type ViewContext, RowDoc, PropertyLike, ViewSpec
 // Rollups of formulas and rollups (LYD-487): the target is evaluated in the related collection
@@ -226,6 +227,8 @@ resolveSchemas(properties, targets, loadProperties) → DatabaseProperty[]  // V
 viewQueryOf({ database, properties }, { config, window, me, now, today, timeZone?, aggregates? }, { byId, ofDatabases })
   → ViewQuery   // a view's query with its rollup targets and schemas; database.query and liveView
 loadRelated(rows, plan, load) → Map<id, RowDoc>   // one load (live docs among ids) per hop
+// `DatabasesRead.people?` names the workspace's people: `viewQueryOf` asks for it when a view sorts
+// or groups by a person, created by or updated by. Without it they go by their id.
 queryRelated(q: ViewQuery, rows, load), queryContext(q, related): ViewContext, schemaMap(props)
 // What SQL computes (LYD-486): rollupPlan(p, ctx) → RollupPlan | null (null: JavaScript only),
 // canCompileCondition(plan, op), canCompileGroup(plan); needsEvaluation(spec, properties,

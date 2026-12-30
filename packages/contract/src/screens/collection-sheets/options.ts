@@ -2,7 +2,7 @@ import {
   activeSorts,
   allColumns,
   canGroupBy,
-  groupEntries,
+  groupChoices,
   groupLabel,
   isDateGrouping,
   movedColumns,
@@ -113,6 +113,8 @@ export function viewOptionsScreen(
       const source = sheetSource(ports, collection, viewId);
       // Every group there would be without an order of one's own, empty ones too.
       const every = createViewReader(ports.views);
+      // Those there are with it.
+      const listed = createViewReader(ports.views);
       const first: Place = { kind: head === undefined ? "all" : "property" };
       let place: Place = first;
       let opened = 0;
@@ -127,13 +129,16 @@ export function viewOptionsScreen(
         const groupBy = open?.view.config.groupBy;
         if (!open || !groupBy || place.kind !== "grouping") return;
         const { definition, view } = open;
-        const all = { ...withOrder(groupBy, null), hideEmpty: false };
-        const params = listParams(
-          definition,
-          { ...view, config: { ...view.config, groupBy: all } },
-          ports.context.getSnapshot(),
-        );
-        every.ask({ ...params, window: NO_ROWS });
+        const paramsOf = (by: GroupBy) => ({
+          ...listParams(
+            definition,
+            { ...view, config: { ...view.config, groupBy: { ...by, hideEmpty: false } } },
+            ports.context.getSnapshot(),
+          ),
+          window: NO_ROWS,
+        });
+        every.ask(paramsOf(withOrder(groupBy, null)));
+        listed.ask(paramsOf(groupBy));
       };
       const go = (next: Place) => {
         place = next;
@@ -198,10 +203,7 @@ export function viewOptionsScreen(
         const { groups, isLoading } = every.getSnapshot();
         const entries =
           groupBy && property && !isLoading
-            ? groupEntries(
-                groupBy,
-                groups.map((group) => group.key),
-              )
+            ? groupChoices(groupBy, property, groups, listed.getSnapshot().groups)
             : [];
         const shown = entries.filter((entry) => entry.shown).map((entry) => entry.key);
         return { groupBy, property, entries, shown };
@@ -281,9 +283,9 @@ export function viewOptionsScreen(
                   : [],
               hidesEmpty: groupBy && property ? (groupBy.hideEmpty ?? false) : null,
               groupsHeading: isBoard ? "Columns" : "Groups",
-              groups: groups.map(({ key, shown: on }, i): ViewOptionsArranged => ({
+              groups: groups.map(({ key, label, shown: on }, i): ViewOptionsArranged => ({
                 id: sectionId(key),
-                label: groupLabel(key, property),
+                label: groupLabel(key, property, label),
                 type: null,
                 shown: on,
                 // A view without groups would show nothing at all.
@@ -638,6 +640,7 @@ export function viewOptionsScreen(
               changed();
             }),
             every.subscribe(changed),
+            listed.subscribe(changed),
           ];
           ask();
           return () => {

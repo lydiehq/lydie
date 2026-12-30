@@ -205,7 +205,9 @@ fallback.
 
 `views.ts` compiles a view to one statement over `doc_props`: a materialised CTE of the filtered rows
 (list values exploded through `json_each` when grouping by them) with group keys/ranks and sort keys,
-then `GROUP BY` counts and the ordered window in one `UNION ALL`. Rollups a view filters, sorts or
+then `GROUP BY` counts and the ordered window in one `UNION ALL`. Groups of pages and people carry
+their title or name there too (`gn`, `sgn`), which orders them; names come from `workspace_members`
+(`peopleOf`) as a `people` CTE. Rollups a view filters, sorts or
 groups by compile too when @lydie/runtime's `rollupPlan` admits them (LYD-486: counting, numeric and
 checkbox functions of a stored property or column, earliest/latest of a list or column; groups by
 integer and text results only): one correlated subquery per row over the relation's ids joined to the

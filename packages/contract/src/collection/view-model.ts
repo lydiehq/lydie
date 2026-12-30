@@ -127,6 +127,8 @@ function sameGroups(a: readonly ViewGroup[], b: readonly ViewGroup[]) {
       (g, i) =>
         g.key === b[i]!.key &&
         g.subKey === b[i]!.subKey &&
+        g.label === b[i]!.label &&
+        g.subLabel === b[i]!.subLabel &&
         g.count === b[i]!.count &&
         g.start === b[i]!.start,
     )
@@ -203,10 +205,15 @@ export function placeholderItems(count: number): TableItem[] {
   }));
 }
 
-export function groupLabel(key: GroupKey, property: DatabaseProperty | undefined): string {
+// `label`: the group's own (ViewGroup.label), where its key is an id.
+export function groupLabel(
+  key: GroupKey,
+  property: DatabaseProperty | undefined,
+  label?: string,
+): string {
   if (key === null) return property ? `No ${property.name}` : "No value";
   if (property?.type === "checkbox") return key === "true" ? "Checked" : "Unchecked";
-  return key;
+  return label === undefined ? key : label || "Untitled";
 }
 
 export const SUMMARY_LABELS: Record<SummaryName, string> = {
