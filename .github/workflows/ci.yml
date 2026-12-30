@@ -129,6 +129,8 @@ jobs:
 
       # Real-time scanning reads every file the install and the tests write.
       - name: Keep Defender out of the workspace
+        # It only saves time, and Defender's service is not always there to ask.
+        continue-on-error: true
         shell: pwsh
         run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, "$env:USERPROFILE\.bun"
 
@@ -237,6 +239,8 @@ jobs:
           persist-credentials: false
 
       - name: Keep Defender out of the workspace
+        # It only saves time, and Defender's service is not always there to ask.
+        continue-on-error: true
         if: runner.os == 'Windows'
         shell: pwsh
         run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, "$env:USERPROFILE\.bun"
