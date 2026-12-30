@@ -9,7 +9,7 @@ import type {
   DatabaseViewParams,
   ViewRow,
 } from "@lydie/plugin-api/databases";
-import { visibleColumns } from "@lydie/plugin-api/databases";
+import { queriedGroups, visibleColumns } from "@lydie/plugin-api/databases";
 import type { Matrix } from "@lydie/plugin-api/grid";
 
 import { notifyError } from "./notify.ts";
@@ -54,19 +54,26 @@ export function csvFileName(collection: string, view: string): string {
   return `${cutText(name, 200)}.csv`;
 }
 
-// Every page of the view with the overlay on top, read in pages of 1,000. A page in several
-// groups (a multi-select grouping) is written once.
+// Every page of the view with the overlay on top, in its order, read in pages of 1,000. A page in
+// several groups (a multi-select grouping) is written once.
 export async function readViewRows(
   backend: Pick<Backend, "query">,
   definition: DatabaseDefinition,
   view: DatabaseView,
   overlay: ViewOverlay,
 ): Promise<ViewRow[]> {
+  // A calendar never groups, but keeps the grouping (and its hidden groups) of the view it was before.
+  const config =
+    view.type === "calendar"
+      ? { ...overlay, groupBy: null, subGroupBy: null }
+      : {
+          ...overlay,
+          ...queriedGroups({ type: view.type, config: mergeOverlay(view.config, overlay) }, true),
+        };
   const params: DatabaseViewParams = {
     databaseId: definition.database.id,
     viewId: view.id,
-    me: "local",
-    view: { config: { ...overlay, groupBy: null, subGroupBy: null } },
+    view: { config },
   };
   const out: ViewRow[] = [];
   const seen = new Set<string>();

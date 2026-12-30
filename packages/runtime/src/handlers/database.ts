@@ -27,6 +27,7 @@ import type {
   DatabaseProperty,
   DatabaseView,
   Document,
+  FilterNode,
   GroupKey,
   Operations,
   ParsedInputOf,
@@ -42,7 +43,13 @@ import type {
   ViewType,
   WrittenRow,
 } from "@lydie/contract";
-import { groupedValues, groupValue, impliedValues } from "@lydie/contract/collection";
+import {
+  groupedValues,
+  groupMoveValues,
+  impliedValues,
+  removeOptionInFilter,
+  removeOptionInView,
+} from "@lydie/contract/collection";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 
 import type { ActivityHint } from "../activity.ts";
@@ -2082,7 +2089,10 @@ export const databaseHandlers: Handlers<Operations> = {
       });
       await renameLayoutMatch(ctx, p, option.name, name);
       await renameAutomationValues(ctx, p, option.name, name);
-      await renameFilterValues(ctx, p, option.name, name);
+      await rewriteViewSettings(ctx, p, {
+        filter: (filter) => renameOptionInFilter(filter, p.id, option.name, name),
+        view: (config) => renameOptionInView(config, p.id, option.name, name),
+      });
     }
     await setOptions(
       ctx,
@@ -2122,6 +2132,10 @@ export const databaseHandlers: Handlers<Operations> = {
         return { value: rest.length > 0 ? rest : null };
       }
       return null;
+    });
+    await rewriteViewSettings(ctx, p, {
+      filter: (filter) => removeOptionInFilter(filter, p, option.name),
+      view: (config) => removeOptionInView(config, p, option.name),
     });
     const next = options.filter((o) => o.id !== option.id);
     await setOptions(ctx, p, next);
@@ -2360,37 +2374,17 @@ export const databaseHandlers: Handlers<Operations> = {
     if (input.viewId && (input.group !== undefined || input.subGroup !== undefined)) {
       const view = await requireView(ctx.tx, input.viewId);
       const properties = await dbs(ctx.tx).properties(database.id);
-      const set: Record<string, PropertyValue> = {};
-      const unset: string[] = [];
-      for (const [g, key, from] of [
-        [view.config.groupBy, input.group, input.fromGroup],
-        [view.config.subGroupBy, input.subGroup, input.fromSubGroup],
-      ] as const) {
-        if (!g || key === undefined) continue;
-        const p = properties.find((x) => x.id === g.propertyId);
-        if (!p || !isStoredType(p.type)) {
-          throw new LydieError(
-            "invalid_input",
-            "Rows cannot be moved between groups of a computed property",
-          );
-        }
-        if (p.type === "multiSelect" || p.type === "person" || p.type === "relation") {
-          const current = listOf(ownValue(row.properties, p.key)).filter((x) => x !== from);
-          const next =
-            key === null
-              ? from === undefined
-                ? []
-                : current
-              : [...current.filter((x) => x !== key), key];
-          if (next.length > 0) set[p.id] = next;
-          else unset.push(p.id);
-        } else {
-          const v = groupValue(p, key, g.dateBucket);
-          if (v === undefined) continue;
-          if (v === null) unset.push(p.id);
-          else set[p.id] = v;
-        }
+      const moved = groupMoveValues(properties, row.properties, [
+        { groupBy: view.config.groupBy, key: input.group, from: input.fromGroup },
+        { groupBy: view.config.subGroupBy, key: input.subGroup, from: input.fromSubGroup },
+      ]);
+      if (!moved) {
+        throw new LydieError(
+          "invalid_input",
+          "Rows cannot be moved between groups of a computed property",
+        );
       }
+      const { set, unset } = moved;
       if (Object.keys(set).length > 0 || unset.length > 0) {
         await ctx.exec("database.setValues", {
           databaseId: database.id,
@@ -2725,18 +2719,20 @@ async function renameAutomationValues(
   changed(ctx, database.workspaceId, database.id, "database");
 }
 
-// Filters and groups name options as well: the collection's filter and its views keep showing the
-// same pages. Filters of relations in other collections are left alone: changing those needs edit
-// access there, which whoever renames an option here may not have.
-async function renameFilterValues(
+// Filters and groups name options as well: a renamed or deleted one is so in the collection's filter
+// and its views. Filters of relations in other collections are left alone: changing those needs edit
+// access there, which whoever changes an option here may not have.
+async function rewriteViewSettings(
   ctx: MutationContext,
   p: DatabaseProperty,
-  from: string,
-  to: string,
+  rewrite: {
+    filter: (filter: FilterNode | null) => FilterNode | null;
+    view: (config: ViewConfig) => ViewConfig;
+  },
 ) {
   const store = dbs(ctx.tx);
   const database = await store.get(p.databaseId);
-  const filter = renameOptionInFilter(database?.config.filter ?? null, p.id, from, to);
+  const filter = rewrite.filter(database?.config.filter ?? null);
   if (database && filter !== (database.config.filter ?? null)) {
     await store.update(database.id, { config: { ...database.config, filter }, ...stamp(ctx) });
     ctx.inverse("database.update", {
@@ -2748,7 +2744,7 @@ async function renameFilterValues(
   }
   let views = false;
   for (const v of await store.views(p.databaseId)) {
-    const config = renameOptionInView(v.config, p.id, from, to);
+    const config = rewrite.view(v.config);
     if (config === v.config) continue;
     await store.updateView(v.id, { config, ...stamp(ctx) });
     ctx.inverse("database.updateView", { id: v.id, config: differing(v.config, config) });

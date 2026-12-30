@@ -1,4 +1,4 @@
-import { groupLabel, optionFor } from "../../collection/index.ts";
+import { activeSorts, groupLabel, optionFor } from "../../collection/index.ts";
 import type { ViewParams } from "../../collection/index.ts";
 import type { DatabaseProperty, GroupKey, ViewRow } from "../../database/index.ts";
 import { lineOf, pageOf, perRow, sectionId, statusOf, toast } from "./body.ts";
@@ -26,6 +26,7 @@ type Drawn = {
   shown: Shown;
   params: ViewParams;
   grouping: DatabaseProperty | undefined;
+  ordered: boolean;
   lineCount: number;
   cover: CardCover | null;
   cardOf: (row: ViewRow) => CollectionCard;
@@ -52,6 +53,7 @@ export function boardBody(ports: BodyPorts, first: Shown): Body {
       shown,
       params: listParams(definition, view, asking, search),
       grouping: definition.properties.find((p) => p.id === view.config.groupBy?.propertyId),
+      ordered: activeSorts(view.config, definition.properties).length === 0,
       lineCount: properties.length,
       cover,
       cardOf: perRow((row) => ({
@@ -107,7 +109,7 @@ export function boardBody(ports: BodyPorts, first: Shown): Body {
     const { definition, view, edited } = drawn.shown;
     const all = groups().map(({ key }) => ({ key, cards: rowsOf(key).map((row) => ({ row })) }));
     const place = { index: all.findIndex(({ key }) => sectionId(key) === to), at: index };
-    const change = dropMove(all, card, place, view.config.sorts.length === 0);
+    const change = dropMove(all, card, place, drawn.ordered);
     if (!change) return;
     const painted: Moved = {
       ...card,
@@ -144,14 +146,14 @@ export function boardBody(ports: BodyPorts, first: Shown): Body {
       read();
     },
     state() {
-      const { shown, grouping, lineCount, cover, cardOf } = drawn;
-      const { layout, sorts } = shown.view.config;
+      const { shown, grouping, ordered, lineCount, cover, cardOf } = drawn;
+      const { layout } = shown.view.config;
       const now = shape.getSnapshot();
       return {
         kind: "board",
         ...statusOf(shown, now.groups.length > 0, now),
         canMove: canMove(),
-        ordered: sorts.length === 0,
+        ordered,
         groupName: grouping?.name ?? "",
         lineCount,
         cover: cover && {

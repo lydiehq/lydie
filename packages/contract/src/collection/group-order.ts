@@ -1,10 +1,24 @@
 // A manual group order (Bases `groupOrder`): only the listed groups show, in that order. Pure.
-import { groupable } from "../database/index.ts";
-import type { DatabaseProperty, GroupBy, GroupKey } from "../database/index.ts";
+import type {
+  DatabaseProperty,
+  DateBucket,
+  GroupBy,
+  GroupKey,
+  PropertyType,
+} from "../database/index.ts";
+
+const NOT_GROUPED = new Set<PropertyType>([
+  "title",
+  "files",
+  "rollup",
+  "formula",
+  "uniqueId",
+  "button",
+]);
 
 // What the apps offer to group by: a group per title or per result of a formula is no grouping.
 export const canGroupBy = ({ type }: Pick<DatabaseProperty, "type">): boolean =>
-  groupable(type) && type !== "title" && type !== "formula";
+  !NOT_GROUPED.has(type);
 
 export type GroupEntry = { key: GroupKey; shown: boolean };
 
@@ -24,6 +38,14 @@ export function groupEntries(groupBy: GroupBy, automatic: readonly GroupKey[]): 
 export function withOrder(groupBy: GroupBy, order: readonly GroupKey[] | null): GroupBy {
   const { order: _order, ...rest } = groupBy;
   return order ? { ...rest, order: [...order] } : rest;
+}
+
+// Dates grouped by another length of time have other keys: an order of the old ones would hide every
+// group. Only "no value" is the same group.
+export function withBucket(groupBy: GroupBy, dateBucket: DateBucket): GroupBy {
+  if (dateBucket === (groupBy.dateBucket ?? "month")) return groupBy;
+  const { collapsed, ...rest } = withOrder(groupBy, null);
+  return { ...rest, dateBucket, ...(collapsed?.includes(null) ? { collapsed: [null] } : {}) };
 }
 
 export function moveGroup(

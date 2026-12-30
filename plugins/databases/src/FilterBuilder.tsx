@@ -6,6 +6,7 @@ import {
   addCondition,
   addGroup,
   canAddGroup,
+  countConditions,
   defaultCondition,
   defaultValue,
   formatUniqueId,
@@ -15,6 +16,7 @@ import {
   operatorsFor,
   opLabel,
   optionsOf,
+  parseNumberInput,
   parseUniqueId,
   RELATIVE_DATES,
   relativeLabel,
@@ -28,6 +30,7 @@ import type {
   FilterCondition,
   FilterGroup,
   FilterNode,
+  FilterScalar,
   FilterValue,
   Path,
 } from "@lydie/plugin-api/databases";
@@ -44,6 +47,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { useViewContext } from "./context.tsx";
+import { sameJson } from "./overlay.ts";
 import { RelationValueButton } from "./RelationFilterValue.tsx";
 
 // Select keys cannot be empty; this one stands for "no option chosen".
@@ -62,6 +66,21 @@ export function FilterBuilder() {
   );
 }
 
+type Draft = {
+  // The filter shown when it was last edited, and the one last given to `onChange`.
+  base: FilterNode | null;
+  sent: FilterNode | null;
+  root: FilterGroup;
+};
+
+// Whether an edit left the condition it was made to without a value. The view then keeps the filter
+// it has: dropping the condition would close the builder when only simple filters are left.
+function isUnfinished(before: FilterGroup, after: FilterGroup): boolean {
+  if (countConditions(after) < countConditions(before)) return false;
+  const [was, is] = [before, after].map((root) => fromRoot(root, { complete: true }));
+  return countConditions(is) < countConditions(was) || sameJson(was, is);
+}
+
 // The and/or editor over any database's properties: a view's filter, or the filter limiting a
 // relation's choices (`PropertyMenu.tsx`).
 export function FilterEditor({
@@ -78,12 +97,17 @@ export function FilterEditor({
   empty?: string;
 }) {
   // Edits build on the last edit, not on the filter shown: the next change can come before the
-  // filter comes back (choose an operator, then type a value).
-  const [draft, setDraft] = useState<{ base: typeof saved; root: FilterGroup } | null>(null);
-  const root = draft && draft.base === saved ? draft.root : toRoot(saved);
+  // filter comes back (choose an operator, then type a value), and a condition without its value
+  // is only here.
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const current =
+    draft && (sameJson(saved, draft.base) || sameJson(saved, draft.sent)) ? draft : null;
+  const root = current?.root ?? toRoot(saved);
   const save = (next: FilterGroup, coalesce?: string) => {
-    setDraft({ base: saved, root: next });
-    onChange(fromRoot(next), coalesce);
+    const sends = !isUnfinished(root, next);
+    const filter = sends ? fromRoot(next, { complete: true }) : (current?.sent ?? saved);
+    setDraft({ base: saved, sent: filter, root: next });
+    if (sends) onChange(filter, coalesce);
   };
   const first = properties[0];
   return (
@@ -135,6 +159,7 @@ function GroupEditor({
   isRoot?: boolean;
 }) {
   const first = properties[0];
+  const isNot = group.combinator === "not";
   return (
     <div
       role="group"
@@ -147,16 +172,20 @@ function GroupEditor({
           <div key={i} className="flex items-start gap-2">
             <div className="flex h-7.5 w-14 shrink-0 items-center justify-end text-xs text-gray-500">
               {i === 0 ? (
-                "Where"
-              ) : i === 1 ? (
+                isNot ? (
+                  "None of"
+                ) : (
+                  "Where"
+                )
+              ) : i === 1 && group.combinator !== "not" ? (
                 <Combinator
-                  value={group.combinator === "or" ? "or" : "and"}
+                  value={group.combinator}
                   onChange={(combinator) => onChange(setCombinator(root, path, combinator))}
                 />
-              ) : group.combinator === "or" ? (
-                "Or"
-              ) : (
+              ) : group.combinator === "and" ? (
                 "And"
+              ) : (
+                "Or"
               )}
             </div>
             <div className="min-w-0 flex-1">
@@ -344,6 +373,7 @@ function ConditionEditor({
       )}
       {property && needsValue(condition.op) && (
         <ValueInput
+          key={property.id}
           property={property}
           condition={condition}
           onChange={(value, typing) => onChange({ value }, typing ? coalesceKey : undefined)}
@@ -358,13 +388,37 @@ export function ValueInput({
   property,
   condition,
   onChange,
+  label = "Value",
 }: {
   property: DatabaseProperty;
   condition: FilterCondition;
   onChange: (value: FilterValue, typing?: boolean) => void;
+  label?: string;
 }) {
   const value = condition.value;
   const type = property.type;
+  if (condition.op === "between") {
+    const [from = "", to = ""] = Array.isArray(value) ? value : [];
+    const one = (at: FilterScalar): FilterCondition => ({ ...condition, op: "eq", value: at });
+    const scalar = (v: FilterValue) => (Array.isArray(v) ? v[0] : v) ?? "";
+    return (
+      <span className="flex items-center gap-1">
+        <ValueInput
+          label="From"
+          property={property}
+          condition={one(from)}
+          onChange={(v, typing) => onChange([scalar(v), to], typing)}
+        />
+        and
+        <ValueInput
+          label="To"
+          property={property}
+          condition={one(to)}
+          onChange={(v, typing) => onChange([from, scalar(v)], typing)}
+        />
+      </span>
+    );
+  }
   if (type === "checkbox") {
     return (
       <Select
@@ -445,34 +499,10 @@ export function ValueInput({
     );
   }
   if (type === "date" || type === "createdTime" || type === "updatedTime") {
-    if (condition.op === "between") {
-      const pair = Array.isArray(value) ? value : [];
-      return (
-        <span className="flex items-center gap-1">
-          <DateValue value={pair[0]} onChange={(v) => onChange([v, pair[1] ?? v] as FilterValue)} />
-          and
-          <DateValue value={pair[1]} onChange={(v) => onChange([pair[0] ?? v, v] as FilterValue)} />
-        </span>
-      );
-    }
-    return <DateValue value={value} onChange={(v) => onChange(v as FilterValue)} />;
+    return <DateValue value={value} onChange={onChange} />;
   }
   if (type === "number") {
-    // A text field, not NumberField: the filter follows every keystroke, and NumberField only
-    // reports a value once the field loses focus.
-    return (
-      <TextField
-        size="sm"
-        aria-label="Value"
-        inputMode="decimal"
-        defaultValue={typeof value === "number" ? String(value) : ""}
-        onChange={(text) => {
-          const n = Number(text);
-          onChange(text.trim() === "" || !Number.isFinite(n) ? null : n, true);
-        }}
-        className="w-24"
-      />
-    );
+    return <NumberValue label={label} value={value} onChange={onChange} />;
   }
   if (type === "uniqueId") {
     // Typed as the IDs read ("LYD-12") or as the number.
@@ -480,7 +510,7 @@ export function ValueInput({
     return (
       <TextField
         size="sm"
-        aria-label="Value"
+        aria-label={label}
         placeholder={prefix ? `${prefix}-1` : "1"}
         defaultValue={typeof value === "number" ? formatUniqueId(value, prefix) : ""}
         onChange={(text) => onChange(parseUniqueId(text, prefix), true)}
@@ -488,20 +518,51 @@ export function ValueInput({
       />
     );
   }
-  return <TextValue value={value} onChange={onChange} />;
+  return <TextValue label={label} value={value} onChange={onChange} />;
 }
 
-function TextValue({
+// A text field, not NumberField: the filter follows every keystroke, and NumberField only reports a
+// value once the field loses focus.
+function NumberValue({
+  label,
   value,
   onChange,
 }: {
+  label: string;
+  value: FilterValue | undefined;
+  onChange: (value: FilterValue, typing?: boolean) => void;
+}) {
+  const [text, setText] = useState(typeof value === "number" ? String(value) : "");
+  return (
+    <TextField
+      size="sm"
+      aria-label={label}
+      inputMode="decimal"
+      value={text}
+      onChange={(next) => {
+        setText(next);
+        onChange(parseNumberInput(next), true);
+      }}
+      isInvalid={text.trim() !== "" && parseNumberInput(text) === null}
+      errorMessage="Not a number"
+      className="w-24"
+    />
+  );
+}
+
+function TextValue({
+  label = "Value",
+  value,
+  onChange,
+}: {
+  label?: string;
   value: FilterValue | undefined;
   onChange: (value: FilterValue, typing?: boolean) => void;
 }) {
   return (
     <TextField
       size="sm"
-      aria-label="Value"
+      aria-label={label}
       placeholder="Value"
       defaultValue={typeof value === "string" ? value : ""}
       onChange={(text) => onChange(text, true)}
