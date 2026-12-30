@@ -107,6 +107,20 @@ describe("share page HTML", () => {
     );
   });
 
+  test("an override replaces only the nodes it answers for, wherever they are", () => {
+    const html = renderMarkdown("Before $x^2$ after.\n\n- item with $y$\n\n![[Tasks.base]]\n", {
+      override: (node) =>
+        node.type.name === "mathInline"
+          ? `<math>${node.textContent}</math>`
+          : node.type.name === "embed"
+            ? "<table></table>"
+            : undefined,
+    });
+    expect(html).toBe(
+      "<p>Before <math>x^2</math> after.</p><ul><li><p>item with <math>y</math></p></li></ul><table></table>",
+    );
+  });
+
   test("allows only safe URLs", () => {
     expect(safeUrl("https://a.b/c")).toBe("https://a.b/c");
     expect(safeUrl("notes/page.md")).toBe("notes/page.md");

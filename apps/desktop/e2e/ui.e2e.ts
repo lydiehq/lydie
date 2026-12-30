@@ -120,6 +120,28 @@ describe("desktop UI on a folder", () => {
     await page.screenshot({ path: join(tmpdir(), "lydie-desktop-vault.png") });
   });
 
+  it("exports a note as a PDF where the person picks", async () => {
+    const target = join(base, "Other.pdf");
+    await app.evaluate(({ dialog }, filePath) => {
+      dialog.showSaveDialog = () => Promise.resolve({ canceled: false, filePath });
+    }, target);
+    const tree = page.getByRole("tree", { name: "Documents" });
+    await tree.getByRole("treeitem").filter({ hasText: "Other" }).first().click();
+    await page
+      .locator("[data-testid=tab-view][data-focused] [data-doc-content]")
+      .getByText("Other note.")
+      .waitFor();
+    await page.evaluate(() => (window as any).__lydie.host.app.runCommand("export.export"));
+    const dialog = page.getByRole("dialog", { name: "Export page" });
+    await dialog.getByTestId("export-preview").getByText("Other note.").waitFor();
+    await dialog.getByRole("radio", { name: "PDF" }).check({ force: true });
+    await dialog.getByRole("button", { name: "Export", exact: true }).click();
+    await dialog.waitFor({ state: "detached" });
+    const pdf = await readFile(target);
+    expect(pdf.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+    expect(pdf.length).toBeGreaterThan(1000);
+  });
+
   it("shows a note another program writes into the folder", async () => {
     await writeFile(join(folder, "Dropped.md"), "Dropped by another program.\n");
     const tree = page.getByRole("tree", { name: "Documents" });

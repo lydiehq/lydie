@@ -821,6 +821,7 @@ export function createHost(options: HostOptions): Host {
     confirm,
     download: (options) => download(platform, options),
     saveFile: (options) => platform.dialogs.saveFile(options),
+    ...(platform.pdf ? { pdf: platform.pdf } : {}),
     editor: createEditorFacilities(contributions),
   };
 

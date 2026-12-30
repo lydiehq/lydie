@@ -34,6 +34,7 @@ src/main/hosted-lazy.ts       what hosted workspaces load on first use (sync, co
 src/main/shortcuts.ts         Electron-free: ShortcutRegistry, global shortcuts and quick capture
 src/main/app-lock.ts          Electron-free: the app lock; app-lock-system.ts ties it to the system
 src/main/net-get.ts           Electron-free: `net:get-text`, an https GET for feeds
+src/main/pdf.ts               `pdf:from-html`: a PDF of an exported page (pdf-options.ts: Electron-free)
 src/main/export-dialog.ts     where workspace.export saves a folder's zip
 src/main/diagnostics-service.ts  the stand-in "diagnostics" service
 src/main/windows.ts           WindowManager: one window per scope, bounds, title bar, state events
@@ -343,6 +344,8 @@ releases feed, default `GITHUB_REPOSITORY`, then lydiehq/lydie; `none` for no fe
   to the focused app window. Zooming the whole window is on Mod+Alt+= / -; its "Actual Size" has
   no shortcut (Mod+Alt+0 is the editor's "Turn into text"). Each "=" has a hidden "Plus" twin,
   which needs Shift on most layouts.
+  Its File menu sends the export plugin's `export.export` (Mod+Shift+E) and `export.print` to the
+  focused app window.
   Its Help menu sends the feedback plugin's commands (`feedback.bug`, `feedback.idea`,
   `feedback.email`) as menu actions to the last focused app window, reopening the last workspace
   when there is none, as quick capture does.
@@ -474,6 +477,15 @@ refuses anything but https, local names, and addresses on this computer or the l
 URL, every address the name resolves to, and every redirect (followed by hand, at most 5). 15 s
 timeout, 5 MB cap while reading, no cookies (`credentials: "omit"`). The renderer's CSP already
 allows https for its own fetches.
+
+## PDFs of pages (`platform.pdf`)
+
+`pdf:from-html` (`main/pdf.ts`): the export plugin's HTML of a page, laid out by `printToPDF` in a
+hidden window that runs no scripts, in a session of its own that keeps nothing and loads only the
+file itself, inline data and https images. The HTML goes through a temporary file (a `data:` URL
+is too short for a page with pictures), removed afterwards. Paper, margins (millimetres, given to
+Chromium in inches: `pdf-options.ts`, tested) and page numbers are options. `ui.e2e.ts` exports a
+note through the dialog and reads the file.
 
 ## Reopening the last workspace
 

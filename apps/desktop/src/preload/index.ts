@@ -248,6 +248,7 @@ const platform: Platform = {
         }
       : null,
   net: { getText: (url) => invoke("net:get-text", { url }) },
+  pdf: { fromHtml: (html, options) => invoke("pdf:from-html", { html, options }) },
   openExternal: (url) => invoke("shell:open-external", { url }),
   setColorScheme: (scheme) => void invoke("app:set-color-scheme", { scheme }),
 };

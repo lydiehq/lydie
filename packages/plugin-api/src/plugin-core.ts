@@ -8,6 +8,7 @@ import type {
   DownloadResult,
   FileFilter,
   KeepRunning,
+  PdfOptions,
   Updater,
 } from "@lydie/platform";
 
@@ -22,6 +23,7 @@ export type {
   DownloadOptions,
   DownloadProgress,
   DownloadResult,
+  PdfOptions,
   UpdateState,
   Updater,
 } from "@lydie/platform";
@@ -384,6 +386,9 @@ export type AppCore = {
     content: string | Uint8Array;
     filters?: FileFilter[];
   }): Promise<boolean>;
+  // A PDF of an HTML document the window made (a page's export), without a print dialog (desktop
+  // only; absent in the browser, where printing saves one). Scripts in the document do not run.
+  pdf?: { fromHtml(html: string, options: PdfOptions): Promise<Uint8Array> };
   // `shortcuts`, `appLock`, `updater`, `screenCapture` and `keepRunning` need the "device"
   // permission; without it they are absent.
   // System-wide shortcuts the shell owns (desktop only; absent elsewhere). The quick-capture

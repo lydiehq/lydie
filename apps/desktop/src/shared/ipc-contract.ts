@@ -133,6 +133,22 @@ export const invokeContract = {
   "shell:open-external": channel()(z.object({ url: z.string().max(8192) }).strict()),
   // platform.net (main/net-get.ts): an https GET outside the page's CORS rules, for feeds.
   "net:get-text": channel<NetResponse>()(z.object({ url: z.string().max(8192) }).strict()),
+  // platform.pdf (main/pdf.ts): a PDF of an HTML document the page made, for a page's export.
+  "pdf:from-html": channel<Uint8Array>()(
+    z
+      .object({
+        html: z.string().max(MAX_TEXT),
+        options: z
+          .object({
+            paper: z.enum(["a4", "letter"]),
+            landscape: z.boolean().optional(),
+            margin: z.number().min(0).max(60).optional(),
+            pageNumbers: z.boolean().optional(),
+          })
+          .strict(),
+      })
+      .strict(),
+  ),
   "app:set-color-scheme": channel()(
     z.object({ scheme: z.enum(["light", "dark", "system"]) }).strict(),
   ),

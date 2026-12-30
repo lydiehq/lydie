@@ -1,5 +1,5 @@
-import { htmlToMarkdown } from "@lydie/editor";
-import { assignBlockId, extract, parse, save } from "@lydie/markdown";
+import { htmlToMarkdown, mathToMathMl } from "@lydie/editor";
+import { assignBlockId, escapeHtml, extract, parse, renderMarkdown, save } from "@lydie/markdown";
 import type { DocInput, ParseResult } from "@lydie/markdown";
 import type {
   AnyExtension,
@@ -50,6 +50,23 @@ export function createEditorFacilities(contributions: ContributionRegistry): Edi
       return save({ original: base, doc: content as DocInput }).source;
     },
     fromHtml: htmlToMarkdown,
+    toHtml(markdown, options = {}) {
+      const { override } = options;
+      return renderMarkdown(markdown, {
+        resolveLink: options.resolveLink,
+        resolveAsset: options.resolveAsset,
+        override: override
+          ? (node) =>
+              override({
+                type: node.type.name,
+                attrs: node.attrs as Record<string, unknown>,
+                text: node.textContent,
+              })
+          : undefined,
+      });
+    },
+    escapeHtml,
+    mathHtml: mathToMathMl,
     splitFrontmatter(markdown) {
       const result = parse(markdown);
       const start = result.frontmatter?.to ?? 0;

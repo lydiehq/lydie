@@ -94,6 +94,21 @@ export type Dialogs = {
   }): Promise<boolean>;
 };
 
+// The paper a PDF is laid out on, and the room around the text in millimetres.
+export type PdfOptions = {
+  paper: "a4" | "letter";
+  landscape?: boolean;
+  margin?: number;
+  // "1 / 3" at the foot of each sheet.
+  pageNumbers?: boolean;
+};
+
+// A PDF of an HTML document the app made itself (a page's export), laid out by the shell's own
+// browser engine without a print dialog. Scripts in the document do not run.
+export type Pdf = {
+  fromHtml(html: string, options: PdfOptions): Promise<Uint8Array>;
+};
+
 // How much of a download has arrived. `total` is null when the server does not say (a zip made
 // as it is sent).
 export type DownloadProgress = { readonly received: number; readonly total: number | null };
@@ -322,6 +337,8 @@ export type Platform = {
   // Present in a window that shows one overlay over other apps and has no pages of its own (the
   // desktop's quick-capture panel). `windows.close()` hides such a window.
   readonly panel?: Panel | null;
+  // Absent (or null) in the browser, whose print dialog saves a PDF instead.
+  readonly pdf?: Pdf | null;
   // Opens an http(s) or mailto URL in the system browser or mail client.
   openExternal(url: string): Promise<void>;
   // The app's colour scheme, for native UI the page cannot style (context and app menus, dialogs).

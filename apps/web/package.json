@@ -44,6 +44,7 @@
     "@lydie/plugin-databases": "workspace:*",
     "@lydie/plugin-document-tree": "workspace:*",
     "@lydie/plugin-editor-view": "workspace:*",
+    "@lydie/plugin-export": "workspace:*",
     "@lydie/plugin-feedback": "workspace:*",
     "@lydie/plugin-home": "workspace:*",
     "@lydie/plugin-import-evernote": "workspace:*",

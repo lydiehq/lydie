@@ -19,8 +19,8 @@ in CI. External: `yaml`, `zod` (schemas in the manifest), `prosemirror-model` (t
   of that from its `ConnectorContext`, and must use `ctx.fetch` for every request.
 - Everything in the main entry is pure and deterministic: the same document renders to the same
   bytes and hash.
-- `html.ts` is the safe Markdown → HTML that share pages and connectors both use. It builds from the
-  parsed document, escapes every text and attribute and limits URLs; keep it that way.
+- The safe Markdown → HTML that share pages and connectors both use is `@lydie/markdown`'s
+  (`renderMarkdown`), re-exported here by `html.ts`.
 - `bun:test` is imported only by `src/contract-suite.ts` (the `./contract-suite` subpath), never by
   the main entry.
 
@@ -45,10 +45,8 @@ toSiteMarkdown(source, options): { text, rewrites }   // links, embeds, callouts
 fromSiteMarkdown(text, rewrites): string          // undoes the rewrites that are still intact
 toHtml(markdown, options): string
 
-// html.ts
-renderMarkdown(markdown, options?): string       // safe HTML, RenderOptions (`imageSrc`: where
-  // images load from, for share pages; connectors leave it out so destinations get the originals)
-escapeHtml(text), safeUrl(url, image?)
+// html.ts: from @lydie/markdown
+renderMarkdown(markdown, options?), escapeHtml(text), safeUrl(url, image?)
 
 // content-disposition.ts
 contentDisposition(type, filename): string       // RFC 6266/8187: ASCII filename + filename*

@@ -224,6 +224,9 @@ AppApi { backend, workspace, open(path, { mode: replace|tab|background|split, si
   //   saved where the person picks (`platform.downloads`), else the browser's download ("started")
   saveFile({ defaultName, content, filters? }) → Promise<boolean>   // a file the window made (a CSV
   //   export): `platform.dialogs.saveFile`, a save dialog on the desktop, a download on the web
+  pdf?: { fromHtml(html, { paper, landscape?, margin?, pageNumbers? }) → Promise<Uint8Array> }
+  //   a PDF of an HTML document the window made (`platform.pdf`): desktop only, no print dialog,
+  //   scripts in the document do not run. Absent in a browser, whose print dialog saves one
   confirm({ message, detail?, confirmLabel?, cancelLabel?, destructive? }) → Promise<boolean>
   //   in-app dialog (@lydie/ui ConfirmDialog), queued one at a time; not the native confirm
   notify({ title, description?, kind?: info|success|warning|error, action?: { label, onPress },
@@ -231,6 +234,10 @@ AppApi { backend, workspace, open(path, { mode: replace|tab|background|split, si
   setColorScheme("light" | "dark" | "system"),   // native menus and dialogs (desktop)
   editor: { fromMarkdown(md) → { content, source }, toMarkdown(original, content: JSON | editor.state.doc), extensions(), slashItems(),
     fromHtml(html) → Lydie Markdown (the editor's parse rules; for importers),
+    toHtml(md, { resolveLink?, resolveAsset?, override? }) → HTML that is safe to insert
+    //   (@lydie/markdown's renderMarkdown); `override(node: { type, attrs, text })` gives a
+    //   node's HTML instead, inserted as is: escape content with `escapeHtml(text)`
+    mathHtml(latex, display) → Promise<MathML>,   // needs no stylesheet or fonts
     splitFrontmatter(md) → { properties | null, body } },
   storage: { get, set, subscribe?, shared? },   // per device, the plugin's own (stored as
   //   `plugin:<plugin id>:<key>`); `shared` { get, set, subscribe? } is one area every plugin

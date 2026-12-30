@@ -249,6 +249,20 @@ export type ParsedDocument = {
   source: unknown;
 };
 
+// A node of a document as `toHtml` shows it to `override`: its type's name in the editor's schema
+// ("embed", "mathBlock"), its attributes and its text.
+export type HtmlNode = { type: string; attrs: Record<string, unknown>; text: string };
+
+export type HtmlOptions = {
+  // URL for a wiki link's target (title or path as written), or null for plain text.
+  resolveLink?: (target: string) => string | null;
+  // Where an image or file reference points: undefined leaves it as written, null drops it.
+  resolveAsset?: (src: string) => string | null | undefined;
+  // What a node becomes instead of the usual HTML (undefined keeps that). Inserted as is: escape
+  // whatever comes from content with `escapeHtml`.
+  override?: (node: HtmlNode) => string | undefined;
+};
+
 export type EditorFacilities = {
   fromMarkdown(markdown: string): ParsedDocument;
   // Splice-preserving save: only changed blocks are re-serialised. Given the editor's document
@@ -264,6 +278,12 @@ export type EditorFacilities = {
   // shape their source into the editor's HTML first: `a[data-type="wiki-link"]`,
   // `div[data-type="embed"]`, `div[data-type="callout"]`, task lists, math, columns.
   fromHtml(html: string): string;
+  // A body as HTML that is safe to insert: built from the parsed document, every text and
+  // attribute escaped, raw HTML shown as text. The classes are the editor's.
+  toHtml(markdown: string, options?: HtmlOptions): string;
+  escapeHtml(text: string): string;
+  // LaTeX typeset as MathML, which needs no stylesheet or fonts; the source when it cannot be.
+  mathHtml(latex: string, display: boolean): Promise<string>;
   // A Markdown file's frontmatter properties (null without any, or when it is not a YAML mapping)
   // and its body, which is what a document stores.
   splitFrontmatter(markdown: string): { properties: Record<string, unknown> | null; body: string };
