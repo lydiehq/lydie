@@ -6,6 +6,7 @@ import {
   httpError,
   type PublishResult,
   toHtml,
+  withoutAppLinks,
 } from "@lydie/connectors-sdk";
 import { z } from "zod";
 
@@ -124,7 +125,7 @@ export const webhookConnector: Connector<Settings, Config> = {
         updatedAt: doc.updatedAt,
       },
     };
-    if (config.include.includes("markdown")) payload.markdown = doc.markdown;
+    if (config.include.includes("markdown")) payload.markdown = withoutAppLinks(doc.markdown);
     if (config.include.includes("html")) payload.html = toHtml(doc.markdown, helpers);
     const content = stableJson(payload);
     return { key: doc.id, title: doc.title, payload, content, rewrites: [] };

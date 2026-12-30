@@ -106,6 +106,14 @@ describe("site Markdown", () => {
     expect(fromSiteMarkdown(text, rewrites)).toBe(markdown);
   });
 
+  test("a person and a reminder go out as words, without ids, and a pull brings them back", () => {
+    const markdown =
+      "Ask [@Maya](lydie:user/u_81) by [Friday](lydie:remind/2027-01-08?for=u_81), or [mail](mailto:a@example.com).\n";
+    const { text, rewrites } = toSiteMarkdown(markdown, { ...helpers, callouts: "keep" });
+    expect(text).toBe("Ask @Maya by Friday, or [mail](mailto:a@example.com).\n");
+    expect(fromSiteMarkdown(text, rewrites)).toBe(markdown);
+  });
+
   test("leaves other directives alone", () => {
     const markdown = "::::columns{gap=2}\n:::column\nA\n:::\n::::\n\n:::note\nB\n:::\n";
     expect(toSiteMarkdown(markdown, { ...helpers, callouts: "keep" }).text).toBe(markdown);

@@ -60,6 +60,16 @@ describe("webhook connector", () => {
     expect(verifyWebhook(secret, headers, body, 1614265330_000 + 10 * 60_000)).toBe(false);
   });
 
+  test("a person mentioned in the page goes out by name, not by id", () => {
+    const { payload } = webhookConnector.render(
+      { ...sampleDoc(), markdown: "Ask [@Maya](lydie:user/u_81), see [[Other Note]].\n" },
+      webhookConnector.configSchema.parse({}),
+      helpers,
+    );
+    expect(payload).toMatchObject({ markdown: "Ask @Maya, see [[Other Note]].\n" });
+    expect(JSON.stringify(payload)).not.toContain("u_81");
+  });
+
   test("a retried delivery carries the same id; failures are retryable", async () => {
     const ctx = testContext({
       connector: webhookConnector as never,
