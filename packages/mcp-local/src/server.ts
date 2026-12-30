@@ -7,7 +7,8 @@ import type { Runtime } from "@lydie/runtime";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 
-import { version } from "../package.json";
+// Not this package's own version, which a release would have to set as well.
+import { version } from "../../../apps/desktop/package.json";
 
 export const SERVER_NAME = "lydie";
 // The release this is part of, for `lydie --version` too.
