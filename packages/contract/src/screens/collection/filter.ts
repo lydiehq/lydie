@@ -1,13 +1,17 @@
 import {
   chipOpLabel,
+  conditionValues,
   countConditions,
+  filterKind,
   formatDate,
+  isComplete,
   isMultiValueType,
   needsValue,
   relativeLabel,
   valueLabel,
   withValues,
 } from "../../collection/index.ts";
+import type { FilterKind } from "../../collection/index.ts";
 // The filter of a view as someone edits it on the phone: a list of conditions that all hold. What
 // the desktop's builder nests (or-groups, expressions) stays as it is, as one entry of the list.
 import { FilterNode, operatorsFor } from "../../database/index.ts";
@@ -24,39 +28,7 @@ import type {
 import { personName } from "./values.ts";
 import type { Names } from "./values.ts";
 
-// How a condition's value is picked; "presence": only whether there is one.
-export type FilterKind =
-  "options" | "people" | "checkbox" | "date" | "text" | "number" | "presence";
-
-export function filterKind(type: PropertyType): FilterKind {
-  switch (type) {
-    case "select":
-    case "status":
-    case "multiSelect":
-      return "options";
-    case "person":
-    case "createdBy":
-    case "updatedBy":
-      return "people";
-    case "checkbox":
-      return "checkbox";
-    case "date":
-    case "createdTime":
-    case "updatedTime":
-      return "date";
-    case "title":
-    case "text":
-    case "url":
-    case "email":
-    case "phone":
-      return "text";
-    case "number":
-    case "uniqueId":
-      return "number";
-    default:
-      return "presence";
-  }
-}
+export { conditionValues, filterKind };
 
 export const canFilter = ({ type }: DatabaseProperty) => operatorsFor(type).length > 0;
 
@@ -77,12 +49,6 @@ export function offeredOps(type: PropertyType): FilterOp[] {
   return OFFERED[filterKind(type)].filter((op) => known.includes(op));
 }
 
-export function conditionValues({ value }: FilterCondition): FilterScalar[] {
-  const values =
-    value === undefined || value === null ? [] : Array.isArray(value) ? value : [value];
-  return values.filter((each) => each !== "");
-}
-
 // The operator with one value: "is any of" is picked as "is".
 export const singleOp = (condition: FilterCondition, type: PropertyType): FilterOp =>
   withValues(condition, type, conditionValues(condition).slice(0, 1)).op;
@@ -93,13 +59,12 @@ export function conditionOf(
   op: FilterOp,
   values: readonly FilterScalar[],
 ): FilterCondition | null {
-  const condition: FilterCondition = { type: "condition", propertyId, op };
-  if (!needsValue(op)) return condition;
-  const [first] = values;
-  if (first === undefined) return null;
-  return isMultiValueType(type)
-    ? withValues(condition, type, values)
-    : { ...condition, value: first };
+  const empty: FilterCondition = { type: "condition", propertyId, op };
+  if (!needsValue(op)) return empty;
+  const condition = isMultiValueType(type)
+    ? withValues(empty, type, values)
+    : { ...empty, value: op === "between" ? values.slice(0, 2) : values[0] };
+  return isComplete(condition) ? condition : null;
 }
 
 const sameValue = (a: FilterScalar, b: FilterScalar) => JSON.stringify(a) === JSON.stringify(b);

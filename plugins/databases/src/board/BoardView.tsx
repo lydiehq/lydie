@@ -6,6 +6,7 @@
 import { docPath, PageLink, useApp } from "@lydie/plugin-api";
 import type { OpenMode } from "@lydie/plugin-api";
 import {
+  activeSorts,
   canGroupBy,
   groupLabel,
   moveGroup,
@@ -360,7 +361,7 @@ function BoardColumn({
     : viewLayout.coverStyle === "book" || viewLayout.coverStyle === "cassette"
       ? OBJECT_COVER_HEIGHT
       : 120;
-  const manual = view.config.sorts.length === 0;
+  const manual = activeSorts(view.config, ctx.definition.properties).length === 0;
   const layout = cardLayout(
     rows.map((r) => r.id),
     heights,

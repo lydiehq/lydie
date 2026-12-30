@@ -3,30 +3,42 @@ import { fillTarget } from "./fill.ts";
 // with the pointer, editing, filling, resizing a column, dragging a row or a column), the cell
 // selection, and the row selection (rows picked for bulk actions, by id). Pure: `reduce` returns
 // the next state, or the same object when nothing changed.
-import { clampSelection, rectOf, sameSelection, single } from "./selection.ts";
+import { rectOf, sameSelection, single } from "./selection.ts";
 import type { Cell, GridSelection, GridSize, Rect } from "./selection.ts";
 
 export type Edge = "before" | "after";
 
+// A row of the grid: a page, and the group it stands in (a page can be in several).
+export type RowRef = { id: string; group: string | null };
+
+// The row at each index; undefined where the data is not loaded.
+export type RowOrder = readonly (RowRef | undefined)[];
+
+// A row the state holds on to: which one (`ref`, unknown until it has loaded) and where it is now.
+export type HeldRow = { row: number; ref: RowRef | undefined };
+
 export type GridMode =
   | { kind: "idle" }
   | { kind: "selecting" }
-  | { kind: "editing"; cell: Cell; initialText?: string }
+  | { kind: "editing"; cell: Cell; ref: RowRef; initialText?: string }
   | { kind: "filling"; source: Rect; target: Rect | null }
   | { kind: "resizing"; col: number; width: number }
-  | { kind: "rowDragging"; row: number; over: { item: number; edge: Edge } | null }
+  | { kind: "rowDragging"; row: number; ref: RowRef; over: { item: number; edge: Edge } | null }
   | { kind: "columnDragging"; col: number; over: number | null };
 
 export type RowSelection = {
   ids: ReadonlySet<string>;
   // The row a Shift+click or Shift+X extends from.
-  anchor: number | null;
+  anchor: HeldRow | null;
 };
 
 export type GridState = {
   mode: GridMode;
   selection: GridSelection | null;
+  // The rows at the selection's two ends.
+  ends: { anchor: RowRef | undefined; focus: RowRef | undefined };
   rows: RowSelection;
+  order: RowOrder;
   size: GridSize;
 };
 
@@ -51,22 +63,116 @@ export type GridEvent =
   | { type: "cancel" }
   | { type: "escape" }
   | { type: "setRows"; ids: ReadonlySet<string>; anchor?: number | null }
-  | { type: "setSize"; size: GridSize };
+  | { type: "layout"; order: RowOrder; cols: number };
 
 export const IDLE: GridMode = Object.freeze({ kind: "idle" });
 
 const NO_ROWS: RowSelection = Object.freeze({ ids: new Set<string>(), anchor: null });
 
-export function initialGridState(size: GridSize = { rows: 0, cols: 0 }): GridState {
-  return { mode: IDLE, selection: null, rows: NO_ROWS, size };
+const NO_ENDS: GridState["ends"] = Object.freeze({ anchor: undefined, focus: undefined });
+
+export function initialGridState(order: RowOrder = [], cols = 0): GridState {
+  return {
+    mode: IDLE,
+    selection: null,
+    ends: NO_ENDS,
+    rows: NO_ROWS,
+    order,
+    size: { rows: order.length, cols },
+  };
 }
 
 function withSelection(state: GridState, selection: GridSelection | null): GridState {
-  return sameSelection(state.selection, selection) ? state : { ...state, selection };
+  if (sameSelection(state.selection, selection)) return state;
+  const ends = selection
+    ? { anchor: state.order[selection.anchor.row], focus: state.order[selection.focus.row] }
+    : NO_ENDS;
+  return { ...state, selection, ends };
 }
 
 function withMode(state: GridState, mode: GridMode): GridState {
   return state.mode === mode ? state : { ...state, mode };
+}
+
+const sameRow = (a: RowRef, b: RowRef) => a.id === b.id && a.group === b.group;
+
+// Where a held row is in `order`, or null when it is gone. A page that left its group is found in
+// another one. A row whose place is not loaded keeps it: nothing says it moved.
+function follow(held: HeldRow, order: RowOrder): HeldRow | null {
+  const { row, ref } = held;
+  const here = order[row];
+  const inside = row < order.length;
+  if (!ref) return inside ? { row, ref: here } : null;
+  if (here && sameRow(here, ref)) return held;
+  let at = order.findIndex((r) => r !== undefined && sameRow(r, ref));
+  if (at === -1 && inside && !here) return held;
+  if (at === -1) at = order.findIndex((r) => r?.id === ref.id);
+  return at === -1 ? null : { row: at, ref: order[at] };
+}
+
+// Whether rows [top, bottom] are the same ones `shift` further on (as far as both are loaded).
+function sameRows(before: RowOrder, after: RowOrder, { top, bottom }: Rect, shift = 0): boolean {
+  if (bottom + shift >= after.length) return false;
+  for (let row = top; row <= bottom; row++) {
+    const was = before[row];
+    const is = after[row + shift];
+    if (was && is && !sameRow(was, is)) return false;
+  }
+  return true;
+}
+
+// The selection stays on its rows. A range that other rows came into, or that lost some, is only
+// its active cell again.
+function followSelection(
+  { selection, ends, order: before }: GridState,
+  order: RowOrder,
+  cols: number,
+): Pick<GridState, "selection" | "ends"> {
+  const focus = selection && follow({ row: selection.focus.row, ref: ends.focus }, order);
+  if (!focus || cols === 0) return { selection: null, ends: NO_ENDS };
+  const anchor = follow({ row: selection.anchor.row, ref: ends.anchor }, order);
+  const at = (held: HeldRow, cell: Cell): Cell => ({
+    row: held.row,
+    col: Math.min(cell.col, cols - 1),
+  });
+  const shift = focus.row - selection.focus.row;
+  const whole =
+    anchor !== null &&
+    anchor.row - selection.anchor.row === shift &&
+    sameRows(before, order, rectOf(selection), shift);
+  const active = at(focus, selection.focus);
+  const next = whole ? { anchor: at(anchor, selection.anchor), focus: active } : single(active);
+  return {
+    selection: sameSelection(next, selection) ? selection : next,
+    ends: { anchor: whole ? anchor.ref : focus.ref, focus: focus.ref },
+  };
+}
+
+function followMode({ mode, order: before }: GridState, order: RowOrder, cols: number): GridMode {
+  switch (mode.kind) {
+    case "editing": {
+      const held = follow({ row: mode.cell.row, ref: mode.ref }, order);
+      const ref = held && order[held.row];
+      if (!ref || mode.cell.col >= cols) return IDLE;
+      if (held.row === mode.cell.row && sameRow(ref, mode.ref)) return mode;
+      return { ...mode, ref, cell: { ...mode.cell, row: held.row } };
+    }
+    case "rowDragging": {
+      const held = follow(mode, order);
+      if (!held?.ref) return IDLE;
+      return held.row === mode.row && sameRow(held.ref, mode.ref)
+        ? mode
+        : { ...mode, row: held.row, ref: held.ref };
+    }
+    case "filling": {
+      const { source, target } = mode;
+      const isKept =
+        sameRows(before, order, source) && (!target || sameRows(before, order, target));
+      return isKept ? mode : IDLE;
+    }
+    default:
+      return mode;
+  }
 }
 
 export function reduce(state: GridState, event: GridEvent): GridState {
@@ -104,16 +210,14 @@ export function reduce(state: GridState, event: GridEvent): GridState {
     case "startEdit": {
       if (mode.kind !== "idle" && mode.kind !== "selecting") return state;
       const cell = event.cell ?? state.selection?.focus;
-      if (!cell) return state;
+      const ref = cell && state.order[cell.row];
+      if (!ref) return state;
       return {
-        ...state,
-        selection:
-          event.cell && !sameSelection(state.selection, single(cell))
-            ? single(cell)
-            : state.selection,
+        ...(event.cell ? withSelection(state, single(cell)) : state),
         mode: {
           kind: "editing",
           cell,
+          ref,
           ...(event.initialText !== undefined ? { initialText: event.initialText } : {}),
         },
       };
@@ -151,9 +255,11 @@ export function reduce(state: GridState, event: GridEvent): GridState {
       return withMode(state, { ...mode, width: event.width });
     case "endResize":
       return mode.kind === "resizing" ? withMode(state, IDLE) : state;
-    case "startRowDrag":
-      if (mode.kind !== "idle") return state;
-      return withMode(state, { kind: "rowDragging", row: event.row, over: null });
+    case "startRowDrag": {
+      const ref = state.order[event.row];
+      if (mode.kind !== "idle" || !ref) return state;
+      return withMode(state, { kind: "rowDragging", row: event.row, ref, over: null });
+    }
     case "rowDragOver":
       if (mode.kind !== "rowDragging") return state;
       if (mode.over?.item === event.item && mode.over.edge === event.edge) return state;
@@ -180,20 +286,29 @@ export function reduce(state: GridState, event: GridEvent): GridState {
       return withSelection(state, null);
     }
     case "setRows": {
-      const anchor = event.anchor === undefined ? state.rows.anchor : event.anchor;
+      const anchor =
+        event.anchor === undefined || event.anchor === state.rows.anchor?.row
+          ? state.rows.anchor
+          : event.anchor === null
+            ? null
+            : { row: event.anchor, ref: state.order[event.anchor] };
       if (event.ids === state.rows.ids && anchor === state.rows.anchor) return state;
       return {
         ...state,
         rows: event.ids.size === 0 && anchor === null ? NO_ROWS : { ids: event.ids, anchor },
       };
     }
-    case "setSize": {
-      const { size } = event;
-      if (size.rows === state.size.rows && size.cols === state.size.cols) return state;
-      const selection = state.selection ? clampSelection(state.selection, size) : null;
-      const editing =
-        mode.kind === "editing" && (mode.cell.row >= size.rows || mode.cell.col >= size.cols);
-      return { ...state, size, selection, mode: editing ? IDLE : mode };
+    case "layout": {
+      const { order, cols } = event;
+      if (order === state.order && cols === state.size.cols) return state;
+      const anchor = state.rows.anchor && follow(state.rows.anchor, order);
+      return {
+        mode: followMode(state, order, cols),
+        ...followSelection(state, order, cols),
+        rows: anchor === state.rows.anchor ? state.rows : { ...state.rows, anchor },
+        order,
+        size: { rows: order.length, cols },
+      };
     }
   }
 }
@@ -201,18 +316,17 @@ export function reduce(state: GridState, event: GridEvent): GridState {
 // Row selection helpers (Linear-style: X toggles the highlighted row, Shift extends from the
 // anchor, Cmd/Ctrl+A picks every row).
 export function toggledRows(
-  rows: RowSelection,
+  picked: ReadonlySet<string>,
   ids: readonly string[],
-  anchor: number,
   extend: boolean,
-): RowSelection {
-  const next = new Set(rows.ids);
+): ReadonlySet<string> {
+  const next = new Set(picked);
   const adding = extend || !ids.every((id) => next.has(id));
   for (const id of ids) {
     if (adding) next.add(id);
     else next.delete(id);
   }
-  return { ids: next, anchor };
+  return next;
 }
 
 // Selectors for subscribers that show one part of the state.

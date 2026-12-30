@@ -52,7 +52,11 @@ function gatedBackend({ gated, gate, ...world }: World, hosted: boolean, reads: 
     store: world.store,
     runtime: world.runtime,
     events: world.events,
-    info: { mode: hosted ? "synced" : "local", workspaceId: WORKSPACE, persistent: true },
+    info: {
+      ...(hosted ? { mode: "synced" as const, userId: "u1" } : { mode: "local" as const }),
+      workspaceId: WORKSPACE,
+      persistent: true,
+    },
   });
   const opened = new Set<() => void>();
   const asked: string[] = [];

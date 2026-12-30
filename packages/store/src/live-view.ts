@@ -27,11 +27,40 @@ export type LiveView = LiveQuery<ViewItem> & {
 
 type Row = Record<string, unknown>;
 
+const MINUTE_MS = 60_000;
+
 const TABLES = ["documents", "databases", "database_properties", "database_views"];
 
-export function localToday(): string {
-  const d = new Date();
+export function localToday(d = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+// What relative dates are relative to. Read on every run: a definition outlives the day.
+function clockOf(params: ViewParams): Pick<ViewQuery, "now" | "today"> {
+  const now = new Date();
+  return { now: now.toISOString(), today: params.today ?? localToday(now) };
+}
+
+// Calls `changed` when the local date does. Looks every minute, on the minute, instead of waiting
+// for midnight: timers stop while the computer sleeps, and the time zone can change.
+function watchToday(changed: () => void): () => void {
+  let today = localToday();
+  let timer: ReturnType<typeof setTimeout>;
+  const wait = () => {
+    timer = setTimeout(
+      () => {
+        const next = localToday();
+        if (next !== today) {
+          today = next;
+          changed();
+        }
+        wait();
+      },
+      MINUTE_MS - (Date.now() % MINUTE_MS),
+    );
+  };
+  wait();
+  return () => clearTimeout(timer);
 }
 
 export function rowKey(row: Pick<ViewRow, "id" | "group" | "subGroup">): string {
@@ -79,8 +108,7 @@ export function createViews(db: CommonPowerSyncDatabase) {
           window: ViewWindow.parse(params.window ?? {}),
           ...(params.rowId ? { rowId: params.rowId } : {}),
           me: params.me ?? null,
-          now: new Date().toISOString(),
-          today: params.today ?? localToday(),
+          ...clockOf(params),
           ...(params.aggregates ? { aggregates: true } : {}),
         },
         { byId: ofIds("id"), ofDatabases: ofIds("database_id") },
@@ -136,18 +164,16 @@ export function createViews(db: CommonPowerSyncDatabase) {
           schemaChanged = false;
           resolved = await resolve(params);
         }
-        const { now: _, ...stable } = resolved.query;
+        const query = { ...resolved.query, ...clockOf(params) };
+        const { now: _, ...stable } = query;
         const nextDefinition = JSON.stringify([resolved.type, stable]);
         // Read before the view, so a write in between only causes one more run.
-        const current = await versionsOf(resolved.query);
+        const current = await versionsOf(query);
         const settled = !state.isLoading && state.error === undefined;
         if (settled && nextDefinition === definition && current === versions) return;
         definition = nextDefinition;
         versions = current;
-        const next = await queryView(params, {
-          type: resolved.type,
-          query: { ...resolved.query, now: new Date().toISOString() },
-        });
+        const next = await queryView(params, { type: resolved.type, query });
         if (closed) return;
         const fresh: ViewItem[] = [
           ...next.rows.map((row): ViewItem => ({ kind: "row", key: rowKey(row), row })),
@@ -216,6 +242,7 @@ export function createViews(db: CommonPowerSyncDatabase) {
       },
       { tables: TABLES, throttleMs: 0 },
     );
+    const stopWatchingToday = params.today ? null : watchToday(rerun.changed);
     rerun.changed();
 
     return {
@@ -231,6 +258,7 @@ export function createViews(db: CommonPowerSyncDatabase) {
       },
       async close() {
         closed = true;
+        stopWatchingToday?.();
         rerun.dispose();
         dispose();
         listeners.clear();

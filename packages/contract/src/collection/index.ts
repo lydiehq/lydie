@@ -11,6 +11,7 @@ export * from "./parse.ts";
 export * from "./search.ts";
 export * from "./templates-model.ts";
 export * from "./values.ts";
+export * from "./view-config.ts";
 export * from "./view-model.ts";
 export {
   indexAt,

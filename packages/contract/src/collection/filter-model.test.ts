@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
+import type { FilterNode, FilterValue } from "../database/index.ts";
 import {
   addCondition,
   addGroup,
   canAddGroup,
   countConditions,
   defaultCondition,
+  defaultValue,
   fromRoot,
   needsValue,
   nodeAt,
@@ -59,6 +61,28 @@ describe("filter model", () => {
     expect(nodeAt(root, [0])).toEqual({ type: "condition", propertyId: A, op: "isEmpty" });
     expect(needsValue("isEmpty")).toBe(false);
     expect(needsValue("eq")).toBe(true);
+  });
+
+  test("a range starts without ends, except between dates", () => {
+    for (const type of ["number", "uniqueId", "formula", "rollup"] as const)
+      expect(defaultValue(type, "between")).toEqual([]);
+    expect(defaultValue("date", "between")).toEqual([
+      { relative: "today" },
+      { relative: "today", amount: 7, unit: "day" },
+    ]);
+  });
+
+  test("the complete part of a filter leaves out conditions without their values", () => {
+    const is = (op: "eq" | "in" | "between" | "isEmpty", value?: FilterValue) =>
+      ({ type: "condition", propertyId: A, op, value }) as const;
+    const kept = [is("eq", 0), is("eq", false), is("between", [1, 2]), is("isEmpty")];
+    const unfinished = [is("eq", ""), is("eq", null), is("in", []), is("between", ["", 2])];
+    const or = { type: "group" as const, combinator: "or" as const };
+    const root = (...children: FilterNode[]) => ({ ...toRoot(null), children });
+    expect(
+      fromRoot(root(...kept, ...unfinished, { ...or, children: unfinished }), { complete: true }),
+    ).toEqual(root(...kept));
+    expect(fromRoot(root(...unfinished), { complete: true })).toBeNull();
   });
 
   test("nesting stops at the schema's depth", () => {

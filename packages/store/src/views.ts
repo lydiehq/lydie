@@ -30,6 +30,7 @@ import type {
   ViewRow,
   ViewSummaries,
 } from "@lydie/contract";
+import { completeFilter } from "@lydie/contract/collection";
 import {
   computeCells,
   countKey,
@@ -471,11 +472,11 @@ function sortKey(p: DatabaseProperty, v: Frag = sortValue(p)): [Frag, Frag] {
     case "multiSelect":
       return [
         empty,
-        sql`(SELECT ${optionCase(p, raw("CAST(value AS TEXT)"))} FROM ${items(p)} ORDER BY key LIMIT 1)`,
+        sql`(SELECT ${optionCase(p, raw("CAST(value AS TEXT)"))} FROM ${items(p)} WHERE type <> 'null' ORDER BY key LIMIT 1)`,
       ];
     case "person":
     case "files":
-      return [empty, sql`(SELECT count(*) FROM ${items(p)})`];
+      return [empty, sql`(SELECT count(*) FROM ${items(p)} WHERE type <> 'null')`];
     case "number":
     case "uniqueId": {
       return [
@@ -506,7 +507,11 @@ function grouping(g: GroupBy, p: DatabaseProperty, alias: string, rollup?: Rollu
   if (rollup) {
     key = rollupGroupKey(rollup);
   } else if (LIST.has(p.type)) {
-    joinFrag = sql`LEFT JOIN json_each(d.props, ${keyPath(p.key)}) AS ${raw(alias)}`;
+    // Each item once and no nulls, as groupKeys: an item joins where it is first listed.
+    const a = raw(alias);
+    joinFrag = sql`LEFT JOIN ${items(p)} AS ${a}
+      ON ${a}.type <> 'null' AND ${a}.key IS (SELECT min(x.key) FROM ${items(p)} AS x
+        WHERE x.type <> 'null' AND CAST(x.value AS TEXT) = CAST(${a}.value AS TEXT))`;
     key = raw(`CAST(${alias}.value AS TEXT)`);
   } else if (p.type === "checkbox") {
     key = sql`(CASE WHEN ${isTrue(p)} THEN 'true' ELSE 'false' END)`;
@@ -830,11 +835,13 @@ export function compileView(q: ViewQuery): CompiledView {
 
   const where: Frag[] = [sql`d.parent_id = ${q.databaseId}`, raw("d.deleted_at IS NULL")];
   if (q.rowId) where.push(sql`d.id = ${q.rowId}`);
-  if (q.databaseFilter) where.push(filter(q.databaseFilter, q.properties, ctx));
+  for (const f of [q.databaseFilter, c.filter]) {
+    const complete = f && completeFilter(f);
+    if (complete) where.push(filter(complete, q.properties, ctx));
+  }
   if (q.templateIds?.length) {
     where.push(sql`d.id NOT IN (SELECT value FROM json_each(${JSON.stringify(q.templateIds)}))`);
   }
-  if (c.filter) where.push(filter(c.filter, q.properties, ctx));
 
   const nulls =
     "NULL AS id, NULL AS title, NULL AS sort_key, NULL AS props, NULL AS created_at, " +
@@ -871,8 +878,15 @@ export function compileView(q: ViewQuery): CompiledView {
   const order = (a: string): Frag => {
     const col = (name: string) => raw(`${a}.${name}`);
     const parts: Frag[] = [];
-    if (sg) parts.push(sg.tier(col("sg")), sql`${sg.rank(col("sg"))}${raw(dir(c.subGroupBy))}`);
-    if (g) parts.push(g.tier(col("g")), sql`${g.rank(col("g"))}${raw(dir(c.groupBy))}`);
+    // The key last, as groupCmp: keys of one rank stay apart.
+    if (sg) {
+      parts.push(
+        sg.tier(col("sg")),
+        sql`${sg.rank(col("sg"))}${raw(dir(c.subGroupBy))}`,
+        col("sg"),
+      );
+    }
+    if (g) parts.push(g.tier(col("g")), sql`${g.rank(col("g"))}${raw(dir(c.groupBy))}`, col("g"));
     sorts.forEach((s, i) => {
       const desc = raw(s.desc ? " DESC" : "");
       const [empty, key] = s.scalar ? s.key(col(`s${i}`)) : [col(`e${i}`), col(`k${i}`)];
