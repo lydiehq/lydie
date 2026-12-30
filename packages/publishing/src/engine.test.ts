@@ -876,6 +876,42 @@ describe("unpublishing", () => {
     expect(await out()).toBe(false);
   });
 
+  test("a publication whose person lost access pauses, and still takes down what is trashed", async () => {
+    const t = setup();
+    t.doc("a", "Hello", "Hi.");
+    t.doc("b", "Bye", "Bye.");
+    await t.run();
+    const readers = (list: string[]) => {
+      for (const [id, doc] of t.state.documents)
+        t.state.documents.set(id, { ...doc, readers: list });
+    };
+    readers(["u2"]);
+    t.edit("a", "Changed since.");
+    for (const trigger of ["auto", "poll", "manual"] as const) {
+      const { run } = await t.run("publish", {}, trigger);
+      expect(names(run)).toEqual(["attempt", "open", "paused"]);
+      expect(t.dest.files.get("hello.md")).toBe("# Hello\n\nHi.");
+      expect(t.dest.files.size).toBe(3);
+    }
+
+    const b = t.state.documents.get("b")!;
+    t.state.documents.set("b", { ...b, deletedAt: "2026-11-24T11:00:00.000Z" });
+    await t.run("publish", {}, "auto");
+    expect([...t.dest.files.keys()].sort()).toEqual(["hello.md", "home.md"]);
+
+    // Someone who can read it goes on from there.
+    readers(["u1", "u2"]);
+    await t.run("publish", {}, "auto");
+    expect(t.dest.files.get("hello.md")).toBe("# Hello\n\nChanged since.");
+
+    // The publication's own page in the trash takes everything down, whoever is left.
+    readers(["u2"]);
+    const root = t.state.documents.get("root")!;
+    t.state.documents.set("root", { ...root, deletedAt: "2026-11-24T12:00:00.000Z" });
+    await t.run("publish", {}, "auto");
+    expect(t.dest.files.size).toBe(0);
+  });
+
   test("a document that left the publication is taken down", async () => {
     const t = setup();
     t.doc("a", "Hello", "Hi.");
