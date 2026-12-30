@@ -64,7 +64,6 @@ fun WorkspacesScreen() {
             when (effect) {
                 WorkspacesEffect.GoHome -> shell.goHome()
                 WorkspacesEffect.SignIn -> shell.present(Route.SignIn)
-                WorkspacesEffect.DeleteAccount -> shell.present(Route.DeleteAccount)
                 WorkspacesEffect.OpenCaptures -> shell.present(Route.Captures)
                 WorkspacesEffect.OpenStore -> shell.openStore()
                 is WorkspacesEffect.Share -> shell.share(effect.text)
@@ -116,7 +115,6 @@ private fun WorkspacesList(state: WorkspacesState, dispatch: Dispatch<Workspaces
             state.account?.let { Note(it, "account") }
             state.signIn?.let { Does(it, "signIn") { dispatch(WorkspacesAction.SignIn) } }
             if (state.canSignOut) Does("Sign out", "signOut", isEnabled = !state.signingOut) { dispatch(WorkspacesAction.SignOut) }
-            if (state.canDelete) Does("Delete account…", "deleteAccount", isDestructive = true, isEnabled = !state.signingOut) { dispatch(WorkspacesAction.DeleteAccount) }
         }
         Column {
             if (state.diagnostics.isNotEmpty()) Does("Diagnostics", "diagnostics") { shell.present(Route.Diagnostics(state.diagnostics)) }

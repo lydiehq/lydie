@@ -416,7 +416,6 @@ export const offers: Tables = {
     ]),
     ...when(s.signIn, does("signIn")),
     ...when(s.canSignOut && !s.signingOut, does("signOut")),
-    ...when(s.canDelete && !s.signingOut, does("deleteAccount")),
     ...when(s.waiting, does("openCaptures")),
     ...answers(shell),
   ],

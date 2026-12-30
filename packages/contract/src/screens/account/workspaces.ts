@@ -180,7 +180,6 @@ export function workspacesScreen(ports: WorkspacesPorts): WorkspacesScreen {
           signIn: !account ? "Sign in to Lydie Cloud" : isIn ? null : "Sign in again",
           canSignOut: account !== null,
           signingOut,
-          canDelete: isIn,
           diagnostics: [...diagnostics],
           sharing:
             "Share a link, text, a photo or a file from another app and choose Lydie. It becomes a page.",
@@ -254,10 +253,6 @@ export function workspacesScreen(ports: WorkspacesPorts): WorkspacesScreen {
             return;
           case "signIn":
             if (context.getSnapshot().account?.status !== "signed-in") send({ type: action.type });
-            return;
-          case "deleteAccount":
-            if (context.getSnapshot().account?.status === "signed-in" && !signingOut)
-              send({ type: action.type });
             return;
           case "openCaptures":
             if (context.getSnapshot().waiting > 0) send({ type: action.type });
