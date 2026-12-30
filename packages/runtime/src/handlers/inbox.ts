@@ -1,4 +1,5 @@
-import type { CaptureType, Color, Document, Operations } from "@lydie/contract";
+import { type CaptureType, type Color, type Document, isUuid, LydieError } from "@lydie/contract";
+import type { Operations } from "@lydie/contract";
 
 import type { Handlers, MutationContext } from "../runtime.ts";
 
@@ -58,11 +59,35 @@ async function ensureTypeOption(ctx: MutationContext, inboxId: string, type: Cap
   );
 }
 
+const beyondInbox = (message: string) =>
+  new LydieError("forbidden", message, { hint: "Ask for a token with docs:write." });
+
+// A value of a two-way relation is also written on the page it names.
+async function refuseBackLinks(
+  ctx: MutationContext,
+  inboxId: string,
+  properties: Record<string, unknown>,
+) {
+  const linking = Object.keys(properties).filter((key) => [properties[key]].flat().some(isUuid));
+  if (linking.length === 0) return;
+  const relation = (await ctx.tx.databases?.properties(inboxId))?.find(
+    (p) => p.type === "relation" && p.config.relation?.twoWay && linking.includes(p.key),
+  );
+  if (relation) {
+    throw beyondInbox(`"${relation.name}" links other pages back, which requires docs:write`);
+  }
+}
+
 export const inboxHandlers: Handlers<Operations> = {
   // Composite: its steps (doc.create, doc.updateBody) are logged and replayed on their own, with
   // the ids minted here, so a hosted replay lands in the same pages.
   async "inbox.capture"(ctx, input) {
     const name = input.inbox.toLowerCase();
+    // inbox:write alone reaches the inbox and nothing else.
+    const narrow = ctx.may?.("docs:write") === false;
+    if (narrow && name !== "inbox") {
+      throw beyondInbox("Adding to another page than the inbox requires docs:write");
+    }
     const topLevel = await ctx.tx.docs.children(input.workspaceId, null, {
       includeDeleted: false,
     });
@@ -95,6 +120,7 @@ export const inboxHandlers: Handlers<Operations> = {
         ...(input.url ? { Link: input.url } : {}),
         ...(input.type ? { Type: input.type } : {}),
       };
+      if (narrow) await refuseBackLinks(ctx, inbox.id, properties);
       const page = (await ctx.exec("doc.create", {
         workspaceId: input.workspaceId,
         parentId: inbox.id,

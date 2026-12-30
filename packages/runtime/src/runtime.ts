@@ -146,6 +146,9 @@ export type MutationContext = BaseContext & {
     input: unknown,
     options?: { rewrite?: SchemaRewrite; undo?: boolean; keep?: boolean },
   ): Promise<unknown>;
+  // Whether the caller holds a scope beyond the operation's own: a composite's steps are not
+  // checked, so one with a narrow scope asks before it takes a step past what that scope says.
+  may?(scope: Scope): boolean;
   // Run after the transaction commits (side effects that cannot roll back, e.g. deleting bytes).
   afterCommit(fn: () => void | Promise<void>): void;
   // A page was added to a collection or its values changed: the collection's automations may
@@ -537,6 +540,7 @@ export function createRuntime<R extends Registry = Operations>(
           true,
         );
       },
+      may: (scope) => frame.scopes === "*" || hasScope(frame.scopes, scope),
       afterCommit(fn) {
         frame.afterCommit.push(fn);
       },

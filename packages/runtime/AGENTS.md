@@ -351,7 +351,8 @@ Parity with Bases (help.obsidian.md/bases/functions, checked Nov 2026; added in 
   gets the option (`database.addOption`), since `doc.create` adds none; it stays when the capture
   is undone (`exec`'s `keep`). `attachments` become
   `attachment.create` steps on the new page. Its steps run without their own scope check
-  (`exec`): the composite's `inbox:write` authorises them.
+  (`exec`): the composite's `inbox:write` authorises them. With that scope alone it adds only to the
+  page named Inbox and refuses a two-way relation's ids, which would write on the pages named.
 - `doc.update` (composite, LYD-443; MCP `update_doc`): runs `doc.rename`, then the properties
   (`database.writeRows` for a row of a live database, so values are checked and named by id, key
   or name; `doc.setProperties` otherwise), then `doc.updateBody` last, because a hosted body write

@@ -133,6 +133,64 @@ describe("inbox.capture (LYD-385)", () => {
     await expect(narrow).rejects.toThrow("requires docs:write");
   });
 
+  it("inbox:write alone adds to the inbox and changes no other page", async () => {
+    const { runtime } = setup();
+    const roadmap = await runtime.ops.doc.create({
+      workspaceId: WS,
+      title: "Roadmap",
+      markdown: "Ours.",
+    });
+    const people = await runtime.ops.database.create({ workspaceId: WS, title: "People" });
+    const sam = await runtime.ops.doc.create({
+      workspaceId: WS,
+      parentId: people.database.id,
+      title: "Sam",
+    });
+    const { inboxId } = await runtime.ops.inbox.capture({
+      workspaceId: WS,
+      markdown: "x",
+      title: "A",
+    });
+    for (const [name, twoWay] of [
+      ["About", true],
+      ["See", false],
+    ] as const) {
+      await runtime.ops.database.addProperty({
+        databaseId: inboxId,
+        name,
+        type: "relation",
+        config: { relation: { databaseId: people.database.id, twoWay } },
+      });
+    }
+    const before = (await runtime.ops.doc.get({ id: sam.id })).document;
+
+    const clipper = runtime.as({ type: "agent", app: "clipper", id: "c", onBehalfOf: "u" }, [
+      "inbox:write",
+    ]);
+    const capture = { workspaceId: WS, markdown: "y", title: "B" };
+    for (const properties of [{ About: [sam.id] }, { About: sam.id }]) {
+      const refused = clipper.inbox.capture({ ...capture, properties });
+      await expect(refused).rejects.toThrow("requires docs:write");
+    }
+    for (const title of [undefined, "B"]) {
+      const refused = clipper.inbox.capture({ ...capture, title, inbox: "roadmap" });
+      await expect(refused).rejects.toThrow("requires docs:write");
+    }
+    expect((await runtime.ops.doc.get({ id: sam.id })).document).toEqual(before);
+    expect((await runtime.ops.doc.get({ id: roadmap.id })).body?.markdown).toBe("Ours.");
+
+    // Text in it, and a relation that writes nothing elsewhere, are the inbox's own.
+    const own = { About: "Sam", See: [sam.id], Author: "Ada" };
+    const kept = await clipper.inbox.capture({ ...capture, inbox: "INBOX", properties: own });
+    expect(kept.inboxId).toBe(inboxId);
+    expect((await runtime.ops.doc.get({ id: sam.id })).document).toEqual(before);
+    // With docs:write the link goes both ways.
+    await runtime.ops.inbox.capture({ ...capture, properties: { About: [sam.id] } });
+    expect((await runtime.ops.doc.get({ id: sam.id })).document.properties).not.toEqual(
+      before.properties,
+    );
+  });
+
   it("records a titled capture's attachments on its page, with inbox:write alone", async () => {
     const { runtime, ports } = setup(["inbox:write"]);
     const files = [
