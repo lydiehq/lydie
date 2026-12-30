@@ -1,0 +1,63 @@
+{
+  "name": "opens-what-is-not-found",
+  "about": "opens a page that is not in the list",
+  "screen": "search",
+  "open": "",
+  "context": {
+    "me": null,
+    "hosted": false,
+    "webUrl": null
+  },
+  "kept": {
+    "opened": [
+      {
+        "id": "00000000-0000-7000-8000-000000000101",
+        "at": 1
+      }
+    ]
+  },
+  "seed": [
+    {
+      "operation": "doc.create",
+      "input": {
+        "workspaceId": "00000000-0000-7000-8000-000000000001",
+        "id": "00000000-0000-7000-8000-000000000100",
+        "title": "Trip",
+        "parentId": null
+      }
+    },
+    {
+      "operation": "doc.create",
+      "input": {
+        "workspaceId": "00000000-0000-7000-8000-000000000001",
+        "id": "00000000-0000-7000-8000-000000000101",
+        "title": "Packing",
+        "parentId": "00000000-0000-7000-8000-000000000100",
+        "markdown": "Warm socks and a tent\n"
+      }
+    },
+    {
+      "operation": "doc.create",
+      "input": {
+        "workspaceId": "00000000-0000-7000-8000-000000000001",
+        "id": "00000000-0000-7000-8000-000000000102",
+        "title": "Tent",
+        "parentId": null
+      }
+    }
+  ],
+  "steps": [
+    {
+      "do": "dispatch",
+      "action": {
+        "type": "openPage",
+        "page": "00000000-0000-7000-8000-00000000dead"
+      }
+    }
+  ],
+  "ending": "rest",
+  "broke": {
+    "rule": "refuses",
+    "detail": "opens a page that is not in the list"
+  }
+}

@@ -1,0 +1,6 @@
+{"name":"trash.empty: refused","mode":"local","seed":"workspace","steps":[
+{"do":"execute","operation":"trash.empty","input":{"workspaceId":"ws1"},"as":{"scopes":["docs:read"]},"expect":{"error":{"code":"forbidden","message":"trash.empty requires docs:write"}}},
+{"do":"execute","operation":"trash.empty","input":{},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"trash.empty","input":{"workspaceId":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"trash.empty","input":{"workspaceId":7},"expect":{"error":{"code":"invalid_input"}}}
+]}

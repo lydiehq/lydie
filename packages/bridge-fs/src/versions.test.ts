@@ -126,7 +126,7 @@ describe("snapshots", () => {
   });
 });
 
-const hasGit = await gitAvailable();
+if (!(await gitAvailable())) throw new Error("No git here: install it, these tests need it");
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync(
@@ -136,7 +136,7 @@ function git(cwd: string, ...args: string[]): string {
   ).trim();
 }
 
-describe.skipIf(!hasGit)("git", () => {
+describe("git", () => {
   test("lists the repository's own commits and restores from them", async () => {
     const folder = fixtureVault({ "A.md": "---\ntags: [x]\n---\ncommitted by hand\n" });
     git(folder, "init", "-q");
@@ -371,7 +371,7 @@ function plantedRepository(): { folder: string; marker: string } {
   return { folder, marker };
 }
 
-describe.skipIf(!hasGit || process.platform === "win32")("git from a folder that travelled", () => {
+describe.skipIf(process.platform === "win32")("git from a folder that travelled", () => {
   test("stays off until this device turns it on, and runs nothing the repository names", async () => {
     const { folder, marker } = plantedRepository();
     const head = git(folder, "rev-parse", "HEAD");

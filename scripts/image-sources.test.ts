@@ -32,8 +32,6 @@ const SOURCES = [
   "plugins",
   "apps/web/src",
   "apps/desktop/src",
-  "apps/mobile/src",
-  "apps/mobile/editor-web/src",
 ];
 
 function drawingFiles(): string[] {

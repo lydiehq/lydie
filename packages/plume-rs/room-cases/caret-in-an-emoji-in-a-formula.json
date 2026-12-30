@@ -1,0 +1,78 @@
+{
+  "about": "Found by the fuzzer, seed 1674338386.",
+  "fault": "a character is cut in two",
+  "room": {
+    "definition": "lydie",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 6
+          },
+          "content": [
+            {
+              "type": "image"
+            },
+            {
+              "type": "mathInline",
+              "content": [
+                {
+                  "type": "text",
+                  "text": " 👍🏽"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "horizontalRule"
+        }
+      ]
+    },
+    "kinds": ["native", "native"],
+    "turns": [
+      {
+        "who": 0,
+        "op": {
+          "do": "intent",
+          "intent": {
+            "type": "key",
+            "key": "Mod-Shift-ArrowDown"
+          }
+        }
+      },
+      {
+        "who": 1,
+        "op": {
+          "do": "intent",
+          "intent": {
+            "type": "lineBreak"
+          }
+        }
+      },
+      {
+        "who": 1,
+        "op": {
+          "do": "type",
+          "text": "~~s~~"
+        }
+      },
+      {
+        "from": 0,
+        "to": 1
+      },
+      {
+        "who": 1,
+        "op": {
+          "do": "intent",
+          "intent": {
+            "type": "key",
+            "key": "Tab"
+          }
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,12 @@
+{"name":"doc.listChildren: refused","mode":"local","seed":"workspace","steps":[
+{"do":"execute","operation":"doc.listChildren","input":{"workspaceId":"ws1"},"as":{"scopes":["inbox:write"]},"expect":{"error":{"code":"forbidden","message":"doc.listChildren requires docs:read"}}},
+{"do":"execute","operation":"doc.listChildren","input":{},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.listChildren","input":{"workspaceId":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.listChildren","input":{"workspaceId":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.listChildren","input":{"workspaceId":"ws1","parentId":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.listChildren","input":{"workspaceId":"ws1","parentId":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.listChildren","input":{"workspaceId":"ws1","parentId":""},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.listChildren","input":{"workspaceId":"ws1","includeDeleted":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.listChildren","input":{"workspaceId":"ws1","includeDeleted":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.listChildren","input":{"workspaceId":"ws1","includeDeleted":""},"expect":{"error":{"code":"invalid_input"}}}
+]}

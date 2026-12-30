@@ -81,6 +81,8 @@ export async function startTestCollabServer(
   let server: ReturnType<typeof Bun.serve<SocketData>> | null = null;
   const listen = (at: number) =>
     Bun.serve<SocketData>({
+      // On every address it can be given a port that another program has on this one, which then answers.
+      hostname: "127.0.0.1",
       port: at,
       fetch(request, bunServer) {
         if (bunServer.upgrade(request, { data: { request } })) return undefined;

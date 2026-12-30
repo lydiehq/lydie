@@ -151,11 +151,10 @@ export function createFileKv(file: string): KeyValueStorage & { flush(): Promise
 // `net.fetch`) adds `Sec-Fetch-*` headers, and Better Auth then takes the request for a browser's.
 export async function nodeFetch(input: string, init: RequestInit = {}): Promise<Response> {
   const url = new URL(input);
-  const body =
-    typeof init.body === "string" ? init.body : init.body == null ? null : String(init.body);
+  const body = init.body == null ? null : Buffer.from(await new Response(init.body).arrayBuffer());
   const headers: Record<string, string> = {};
   new Headers(init.headers).forEach((value, key) => (headers[key] = value));
-  if (body !== null) headers["content-length"] = String(Buffer.byteLength(body));
+  if (body !== null) headers["content-length"] = String(body.byteLength);
   return new Promise((resolve, reject) => {
     const req = (url.protocol === "https:" ? httpsRequest : httpRequest)(
       url,
@@ -528,8 +527,11 @@ export class HostedManager {
       parts,
       handlers: serveBackend(backend),
       async close() {
-        await backend.close();
-        await parts.close();
+        try {
+          await backend.close();
+        } finally {
+          await parts.close();
+        }
       },
     };
   }

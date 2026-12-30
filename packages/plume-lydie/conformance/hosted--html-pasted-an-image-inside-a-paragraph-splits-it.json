@@ -1,0 +1,112 @@
+{
+  "name": "HTML pasted: an image inside a paragraph splits it",
+  "schema": "hosted",
+  "preset": { "fold": "editor" },
+  "doc": {
+    "type": "doc",
+    "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "ab" }] }]
+  },
+  "start": {
+    "blocks": [
+      {
+        "key": "k1",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "ab",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      }
+    ],
+    "selection": {
+      "anchor": { "block": "k1", "offset": 0 },
+      "head": { "block": "k1", "offset": 0 }
+    },
+    "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+    "composing": null
+  },
+  "steps": [
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k1", "offset": 1 },
+        "head": { "block": "k1", "offset": 1 }
+      },
+      "expect": {
+        "blocks": ["k1"],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 1 },
+          "head": { "block": "k1", "offset": 1 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": {
+        "type": "paste",
+        "text": "x y",
+        "html": "<p>x <img src=\"https://a.co/i.png\" alt=\"Pic\"> y</p>"
+      },
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "ax",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          {
+            "key": "k2",
+            "type": "image",
+            "attrs": { "src": "https://a.co/i.png", "alt": "Pic", "title": null },
+            "containers": [],
+            "lead": 0,
+            "kind": "atom",
+            "text": "￼",
+            "runs": [],
+            "atoms": [],
+            "code": false,
+            "view": { "kind": "image", "src": "https://a.co/i.png", "alt": "Pic" },
+            "label": "Pic"
+          },
+          {
+            "key": "k3",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "yb",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k3", "offset": 1 },
+          "head": { "block": "k3", "offset": 1 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    }
+  ]
+}

@@ -10,18 +10,34 @@ import { lazyChunk } from "../lazy-chunk";
 import { BlockSelect } from "./block-selection";
 import { Callout } from "./callout";
 import { CaretBelow } from "./caret-below";
+import { CellDrag } from "./cell-drag";
 import { Column, ColumnList } from "./columns";
 import { Code, CodeBlock, Image, Link, OrderedList } from "./core-overrides";
 import { Directive } from "./directive";
 import { DragFeedback } from "./drag-feedback";
 import { Embed } from "./embed";
 import { FootnoteDefinition, FootnoteReference } from "./footnote";
-import { IndentHandler } from "./indent-handler";
 import { KeyboardShortcuts } from "./keyboard-shortcuts";
 import { MathBlock, MathInline } from "./math";
-import { EscapeSelectsBlock, NotionShortcuts } from "./notion-shortcuts";
+import { NotionShortcuts } from "./notion-shortcuts";
 import { PasteIntoLine } from "./paste-into-line";
+import {
+  Plume,
+  PlumeArrowKeys,
+  PlumeBlockKeys,
+  PlumeEscapeKey,
+  PlumeLinkKey,
+  PlumeNotionKeys,
+  PlumePageKey,
+  PlumeRuleKeys,
+  PlumeSelectedBlockKeys,
+  PlumeSimpleKeys,
+  PlumeTableTab,
+  toPlume,
+} from "./plume";
 import { RawBlock, RawInline } from "./raw";
+import { SeparateCopies } from "./separate-copies";
+import type { Fit } from "./shared-content";
 import { SlashCommands } from "./slash-commands";
 import type { SlashCommandItem, SuggestionRender } from "./slash-commands";
 import { LydieTableView, MIN_TABLE_COLUMN_WIDTH, TableResize } from "./table-resize";
@@ -86,6 +102,8 @@ export type LydieExtensionsOptions = {
     user?: { name: string; color: string };
     renderCaret?: (user: Record<string, unknown>) => HTMLElement;
     renderSelection?: (user: Record<string, unknown>) => Record<string, string>;
+    // Told when the page stops fitting the schema, and is read-only for it, and when it fits again.
+    onFit?: (fit: Fit) => void;
   };
   // Items for the `/` menu. A function is re-read on every keystroke, so it can change over time.
   slashItems?: readonly SlashCommandItem[] | (() => readonly SlashCommandItem[]);
@@ -109,6 +127,18 @@ export type LydieExtensionsOptions = {
   extensions?: AnyExtension[];
 };
 
+const LydieStarterKit = StarterKit.extend({
+  addExtensions() {
+    return (this.parent?.() ?? []).map(toPlume);
+  },
+});
+
+const LydieTableKit = TableKit.extend({
+  addExtensions() {
+    return (this.parent?.() ?? []).map(toPlume);
+  },
+});
+
 // The Yjs binding. `createLydieExtensions` with `collaboration` needs it loaded.
 export const collaborationChunk = lazyChunk(() => import("./collaboration"));
 export const loadCollaboration = () => collaborationChunk.load();
@@ -119,8 +149,10 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
   const getSlashItems =
     typeof slashItems === "function" ? slashItems : () => slashItems ?? ([] as const);
 
+  // A key router sits among the schema's extensions: TipTap orders extensions of equal priority
+  // by their place in this list, the last first.
   const schemaExtensions: AnyExtension[] = [
-    StarterKit.configure({
+    LydieStarterKit.configure({
       code: false,
       codeBlock: false,
       link: false,
@@ -128,18 +160,28 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
       orderedList: false,
       // DragFeedback draws the drop line instead.
       dropcursor: false,
+      // Plume's preset ends the document in an empty paragraph (its trailingParagraph).
+      trailingNode: false,
       undoRedo: options.collaboration ? false : undefined,
     }),
     Code,
     OrderedList,
     TaskList,
     TaskItem.configure({ nested: true }),
+    PlumeBlockKeys,
     // Column widths are TableResize's, not prosemirror-tables' resizing.
-    TableKit.configure({
+    LydieTableKit.configure({
       table: { resizable: false, cellMinWidth: MIN_TABLE_COLUMN_WIDTH, View: LydieTableView },
     }),
     Image,
-    Link.configure({ openOnClick: false, autolink: true, defaultProtocol: "https" }),
+    // Addresses typed and pasted are the preset's (its `autolink` rule, `linkOverSelection`). TipTap's
+    // Link is inclusive only with its own autolink.
+    Link.extend({ inclusive: true }).configure({
+      openOnClick: false,
+      autolink: false,
+      linkOnPaste: false,
+      defaultProtocol: "https",
+    }),
     Highlight,
     CodeBlock,
     Callout,
@@ -156,23 +198,23 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
     RawInline,
   ];
 
-  const withViews = schemaExtensions.map((extension) => {
+  const withViews = schemaExtensions.map(toPlume).map((extension) => {
     const view = options.nodeViews?.[extension.name as LydieNodeName];
     return view ? extension.extend({ addNodeView: () => view }) : extension;
   });
 
   const behaviour: AnyExtension[] = [
-    IndentHandler,
+    // First: TipTap asks the last extension first, so this comes right before the tables.
+    SeparateCopies,
+    PlumeTableTab,
+    CellDrag,
     KeyboardShortcuts.configure({ onOpenLink: options.onOpenLink ?? null }),
-    NotionShortcuts.configure({
-      createSubPage: options.createSubPage ?? null,
-      onOpenWikiLink: options.onOpenWikiLink ?? null,
-    }),
+    NotionShortcuts.configure({ createSubPage: options.createSubPage ?? null }),
     Toggle,
     CaretBelow,
     PasteIntoLine,
-    EscapeSelectsBlock,
     BlockSelect,
+    PlumeSelectedBlockKeys,
     DragFeedback,
     TableResize,
     SlashCommands.configure({
@@ -187,6 +229,18 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
       pageRender: options.pageRender ?? null,
     }),
     Selection,
+    Plume.configure({
+      onOpenWikiLink: options.onOpenWikiLink ?? null,
+      onOpenLink: options.onOpenLink ?? null,
+      createSubPage: options.createSubPage ?? null,
+    }),
+    ...(options.createSubPage ? [PlumePageKey] : []),
+    PlumeEscapeKey,
+    PlumeArrowKeys,
+    ...(options.onOpenLink ? [PlumeLinkKey] : []),
+    PlumeRuleKeys,
+    PlumeSimpleKeys,
+    PlumeNotionKeys,
   ];
   if (options.placeholder) {
     const text = options.placeholder;
@@ -211,6 +265,7 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
       Collaboration.configure({
         document: collab.document,
         field: collab.field ?? "default",
+        onFit: collab.onFit,
       }),
     );
     if (collab.awareness) {

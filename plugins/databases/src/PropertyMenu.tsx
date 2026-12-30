@@ -11,16 +11,23 @@ import {
 } from "@lydie/plugin-api";
 import {
   ADDABLE_TYPES,
+  addCondition,
+  allColumns,
+  countConditions,
+  defaultCondition,
   formatsNumbers,
+  fromRoot,
   groupable,
   isStoredType,
   numberConfig,
   OptionList,
   parseExpression,
   ROLLUP_FUNCTIONS,
+  toRoot,
   TYPE_LABELS,
   TypeIcon,
   useDatabase,
+  withColumn,
 } from "@lydie/plugin-api/databases";
 import type {
   DatabaseProperty,
@@ -43,13 +50,6 @@ import {
 import { useRef, useState } from "react";
 
 import { useViewContext } from "./context.tsx";
-import {
-  addCondition,
-  countConditions,
-  defaultCondition,
-  fromRoot,
-  toRoot,
-} from "./filter-model.ts";
 import { FilterEditor } from "./FilterBuilder.tsx";
 import {
   insertItem,
@@ -60,7 +60,6 @@ import {
 import type { ReferenceItem } from "./formula-reference.ts";
 import { notifyError } from "./notify.ts";
 import { MenuButtonItem, PanelSection, PopoverButton } from "./ui.tsx";
-import { allColumns, withColumn } from "./view-model.ts";
 
 const TYPE_GROUPS: readonly { title: string; types: readonly PropertyType[] }[] = [
   {

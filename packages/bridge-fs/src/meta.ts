@@ -105,11 +105,11 @@ function keepRecords<T>(
   return out;
 }
 
-export const validAttachmentPath = (path: unknown): path is string =>
-  isPlainRelativePath(path) && !NOT_ATTACHMENTS.has(path.split("/")[0]!);
+export const validAttachmentPath = (path: unknown, platform?: string): path is string =>
+  isPlainRelativePath(path, platform) && !NOT_ATTACHMENTS.has(path.split("/")[0]!);
 
-const validTrashKey = (key: unknown): key is string =>
-  isPlainRelativePath(key) && isTrashKey(key) && key !== TRASH_DIR;
+const validTrashKey = (key: unknown, platform?: string): key is string =>
+  isPlainRelativePath(key, platform) && isTrashKey(key) && key !== TRASH_DIR;
 
 const serialize = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
@@ -134,12 +134,13 @@ export class VaultMeta {
       ids: (await readJson(vault, path("ids"))) ?? {},
       order: (await readJson(vault, path("order"))) ?? {},
       trash: keepRecords<TrashRecord>(FILES.trash, await readJson(vault, path("trash")), (r) =>
-        validTrashKey(r.key),
+        validTrashKey(r.key, vault.platform),
       ),
       attachments: keepRecords<AttachmentRecord>(
         FILES.attachments,
         await readJson(vault, path("attachments")),
-        (r) => validAttachmentPath(r.path) && /^[0-9a-f]{64}$/.test(String(r.sha256)),
+        (r) =>
+          validAttachmentPath(r.path, vault.platform) && /^[0-9a-f]{64}$/.test(String(r.sha256)),
       ),
     };
     const meta = new VaultMeta(vault, files);

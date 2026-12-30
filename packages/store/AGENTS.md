@@ -1,31 +1,35 @@
 # AGENTS.md - @lydie/store
 
-The one local SQLite database, through the PowerSync client SDK (sync off for now: nothing calls
-`connect()`). Owns the schema and its migrations, the domain queries and their live forms, sync
+The one local SQLite database, through the PowerSync client SDK (`@lydie/sync` connects it, for a hosted
+workspace only). Owns the schema and its migrations, the domain queries and their live forms, sync
 status, and the runtime's `Db`/`Search` ports. One implementation for every mode.
 
 Licence: AGPL-3.0-only.
 
 ## May depend on
 
-`@lydie/contract`, `@lydie/runtime`. `client/scripts/check-boundaries.ts` is authoritative and runs in CI.
+`@lydie/contract`, `@lydie/runtime`. `scripts/check-boundaries.ts` is authoritative and runs in CI.
 
 ## Rules
 
 - The only package that writes SQL. Writes to PowerSync tables go through their views, never the
   `ps_data*` tables (only derived-table triggers and data migrations of synced tables touch those).
 - Driver-specific imports stay in their entry points: `@powersync/node` and `better-sqlite3` only in
-  `src/node.ts`, `@powersync/web` only in `src/web.ts`, `@powersync/react-native` and
-  `@op-engineering/op-sqlite` only in `src/react-native.ts`.
+  `src/node.ts`, `@powersync/web` only in `src/web.ts`. The iOS app's driver is its own (`apps/ios/js/database.ts`).
 - Schema changes follow "Migrations" below. Derived tables (`search_fts`, `search_map`, `doc_keys`) must
   stay rebuildable from the rows; bump `DERIVED_VERSION` in `src/derived.ts` when changing them.
 - The SQLite ports and the memory ports in `@lydie/runtime/memory` must agree: `parity.test.ts` runs
   every operation and query on both and compares the results.
+- `conformance.test.ts` plays the runtime's recordings on SQLite, and `fuzz.test.ts` a few random
+  sequences on both. `bun test/fuzz.ts` does that for as long as you like
+  (`packages/runtime/conformance/README.md`).
 - Tests: `bun test` (`bun --filter=@lydie/store run test`); the web driver's tests get a DOM from
   `test/setup.ts` (preloaded via `bunfig.toml`). Do not use `expect(promise).rejects` with database
   promises: Bun's matcher waits without running macrotasks, and PowerSync settles them from a worker
   thread, so it hangs. Use `rejection(promise)` from `test-utils.ts`.
-- Benchmarks: `bun --filter=@lydie/store run bench` (`client/scripts/bench/store.bench.ts`, budgets
+- `test/native.ts`: the store over SQLite in this process, as the iPhone app sets it up. The speed checks of
+  `@lydie/host` (`bun run speed`) run on it.
+- Benchmarks: `bun --filter=@lydie/store run bench` (`scripts/bench/store.bench.ts`, budgets
   enforced; not in the default run). Keep them green when changing queries.
 
 ## Public API
@@ -42,9 +46,6 @@ openWebStore({ dbFilename, mode?, vfs?, attempts?, retryDelayMs? }): Promise<Sto
   // throws WebStoreOpenError { dbFilename, cause } after its attempts (StoreVersionError is not retried)
 readWebDatabaseFiles(dbFilename): Promise<{ database: File | null; journal: File | null }>  // read-only
 deleteWebDatabaseFiles(dbFilename): Promise<void>  // a database nothing has open; fails otherwise
-// "@lydie/store/react-native" — iOS and Android via op-sqlite, which the app must build with FTS5
-openNativeStore({ dbFilename, mode?, ...CreateStoreOptions }): Promise<Store>
-  // checks the file's schema version through a read-only connection before PowerSync opens it
 // "@lydie/store/vite" — build-time fix for PowerSync's SimpleOpfsVFS; bundlers of the web driver must use it
 powersyncOpfsFix()   // in `plugins` and `worker.plugins` (see "Web driver: OPFS" below)
 
@@ -85,6 +86,8 @@ StoreStatus = { sync: "local-only" | "offline" | "connecting" | "syncing" | "syn
   pendingOperations, pendingUploads, conflicts, lastSyncedAt, error }   // counts 0 in local mode
 
 queries.listTree(ws, { rootId?, includeDeleted?, expanded? }) | children(ws, parentId) (+ childCount) |
+  firstChildren(ws, parentId, { limit, space? }) (one level or sidebar section, cut off: the phone's Home) |
+  documentsById(ids) | paths(ids) (each page and what is above it, with its place and whether it is a collection) |
   getDoc(id) | ancestors(id) ({ id, title } from the top down to the parent, at most 64, trashed ones
   included; stops below a page this device lacks) | recent(ws, { limit? }) (live documents by updated_at, newest first; default 20) | backlinks(id) | blockBacklinks(id, blockId) | unresolvedLinks(ws) |
   pagesWithValue(ws, key, value) (live pages whose `key` is the value or holds it, rows of a collection
@@ -100,10 +103,13 @@ queries.listTree(ws, { rootId?, includeDeleted?, expanded? }) | children(ws, par
   : StoreQuery<T> { name, sql, parameters, map, key, tables, guard?: Guard, content?(row) }
   // guard { sql, parameters, tables }: see "Live queries: guards"; content: what a row holds for
   // keeping identity (default its JSON; getDoc uses the body version, not the Markdown)
-ViewParams = { databaseId, viewId?, view?: { type?, config? }, window?: ViewWindow, me?, today? }
+ViewParams = { databaseId, viewId?, view?: { type?, config? }, window?: ViewWindow, rowId?, me?, today? }
+  // rowId: only that row, past the filters and also a template. Types from @lydie/contract/collection
 ViewItem = { kind: "row", key, row: ViewRow } | { kind: "group", key, group: ViewGroup }
          | { kind: "meta", key: "meta", total, offset, viewType }   // rows in order, groups, meta
 compileView(ViewQuery), runViewQuery(read, ViewQuery), createViews(db), rowKey(row), localToday(),
+liveDefinition(store, id): LiveQuery<DatabaseDefinition>, queryDefinition(store, id)  // 0/1 row: a
+  // database's settings, live properties and views; none once it is turned back into a page
 createYjsStore(db), toBase64, fromBase64, createVersionStore(db)
 toFtsQuery(text), toMentionQuery(phrases), DERIVED_TABLES
 // Live queries keep unchanged rows as the same objects (wrap row components in memo).
@@ -133,8 +139,11 @@ created_at, updated_at)` (public links without token or password; migration 11 i
   for it) — hosted only (the core's client schema); empty in local mode.
 - `documents(id, workspace_id, parent_id, title, sort_key, properties JSON, created_at, updated_at,
 deleted_at, created_by, updated_by, teamspace_id, private_owner_id, restricted, scope_id)` — indexes
-  (workspace_id, parent_id, sort_key), (parent_id). No deleted_at index on purpose (SQLite would prefer
-  it over the tree index). The last four columns are hosted only.
+  (workspace_id, parent_id, sort_key, deleted_at, teamspace_id, private_owner_id), (parent_id, deleted_at):
+  a level is filtered, and children are counted, without reading a row's JSON. No index starts with
+  deleted_at (SQLite would prefer it over the tree index). The last four columns are hosted only.
+  Declared indexes need no migration: PowerSync compares them with the file's at every open, of a local
+  workspace too (`schema-indexes.test.ts`).
 - `databases(id = document id, workspace_id, config JSON, created_at, updated_at, deleted_at,
 created_by, updated_by)`, `database_properties(id, workspace_id, database_id, name, type, key, config
 JSON, sort_key, …authorship, deleted_at)`, `database_views(id, workspace_id, database_id, name, type,
@@ -182,7 +191,8 @@ query that reads one names the tables it is derived from in `tables` (`documents
 ## Search
 
 `queries.search` (and the `Search` port): FTS5 over title and body, every word as a prefix, bm25
-with titles weighted 10. A title equal to the query (ASCII case, spaces trimmed; looked up in
+with titles weighted 10 (not for a search of one or two letters, see `shortSearch`: titles first, the page
+changed last before the others, then pages with it in their text; nothing ranked, no similar titles). A title equal to the query (ASCII case, spaces trimmed; looked up in
 `doc_keys`) scores 1e6 lower, so it comes first. When nothing matches, titles sharing at least
 `SIMILAR_TITLE` (0.5) of the query's trigrams come back instead (`@lydie/runtime` `trigrams`,
 pg_trgm-style), scored `1 - share`, with the title as the snippet. `doc_props.gram_text` holds the
@@ -216,6 +226,25 @@ rollup reaches change. Why a
 derived JSONB table: reading `json_extract` through PowerSync's views was 2–3× slower (prototype:
 3.8 ms vs 9.8 ms for the same grouped window of 5k rows).
 
+## Reads for screens
+
+```ts
+// src/page-reads.ts: `PageReads` of @lydie/contract/screens, answered by this store
+pageReads(store: { live, liveView?, query? }, workspaceId): PageReads
+  // live(name, ask) → a live query; once(name, ask) → its rows now. `once("access")` for many pages in one
+  // go (each item of the trash) is one query (`queries.accessOf(ids)`). "definition" needs liveView and query.
+cachedPageReads(store, live: Pick<LiveCache, "get" | "definition">, workspaceId): PageReads
+  // the same through a cache: what another screen reads, or read a moment ago, is there at once
+// src/live-cache.ts: live queries by what they ask, shared by their readers
+createLiveCache(store: { live, liveView }, lingerMs? /* 10 s */): LiveCache
+  // { get(query), definition(id), view(params), close() } → LiveEntry { getSnapshot, subscribe }.
+  // A query starts when first asked for, without a reader too (a pressed row starts its page's), and
+  // closes `lingerMs` after its last reader leaves; a view's window after a second at most.
+```
+
+A level's guard (`parentVersions` in `queries.ts`) keeps the parent's own counter apart from the sum of
+those below it: added up, a page moved into its sibling can leave the sum as it was.
+
 ## Migrations
 
 How PowerSync treats schema changes (docs read 2026-11-12: client schema, local-only usage, raw tables):
@@ -241,6 +270,15 @@ versions); the derived objects are created only when missing or from another ver
 
 The first release (2.0.0-alpha.1) wrote version 10. Migrations 3, 5, 7 and 8 only reshaped data
 from before it and are empty steps now; a database without `schema_version` reads as version 0.
+
+Version 14 changes data, in a local workspace only: it makes the links of relations what the rows say
+(`repair-links.ts`), and gives rows that share a unique id their own (`repair-unique-ids.ts`), unless a
+folder holds the pages: there `repairUniqueIds` of @lydie/runtime does it, so that the files follow. A cloud
+workspace is the server's to repair.
+
+Version 15 makes `unique_keys` and `unique_numbers` (`unique-numbers.ts`): the numbers rows have under each
+unique id property, kept by triggers on PowerSync's own tables, so whatever writes a row (operations, undo,
+sync, repairs) is counted. They are made from the rows, after 14 has repaired those.
 
 Rules for migration authors (`src/migrations.ts`):
 
@@ -410,3 +448,9 @@ resolved_at, resolved_by, session_id, created_at, updated_at, deleted_at, create
 synced (in `SYNCED_TABLES`), indexed by `(document_id, created_at)`. A reply has `parent_id`; the
 anchor columns are null for a thread about the page. Migration 10 is an empty step for it.
 `threads.test.ts` runs every thread operation on SQLite and on the memory ports and compares.
+
+## Page texts and the inbox
+
+`createPageTexts(db)` → `{ put, remove, indexed, search }`: the words of hosted pages stored only as Yjs
+updates, for searching offline. Its two tables are made at first use, so apps that do not call it have none.
+`saidTo` and `assignedTo` (`inbox.ts`) are the queries behind the phone's inbox.

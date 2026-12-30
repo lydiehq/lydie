@@ -1,0 +1,134 @@
+{
+  "title": "collectionViews",
+  "version": 1,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "state": {
+      "$ref": "#/$defs/CollectionViewsState"
+    },
+    "action": {
+      "$ref": "#/$defs/CollectionViewsAction"
+    },
+    "effect": {
+      "$ref": "#/$defs/CollectionViewsEffect"
+    }
+  },
+  "required": [
+    "state",
+    "action",
+    "effect"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "CollectionViewsState": {
+      "type": "object",
+      "properties": {
+        "phase": {
+          "$ref": "#/$defs/SheetPhase"
+        },
+        "message": {
+          "default": null,
+          "description": "Why there is nothing: gone and failed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "views": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CollectionViewsEntry"
+          }
+        }
+      },
+      "required": [
+        "phase",
+        "message",
+        "views"
+      ],
+      "additionalProperties": false
+    },
+    "SheetPhase": {
+      "type": "string",
+      "enum": [
+        "loading",
+        "ready",
+        "gone",
+        "failed"
+      ]
+    },
+    "CollectionViewsEntry": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/$defs/ViewType"
+        },
+        "selected": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "type",
+        "selected"
+      ],
+      "additionalProperties": false
+    },
+    "ViewType": {
+      "type": "string",
+      "enum": [
+        "table",
+        "board",
+        "list",
+        "calendar",
+        "chart"
+      ]
+    },
+    "CollectionViewsAction": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "pickView"
+            },
+            "view": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "view"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "CollectionViewsEffect": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "close"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}

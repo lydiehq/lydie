@@ -1,0 +1,352 @@
+{
+  "title": "trash",
+  "version": 1,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "state": {
+      "$ref": "#/$defs/TrashState"
+    },
+    "action": {
+      "$ref": "#/$defs/TrashAction"
+    },
+    "effect": {
+      "$ref": "#/$defs/TrashEffect"
+    }
+  },
+  "required": [
+    "state",
+    "action",
+    "effect"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "TrashState": {
+      "type": "object",
+      "properties": {
+        "phase": {
+          "$ref": "#/$defs/TrashPhase"
+        },
+        "message": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "retry": {
+          "default": null,
+          "description": "What the button says that reads it again: `refresh`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "detail": {
+          "default": null,
+          "description": "Under the message, or over the entries.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "busy": {
+          "type": "boolean",
+          "description": "Something is being done: nothing else can be pressed."
+        },
+        "canEmpty": {
+          "type": "boolean"
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TrashEntry"
+          }
+        }
+      },
+      "required": [
+        "phase",
+        "message",
+        "retry",
+        "detail",
+        "busy",
+        "canEmpty",
+        "entries"
+      ],
+      "additionalProperties": false
+    },
+    "TrashPhase": {
+      "type": "string",
+      "enum": [
+        "loading",
+        "ready",
+        "empty",
+        "failed"
+      ]
+    },
+    "TrashEntry": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "canRestore": {
+          "type": "boolean"
+        },
+        "canDelete": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "detail",
+        "canRestore",
+        "canDelete"
+      ],
+      "additionalProperties": false
+    },
+    "TrashAction": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "refresh"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false,
+          "description": "It is looked at again: it does not follow the store by itself."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "restore"
+            },
+            "entry": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "entry"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "delete"
+            },
+            "entry": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "entry"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "empty"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "answer"
+            },
+            "ask": {
+              "type": "string"
+            },
+            "yes": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "ask",
+            "yes"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "TrashEffect": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "openPage"
+            },
+            "page": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "page"
+          ],
+          "additionalProperties": false,
+          "description": "It was restored. A platform that stays in the trash passes over it."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "confirm"
+            },
+            "ask": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "detail": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "confirm": {
+              "type": "string",
+              "description": "What yes is called."
+            },
+            "destructive": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "ask",
+            "message",
+            "detail",
+            "confirm",
+            "destructive"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "toast"
+            },
+            "style": {
+              "$ref": "#/$defs/ToastStyle"
+            },
+            "message": {
+              "type": "string"
+            },
+            "detail": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "undo": {
+              "default": null,
+              "description": "A button that takes it back: the action `undoStep`, also once the screen has closed.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ToastUndo"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "durationMs": {
+              "default": null,
+              "description": "How long it shows; a screen reader's shows longer.",
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "key": {
+              "default": null,
+              "description": "One that shows and has the same key is replaced in its place.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "style",
+            "message",
+            "detail",
+            "undo",
+            "durationMs",
+            "key"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ToastStyle": {
+      "type": "string",
+      "enum": [
+        "info",
+        "success",
+        "error"
+      ]
+    },
+    "ToastUndo": {
+      "type": "object",
+      "properties": {
+        "step": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "step",
+        "label"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

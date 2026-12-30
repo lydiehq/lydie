@@ -1,0 +1,59 @@
+{
+  "about": "Found by the fuzzer, seed 3744608875.",
+  "fault": "a web editor shows what the page has not",
+  "room": {
+    "definition": "hosted commented",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "table",
+          "content": [
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableHeader",
+                  "content": [
+                    {
+                      "type": "paragraph"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "kinds": ["native", "web", "native"],
+    "turns": [
+      {
+        "who": 2,
+        "op": {
+          "do": "command",
+          "name": "strike"
+        }
+      },
+      {
+        "who": 0,
+        "op": {
+          "do": "intent",
+          "intent": {
+            "type": "paste",
+            "text": "one\ntwo"
+          }
+        }
+      },
+      {
+        "from": 0,
+        "to": 1
+      },
+      {
+        "who": 1,
+        "edit": "steps",
+        "seed": 1109025973
+      }
+    ]
+  }
+}

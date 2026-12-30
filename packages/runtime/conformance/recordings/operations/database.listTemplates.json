@@ -1,0 +1,4 @@
+{"name":"database.listTemplates","mode":"hosted","seed":"workspace","steps":[
+{"do":"execute","operation":"database.listTemplates","input":{"databaseId":"00000000-0000-7000-8000-000000000104"},"expect":{"output":{"templates":[{"id":"00000000-0000-7000-8000-000000000216","workspaceId":"ws1","parentId":"00000000-0000-7000-8000-000000000104","title":"Template","sortKey":"a4","properties":{"Status":"Not started","Labels":["blue"],"ID":5},"createdAt":"2027-01-01T08:34:00.000Z","updatedAt":"2027-01-01T08:35:00.000Z","deletedAt":null,"createdBy":"u1","updatedBy":"u1"}]}}},
+{"do":"execute","operation":"database.listTemplates","input":{"databaseId":"00000000-0000-7000-8000-000000000091"},"expect":{"output":{"templates":[]}}}
+]}

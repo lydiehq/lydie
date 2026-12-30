@@ -1,0 +1,15 @@
+{"name":"database.addOption: refused","mode":"local","seed":"workspace","steps":[
+{"do":"execute","operation":"database.addOption","input":{"propertyId":"00000000-0000-7000-8000-000000000124","option":{"name":"red"}},"expect":{"error":{"code":"conflict","message":"Option \"red\" exists"}}},
+{"do":"execute","operation":"database.addOption","input":{"propertyId":"00000000-0000-7000-8000-000000000130","option":{"name":"x"}},"expect":{"error":{"code":"invalid_input","message":"Estimate has no options"}}},
+{"do":"execute","operation":"database.addOption","input":{"propertyId":"00000000-0000-7000-8000-000000000124","option":{"name":"green","color":"green"},"index":0},"as":{"scopes":["docs:read"]},"expect":{"error":{"code":"forbidden","message":"database.addOption requires docs:write"}}},
+{"do":"execute","operation":"database.addOption","input":{"option":{"name":"green","color":"green"},"index":0},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.addOption","input":{"propertyId":null,"option":{"name":"green","color":"green"},"index":0},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.addOption","input":{"propertyId":7,"option":{"name":"green","color":"green"},"index":0},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.addOption","input":{"propertyId":"00000000-0000-7000-8000-000000000124","index":0},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.addOption","input":{"propertyId":"00000000-0000-7000-8000-000000000124","option":null,"index":0},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.addOption","input":{"propertyId":"00000000-0000-7000-8000-000000000124","option":7,"index":0},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.addOption","input":{"propertyId":"00000000-0000-7000-8000-000000000124","option":{"name":"green","color":"green"},"index":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.addOption","input":{"propertyId":"00000000-0000-7000-8000-000000000124","option":{"name":"green","color":"green"},"index":""},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.addOption","input":{"propertyId":"00000000-0000-7000-8000-000000000124","option":{"name":"green","color":"green"},"index":"no id"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.addOption","input":{"propertyId":"00000000-0000-7000-8000-ffffffffffff","option":{"name":"green","color":"green"},"index":0},"expect":{"error":{"code":"not_found","message":"Database property 00000000-0000-7000-8000-ffffffffffff not found"}}}
+]}

@@ -7,7 +7,7 @@ Licence: AGPL-3.0-only.
 ## May depend on
 
 `@lydie/plugin-api` only (plus `react`, `react/jsx-runtime` and files inside this plugin).
-`client/scripts/check-boundaries.ts` is authoritative and runs in CI.
+`scripts/check-boundaries.ts` is authoritative and runs in CI.
 
 ## Rules
 
@@ -41,7 +41,7 @@ the page is not in. While they show, the sidebar's sections in hosted windows (`
 registered in place of the flat tree as `workspace.teamspaces` changes): each teamspace the user
 is in, Private, and "Shared with you" when something is; "+" on a section
 creates a page in it (`doc.create` with `teamspaceId`), and dropping a page on another section
-moves it there.
+moves it there. Both ask first when that changes who sees the page (`confirmMove`).
 
 All data through `app.services.account.call` (`useHostedQuery`); changes are optimistic and
 reload on failure. The member and invitation lists are fetched again when the synced

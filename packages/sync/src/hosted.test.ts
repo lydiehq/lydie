@@ -2,10 +2,18 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import type { Store } from "@lydie/store";
 
+import { startTestCollabServer } from "../test/collab-server.ts";
 import { createFakeCore } from "../test/fake-core.ts";
-import { closeTestStores, openTestStore } from "../test/store.ts";
+import { closeTestStores, createDoc, openTestStore } from "../test/store.ts";
+import { waitFor } from "../test/wait.ts";
+import { createCollab } from "./collab/collab.ts";
 import type { Collab } from "./collab/collab.ts";
-import { createHostedBackendParts, forgetUnreadableWhenSynced } from "./hosted.ts";
+import { createMemoryYjsPersistence } from "./collab/persistence.ts";
+import {
+  createHostedBackendParts,
+  forgetUnreadableWhenSynced,
+  pushPendingWhenSynced,
+} from "./hosted.ts";
 import { createSession } from "./session.ts";
 import { createObservable } from "./types.ts";
 import type { SecretStorage } from "./types.ts";
@@ -62,6 +70,39 @@ describe("hosted window parts", () => {
   });
 });
 
+test("an account's queued changes never go out as the account that signs in after it", async () => {
+  const core = createFakeCore();
+  const secrets = memorySecrets();
+  const session = createSession({ baseUrl: "http://core.test", secrets, fetch: core.fetch });
+  await session.signIn({ email: "ada@x.dev", password: "password1234" });
+  const { store } = await openTestStore("synced");
+  const db = Object.create(store.db) as Store["db"];
+  db.connect = async () => {};
+  db.disconnect = async () => {};
+  const parts = await createHostedBackendParts({
+    scope: { kind: "hosted", workspaceId: "ws-1" },
+    baseUrl: "http://core.test",
+    version: "2026-11-12",
+    secrets,
+    session,
+    openStore: async () => ({ ...store, db, close: async () => {} }),
+    createRuntime: () => null,
+    // A page whose copy is slow to read keeps the collab pool from closing at once.
+    yjs: () => ({
+      ...createMemoryYjsPersistence(),
+      load: () => new Promise((resolve) => setTimeout(() => resolve([]), 100)),
+    }),
+  });
+  await parts.start();
+  parts.collab!.open("doc-1");
+  session.markExpired();
+  const { entry } = await createDoc(store, { workspaceId: "ws-1", title: "Ada's" });
+  await session.signIn({ email: "grace@x.dev", password: "password1234" });
+  await parts.close();
+  expect(core.uploads).toEqual([]);
+  expect((await store.oplog.list()).map((queued) => queued.id)).toEqual([entry.id]);
+});
+
 describe("forgetUnreadableWhenSynced", () => {
   test("catching up again during a pass runs another pass after it", async () => {
     const releases: Array<() => void> = [];
@@ -73,7 +114,7 @@ describe("forgetUnreadableWhenSynced", () => {
       },
     } as unknown as Collab;
     const synced = createObservable(true);
-    const off = forgetUnreadableWhenSynced(collab, synced, async () => true);
+    const off = forgetUnreadableWhenSynced(collab, synced, async (ids) => new Set(ids));
     expect(passes).toBe(1);
     synced.set(false);
     synced.set(true);
@@ -83,5 +124,52 @@ describe("forgetUnreadableWhenSynced", () => {
     expect(passes).toBe(2);
     releases.shift()!();
     off();
+  });
+});
+
+describe("pushPendingWhenSynced", () => {
+  // simulation/found/text-of-a-closed-page-waits-for-a-restart.json
+  test("text of a page closed before the server had it is sent without the page being opened", async () => {
+    const server = await startTestCollabServer();
+    const persistence = createMemoryYjsPersistence();
+    // The server has the page once its row has been uploaded and come back.
+    let isThere = false;
+    const collab = createCollab({
+      token: async () => ({
+        url: server.url,
+        token: "ada#1",
+        expiresAt: new Date(Date.now() + 900_000).toISOString(),
+      }),
+      persistence,
+      gate: (_, signal) =>
+        isThere
+          ? Promise.resolve()
+          : new Promise((_, reject) => signal.addEventListener("abort", () => reject())),
+      idleDisconnectMs: 0,
+    });
+    const synced = createObservable(false);
+    const off = pushPendingWhenSynced(collab, synced);
+    const typeAndClose = async (id: string) => {
+      const doc = collab.open(id);
+      await doc.loaded;
+      doc.ydoc.getText("body").insert(0, "typed");
+      doc.release();
+    };
+    try {
+      await typeAndClose("new-page");
+      await waitFor(() => Object.keys(collab.status.get().documents).length === 0);
+      expect(await persistence.dirty()).toEqual(["new-page"]);
+      isThere = true;
+      synced.set(true);
+      await waitFor(async () => (await persistence.dirty()).length === 0);
+      // Sync stays caught up: nothing but the closing itself says there is text to send.
+      await typeAndClose("old-page");
+      await waitFor(async () => (await persistence.stored()).includes("old-page"));
+      await waitFor(async () => (await persistence.dirty()).length === 0);
+    } finally {
+      off();
+      await collab.close();
+      await server.stop();
+    }
   });
 });

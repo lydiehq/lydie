@@ -2,6 +2,7 @@ import { IMAGE_ALIGNS } from "@lydie/markdown/image-size";
 // What the block handle's menu offers for the block at a position: turn it into another kind,
 // align an image, duplicate it, move it, delete it (Notion's ⋮⋮ menu). Every action works on the block it was
 // opened for, wherever the selection is.
+import { copyOf } from "@lydie/plume";
 import type { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 
@@ -101,7 +102,7 @@ export function blockMenuFor(
       onAction: () => {
         const block = current(editor, target);
         if (!block) return;
-        const tr = editor.state.tr.insert(range.to, block);
+        const tr = editor.state.tr.insert(range.to, copyOf(block));
         const inside = TextSelection.findFrom(tr.doc.resolve(range.to), 1, true);
         if (inside) tr.setSelection(inside);
         editor.view.dispatch(tr.scrollIntoView());

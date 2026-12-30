@@ -2,6 +2,7 @@
 // body), where it goes, and a button that adds it to that inbox. With nowhere to save yet, the same
 // preview with Copy as Markdown as its action, and the two ways to get somewhere to save. The
 // service worker does the saving, so a popup opened later on the same page shows how it went.
+import { cutText } from "@lydie/contract";
 import type { CaptureType } from "@lydie/contract";
 import { htmlToMarkdown } from "@lydie/editor/html";
 import {
@@ -351,7 +352,7 @@ function ClipForm({
         className="max-h-56 overflow-y-auto rounded-lg bg-gray-950/4 p-2 font-mono text-[0.6875rem] leading-relaxed whitespace-pre-wrap text-gray-700"
       >
         {clip.markdown.length > PREVIEW_CHARS
-          ? `${clip.markdown.slice(0, PREVIEW_CHARS)}…`
+          ? `${cutText(clip.markdown, PREVIEW_CHARS)}…`
           : clip.markdown}
       </section>
       {problem && (

@@ -12,7 +12,7 @@ Licence: AGPL-3.0-only.
 ## May depend on
 
 `@lydie/connectors-sdk`, `@lydie/markdown`, `@lydie/editor` (`@lydie/editor/schema` only).
-`client/scripts/check-boundaries.ts` is authoritative and runs in CI. External: `zod`, `yaml`,
+`scripts/check-boundaries.ts` is authoritative and runs in CI. External: `zod`, `yaml`,
 `prosemirror-model`, `happy-dom` (parsing WordPress HTML).
 
 ## Rules

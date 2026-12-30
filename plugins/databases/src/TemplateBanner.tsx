@@ -10,11 +10,11 @@ import {
   useWorkspace,
 } from "@lydie/plugin-api";
 import type { DocumentSlotProps } from "@lydie/plugin-api";
+import { templateName } from "@lydie/plugin-api/databases";
 import { Button, CheckRegular } from "@lydie/plugin-api/ui";
 
 import { notifyError } from "./notify.ts";
 import { usePeek } from "./peek.ts";
-import { templateName } from "./templates-model.ts";
 import { setDefaultTemplate } from "./templates.ts";
 
 export function TemplateBanner({ docId }: DocumentSlotProps) {

@@ -47,16 +47,22 @@ export class SecretStore {
     await this.check();
     const value = this.values[key];
     if (value === undefined) return null;
+    let decrypted: Awaited<ReturnType<typeof safeStorage.decryptStringAsync>>;
     try {
-      const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(
-        Buffer.from(value, "base64"),
-      );
-      if (shouldReEncrypt) await this.set(key, result);
-      return result;
+      decrypted = await safeStorage.decryptStringAsync(Buffer.from(value, "base64"));
     } catch {
       // Encrypted with a key the OS no longer has (e.g. keychain reset).
       return null;
     }
+    const { result, shouldReEncrypt } = decrypted;
+    // Changed meanwhile, the newer value stays.
+    if (shouldReEncrypt && this.values[key] === value) {
+      await this.set(key, result).catch((error: unknown) => {
+        // The secret is still good; the next read tries again.
+        console.warn("[secrets] could not encrypt again", error);
+      });
+    }
+    return result;
   }
 
   async set(key: string, value: string) {

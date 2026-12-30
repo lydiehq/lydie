@@ -8,7 +8,7 @@ Shells (`apps/*`) implement it. Licence: AGPL-3.0-only.
 
 ## May depend on
 
-Nothing internal. `client/scripts/check-boundaries.ts` is authoritative and runs in CI. No Node,
+Nothing internal. `scripts/check-boundaries.ts` is authoritative and runs in CI. No Node,
 Electron or DOM-specific APIs: both the web app and the Electron preload import it. React is an
 optional peer dependency, used only by the `./react` entry.
 

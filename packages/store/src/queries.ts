@@ -23,7 +23,7 @@ import type {
   WorkspaceMemberRow,
   WorkspaceRow,
 } from "@lydie/contract";
-import { asciiLower, queryTrigrams, SIMILAR_TITLE } from "@lydie/runtime";
+import { asciiLower, isShortSearch, queryTrigrams, SIMILAR_TITLE } from "@lydie/runtime";
 
 import {
   ATTACHMENT_COLUMNS,
@@ -98,9 +98,18 @@ const linkedVersions = (end: "source_id" | "target_id", id: string): Guard => ({
   tables: ["documents"],
 });
 
-const parentVersions = (where: string, parameters: Guard["parameters"]): Guard => ({
-  sql: `SELECT count(*) || ':' || total(version) FROM doc_parent_versions WHERE ${where}`,
-  parameters,
+// Changes with any child of `parentId`, or of the pages `below` picks. The parent's own counter is
+// apart from their sum: when a page moves from it to one below, one term leaves the sum as another
+// grows, and the two can cancel out.
+const parentVersions = (
+  parentId: string | null,
+  below: string,
+  parameters: Guard["parameters"],
+): Guard => ({
+  sql: `SELECT coalesce((SELECT version FROM doc_parent_versions WHERE parent_id = coalesce(?, '')), 0)
+          || ':' || count(*) || ':' || total(version)
+        FROM doc_parent_versions WHERE parent_id IN (${below})`,
+  parameters: [parentId, ...parameters],
   tables: ["documents"],
 });
 
@@ -187,10 +196,9 @@ export function listTree(workspaceId: string, options: TreeOptions = {}): StoreQ
     // With `expanded`, every row is a child of the root or of an expanded document.
     ...(options.expanded
       ? {
-          guard: parentVersions(
-            "parent_id = coalesce(?, '') OR parent_id IN (SELECT value FROM json_each(?))",
-            [options.rootId ?? null, JSON.stringify(options.expanded)],
-          ),
+          guard: parentVersions(options.rootId ?? null, "SELECT value FROM json_each(?)", [
+            JSON.stringify(options.expanded),
+          ]),
         }
       : {}),
   };
@@ -201,6 +209,61 @@ const childEntriesSelect = `
          (SELECT count(*) FROM documents c WHERE c.parent_id = d.id AND c.deleted_at IS NULL) AS child_count
   FROM documents d
   WHERE d.workspace_id = ? AND d.parent_id IS ? AND (? OR d.deleted_at IS NULL)`;
+
+// The top-level pages of a hosted workspace that stand in one section of a person's sidebar.
+export type Space =
+  | { teamspaceId: string }
+  // Also pages in no space yet: made on this device, and not on the server.
+  | { privateOf: string }
+  // In a teamspace the person is not in, or another person's private page.
+  | { sharedWith: string };
+
+// `tables`: what it reads besides `documents`.
+function spaceFilter(space: Space): { sql: string; parameters: string[]; tables: string[] } {
+  if ("teamspaceId" in space)
+    return { sql: "d.teamspace_id = ?", parameters: [space.teamspaceId], tables: [] };
+  if ("privateOf" in space)
+    return {
+      sql: "d.teamspace_id IS NULL AND (d.private_owner_id IS NULL OR d.private_owner_id = ?)",
+      parameters: [space.privateOf],
+      tables: [],
+    };
+  return {
+    // NULL is not in an empty list, so the first test has to say it.
+    sql: `(d.teamspace_id IS NULL AND d.private_owner_id <> ?) OR (d.teamspace_id IS NOT NULL
+          AND d.teamspace_id NOT IN (
+            SELECT m.teamspace_id FROM teamspace_members m JOIN teamspaces t ON t.id = m.teamspace_id
+            WHERE m.user_id = ?))`,
+    parameters: [space.sharedWith, space.sharedWith],
+    tables: ["teamspace_members", "teamspaces"],
+  };
+}
+
+// The first `limit` of a level: neither the rows, their child counts nor the guard read the rest.
+export function firstChildren(
+  workspaceId: string,
+  parentId: string | null,
+  options: { limit: number; space?: Space },
+): StoreQuery<ChildEntry> {
+  const space = options.space && spaceFilter(options.space);
+  const first = `SELECT d.id FROM documents d
+    WHERE d.workspace_id = ? AND d.parent_id IS ? AND d.deleted_at IS NULL${space ? ` AND (${space.sql})` : ""}
+    ORDER BY d.sort_key, d.id LIMIT ?`;
+  const parameters = [workspaceId, parentId, ...(space?.parameters ?? []), options.limit];
+  return {
+    name: "firstChildren",
+    sql: `
+  SELECT ${documentColumns("d")}, ${SPACE_COLUMNS},
+         (SELECT count(*) FROM documents c WHERE c.parent_id = d.id AND c.deleted_at IS NULL) AS child_count
+  FROM documents d WHERE d.id IN (${first})
+  ORDER BY d.sort_key, d.id`,
+    parameters,
+    map: toChildEntry,
+    key: (e) => e.id,
+    tables: ["documents", ...(space?.tables ?? [])],
+    guard: parentVersions(parentId, first, parameters),
+  };
+}
 
 export const childEntriesSql = `${childEntriesSelect}
   ORDER BY d.sort_key, d.id`;
@@ -236,10 +299,7 @@ export function children(
     key: (e) => e.id,
     tables: ["documents"],
     // The children, and theirs (childCount).
-    guard: parentVersions(
-      "parent_id = coalesce(?, '') OR parent_id IN (SELECT id FROM documents WHERE parent_id IS ?)",
-      [parentId, parentId],
-    ),
+    guard: parentVersions(parentId, "SELECT id FROM documents WHERE parent_id IS ?", [parentId]),
   };
 }
 
@@ -261,6 +321,25 @@ export function getDoc(
     guard: docGuard(id, withBody),
     // The body by its version (a hash of the Markdown), not by serialising the whole text.
     content: (r) => `${JSON.stringify(r.document)}\u0000${r.body?.version ?? ""}`,
+  };
+}
+
+// These documents, in no order, trashed ones included. One query however many are asked for.
+export function documentsById(ids: readonly string[]): StoreQuery<Document> {
+  const list = JSON.stringify(ids);
+  return {
+    name: "documentsById",
+    sql: `SELECT ${DOCUMENT_COLUMNS} FROM documents WHERE id IN (SELECT value FROM json_each(?))`,
+    parameters: [list],
+    map: toDocument,
+    key: (d) => d.id,
+    tables: ["documents"],
+    guard: {
+      sql: `SELECT count(*) || ':' || total(version) FROM doc_versions
+            WHERE id IN (SELECT value FROM json_each(?))`,
+      parameters: [list],
+      tables: ["documents"],
+    },
   };
 }
 
@@ -289,6 +368,53 @@ export function ancestors(id: string): StoreQuery<Pick<Document, "id" | "title">
       parameters: [id],
       tables: ["documents"],
     },
+  };
+}
+
+// One page on the way up from page `of`: itself (`up` 0), its parent (1), and so on.
+export type PathEntry = {
+  of: string;
+  up: number;
+  id: string;
+  title: string;
+  properties: Document["properties"];
+  deletedAt: string | null;
+  collection: boolean;
+  teamspaceId: string | null;
+  privateOwnerId: string | null;
+};
+
+// Where pages are, for breadcrumbs. A path ends early at a page this person cannot see.
+export function paths(ids: readonly string[]): StoreQuery<PathEntry> {
+  return {
+    name: "paths",
+    sql: `WITH RECURSIVE path(of, id, up) AS (
+            SELECT value, value, 0 FROM json_each(?)
+            UNION ALL
+            SELECT p.of, d.parent_id, p.up + 1 FROM path p JOIN documents d ON d.id = p.id
+            WHERE d.parent_id IS NOT NULL AND p.up < 100
+          )
+          SELECT p.of AS "of", p.up AS up, ${documentColumns("d")}, ${SPACE_COLUMNS},
+                 EXISTS (SELECT 1 FROM databases x WHERE x.id = d.id AND x.deleted_at IS NULL) AS collection
+          FROM path p JOIN documents d ON d.id = p.id
+          ORDER BY p.of, p.up`,
+    parameters: [JSON.stringify(ids)],
+    map: (row) => {
+      const { id, title, properties, deletedAt } = toDocument(row);
+      return {
+        of: String(row.of),
+        up: Number(row.up),
+        id,
+        title,
+        properties,
+        deletedAt,
+        collection: Boolean(row.collection),
+        teamspaceId: (row.teamspace_id as string | null) ?? null,
+        privateOwnerId: (row.private_owner_id as string | null) ?? null,
+      };
+    },
+    key: (entry) => `${entry.of}:${entry.up}`,
+    tables: ["documents", "databases"],
   };
 }
 
@@ -363,14 +489,23 @@ const backlinkKey = (b: Backlink) =>
     b.sourceProperty ?? "",
   ].join("\u0000");
 
-export function backlinks(id: string): StoreQuery<Backlink> {
+// `limit` and `offset` count the pages that link here, not their links. By title.
+export function backlinks(
+  id: string,
+  { limit = -1, offset = 0 }: { limit?: number; offset?: number } = {},
+): StoreQuery<Backlink> {
   return {
     name: "backlinks",
+    // The links themselves are read of these pages only.
     sql: `SELECT ${BACKLINK_COLUMNS}
-          FROM links l JOIN documents s ON s.id = l.source_id
-          WHERE l.target_id = ? AND s.deleted_at IS NULL
+          FROM (
+            SELECT p.id, p.title, p.parent_id, p.workspace_id
+            FROM (SELECT DISTINCT source_id FROM links WHERE target_id = ?) x
+            CROSS JOIN doc_props p ON p.id = x.source_id
+            WHERE p.deleted_at IS NULL ORDER BY p.title, p.id LIMIT ? OFFSET ?
+          ) s CROSS JOIN links l ON l.target_id = ? AND l.source_id = s.id
           ORDER BY s.title, s.id, l.id`,
-    parameters: [id],
+    parameters: [id, limit, offset, id],
     map: toBacklink,
     key: backlinkKey,
     tables: ["links", "documents"],
@@ -501,6 +636,62 @@ export function unlinkedMentions(
   };
 }
 
+// Of the pages with a short word in their title, the ones made last that are looked at.
+const SHORT_TITLES = 1000;
+
+// A word of one or two letters is in most pages, and how often says nothing: titles come first, the one
+// that is the word before the others, then the page changed last; and only where those are too few,
+// the pages made last that have it in their text. None is ranked, and no similar title is looked for.
+function shortSearch(
+  workspaceId: string,
+  text: string,
+  match: string,
+  limit: number,
+): StoreQuery<SearchHit> {
+  const inWorkspace = `CROSS JOIN search_map m ON m.rowid = search_fts.rowid
+           CROSS JOIN doc_props d ON d.id = m.doc_id
+           WHERE search_fts MATCH ? AND d.workspace_id = ? AND d.deleted_at IS NULL`;
+  return {
+    name: "search",
+    sql: `WITH exact AS MATERIALIZED (
+            SELECT d.id, d.title, d.updated_at FROM doc_keys k JOIN doc_props d ON d.id = k.doc_id
+            WHERE k.workspace_id = ? AND k.key = ? AND d.deleted_at IS NULL LIMIT ?),
+          titles AS MATERIALIZED (
+            SELECT id, title, row_number() OVER (ORDER BY exact DESC, updated_at DESC, id DESC) AS n
+            FROM (
+              SELECT id, title, updated_at, 1 AS exact FROM exact
+              UNION ALL
+              SELECT * FROM (
+                SELECT d.id, d.title, d.updated_at, 0 FROM search_fts ${inWorkspace}
+                ORDER BY search_fts.rowid DESC LIMIT ${SHORT_TITLES})
+              WHERE id NOT IN (SELECT id FROM exact))
+            ORDER BY n LIMIT ?),
+          texts AS MATERIALIZED (
+            SELECT d.id, d.title, snippet(search_fts, -1, '<mark>', '</mark>', '…', 16) AS snippet,
+                   search_fts.rowid AS made
+            FROM search_fts ${inWorkspace} AND d.id NOT IN (SELECT id FROM titles)
+            ORDER BY search_fts.rowid DESC LIMIT ? - (SELECT count(*) FROM titles))
+          SELECT id, title, title AS snippet, (n - 1) / 1e6 - 2 AS score FROM titles
+          UNION ALL
+          SELECT id, title, snippet, (row_number() OVER (ORDER BY made DESC) - 1) / 1e6 - 1 FROM texts
+          ORDER BY score`,
+    parameters: [
+      workspaceId,
+      asciiLower(text.trim()),
+      limit,
+      `title : (${match})`,
+      workspaceId,
+      limit,
+      match,
+      workspaceId,
+      limit,
+    ],
+    map: toSearchHit,
+    key: (h) => h.id,
+    tables: ["documents", "document_bodies"],
+  };
+}
+
 export function search(
   workspaceId: string,
   text: string,
@@ -508,6 +699,8 @@ export function search(
 ): StoreQuery<SearchHit> {
   const match = toFtsQuery(text);
   const limit = options.limit ?? 20;
+  if (match && isShortSearch(text) && !splitUniqueId(text))
+    return shortSearch(workspaceId, text, match, limit);
   // A title equal to the query comes first. Looked up in doc_keys (lower(trim(title))): reading
   // each match's title in the score doubled the time of a common word.
   const fts = `SELECT d.id AS id, d.title AS title,
@@ -517,7 +710,7 @@ export function search(
                 ) THEN 1e6 ELSE 0 END AS score
          FROM search_fts
          JOIN search_map m ON m.rowid = search_fts.rowid
-         JOIN documents d ON d.id = m.doc_id
+         JOIN doc_props d ON d.id = m.doc_id
          WHERE search_fts MATCH ? AND d.workspace_id = ? AND d.deleted_at IS NULL`;
   const ftsParameters = [workspaceId, asciiLower(text.trim()), match, workspaceId];
   const id = splitUniqueId(text);
@@ -532,7 +725,7 @@ export function search(
          JOIN doc_props d ON d.parent_id = p.database_id
          WHERE p.type = 'uniqueId' AND p.deleted_at IS NULL AND p.workspace_id = ?
            AND lower(json_extract(p.config, '$.prefix')) = ? AND d.deleted_at IS NULL
-           AND (d.props ->> ('$."' || replace(replace(p.key, '"', ''), '\\', '') || '"')) = ?
+           AND (d.props ->> ('$.' || json_quote(p.key))) = ?
          UNION ALL ${fts})
        GROUP BY id`
     : fts;
@@ -800,19 +993,33 @@ export function grants(documentId: string): StoreQuery<DocumentGrantRow> {
   };
 }
 
+// The level in a subquery: joined, SQLite reads every scope for each document.
+const ACCESS_COLUMNS = `d.id AS id, d.teamspace_id AS teamspace_id, d.private_owner_id AS private_owner_id,
+  d.restricted AS restricted, d.scope_id AS scope_id,
+  (SELECT a.level FROM access_scope_members a WHERE a.scope_id = d.scope_id LIMIT 1) AS level`;
+
 // Zero or one row: the document's space and the signed-in user's level in it (through its scope).
 export function myAccess(documentId: string): StoreQuery<DocumentAccess> {
   return {
     name: "myAccess",
-    sql: `SELECT d.id AS id, d.teamspace_id AS teamspace_id, d.private_owner_id AS private_owner_id,
-                 d.restricted AS restricted, d.scope_id AS scope_id, a.level AS level
-          FROM documents d LEFT JOIN access_scope_members a ON a.scope_id = d.scope_id
-          WHERE d.id = ? LIMIT 1`,
+    sql: `SELECT ${ACCESS_COLUMNS} FROM documents d WHERE d.id = ?`,
     parameters: [documentId],
     map: toDocumentAccess,
     key: (a) => a.documentId,
     tables: ["documents", "access_scope_members"],
     guard: docGuard(documentId, false),
+  };
+}
+
+// myAccess for several documents at once, in no order; none for one that is not here.
+export function accessOf(ids: readonly string[]): StoreQuery<DocumentAccess> {
+  return {
+    name: "accessOf",
+    sql: `SELECT ${ACCESS_COLUMNS} FROM json_each(?) j CROSS JOIN documents d ON d.id = j.value`,
+    parameters: [JSON.stringify(ids)],
+    map: toDocumentAccess,
+    key: (a) => a.documentId,
+    tables: ["documents", "access_scope_members"],
   };
 }
 
@@ -864,6 +1071,9 @@ export function publicAccess(documentId: string): StoreQuery<PublicAccess> {
 export const queries = {
   listTree,
   children,
+  firstChildren,
+  documentsById,
+  paths,
   getDoc,
   ancestors,
   recent,
@@ -888,6 +1098,7 @@ export const queries = {
   teamspaceMemberships,
   grants,
   myAccess,
+  accessOf,
   publicPages,
   publicAccess,
   databaseTemplates,

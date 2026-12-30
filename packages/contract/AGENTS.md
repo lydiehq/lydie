@@ -10,7 +10,7 @@ Licence: MIT.
 ## May depend on
 
 nothing internal (external: `zod`, and `yaml` for `.base` files and frontmatter, only from
-`src/files.ts`'s modules). `client/scripts/check-boundaries.ts` is
+`src/files.ts`'s modules). `scripts/check-boundaries.ts` is
 authoritative and runs in CI.
 
 ## Rules
@@ -34,8 +34,11 @@ authoritative and runs in CI.
   secret, apiKey, also as a suffix) that is neither declared nor allow-listed with a reason.
   Also exported: `inputKeys(schema)`, `undeclaredSecrets(op)`.
 - The projections (OpenAPI, MCP tools, CLI commands) are built from the registry at runtime; none
-  is committed. `generated/` holds the templates (`client/scripts/templates.ts`); regenerate, do
-  not hand-edit.
+  is committed. `generated/` holds the templates (`scripts/templates.ts`) and the screens'
+  types and recordings (`scripts/screens`); regenerate, do not hand-edit.
+- `src/screens/` (`@lydie/contract/screens`) is what screens show and do on every platform: State,
+  Action and Effect as schemas, and a driver over ports. No React, SQL or platform code. Read its
+  README.md before changing one; `bun run screens` writes the generated files again.
 - Tests: `bun test` (`bun --filter=@lydie/contract run test`).
 
 ## Public API (`src/index.ts`)
@@ -157,6 +160,29 @@ planFolder(snapshot): FolderPlan
 Import it statically where files are read or written (the file bridge), or `await import()` it on
 first use from code that is on a startup path (`@lydie/runtime`'s `exportWorkspace`).
 
+`@lydie/contract/collection` (`src/collection/`): what showing and editing a database's views needs,
+free of the DOM and React, so the web plugin and the phone app share one implementation. Not in the
+main entry point, which servers load.
+
+```ts
+// values.ts: rowValue, relatedRows, valueText, formatDate, formatNumber, parseDateValue, optionFor, …
+// parse.ts: numbers, dates, checkboxes and lists typed or pasted as text
+// view-model.ts: allColumns, visibleColumns, tableItems, dataWindow, shapeOf, groupLabel, summaries
+// virtual.ts: windowFor, visibleRange, prefixSums, columnsInView
+// window.ts: ViewParams, ViewItem (what a live view is asked and answers), createWindowCache,
+//   pageRowViewParams(definition, { id }) (a page's own row, for its computed values)
+// implied.ts: impliedValues, groupedValues, groupMoveValues (@lydie/runtime's createRow and moveRow
+//   use them too)
+// page-layout.ts: layoutOfPage, placeProperties (pinned, shown, hidden); calendar-model.ts: month
+//   and week grids, day arithmetic
+// chart-model.ts: chartQuery and chartSource (what a chart asks its view for, and whether that
+//   answered it), series, heatmap, measureText, axes
+// filter-model.ts: a filter as nested groups edited by path, operator and relative date labels;
+//   chips-model.ts: the same as a row of conditions, whose operators follow the number of values
+// group-order.ts: what can be grouped by, and a manual order of the groups
+// search.ts: withSearch; templates-model.ts: effectiveDefault and the "New" menu's items
+```
+
 `Document` mirrors the synced `documents` table: `id` (a UUID, minted client-side), `workspaceId`,
 `parentId` (nullable), `title`, `sortKey` (fractional index, siblings sort by `(sortKey, id)` in byte
 order), `properties` (typed frontmatter), `createdAt`, `updatedAt`, `deletedAt` (nullable, set while in
@@ -183,6 +209,12 @@ plus `syntax` (`wikilink`/`markdown`). `@lydie/store` reads old rows correctly.
   reference): read ids out of text with `normalizeId`.
 - Ids derived by hashing (`starterId`, bridge-fs `deriveId`) hash the workspace id in its ULID
   spelling (`hashSpelling`), so they are the ids they were before the change.
+
+`recordOpen` and `jumpList` (`src/recents.ts`) keep the pages opened on a device and make "Jump back
+in" of them.
+
+`hasContent` and `trashQuestion` (`src/trash-rule.ts`) say whether an app asks before a page goes to
+the trash, and in what words.
 
 `slugify(text, fallback?)` (`src/slug.ts`) makes the readable part of a URL: a workspace's slug
 (`WORKSPACE_SLUG` is what one may be) and the title in a document's URL.
@@ -422,10 +454,10 @@ docUrl? }`). Don't copy this logic into a server.
 - Workspace templates (LYD-502, `src/templates.ts`): a few pages, usually with a collection, added
   to a workspace in one step. Not a collection's row templates (below). The source of each is a
   folder in the folder format, `client/templates/<slug>/content/` (one top page, everything under
-  it) plus `template.json` (`{ description }`); `client/scripts/templates.ts` reads it through the
+  it) plus `template.json` (`{ description }`); `scripts/templates.ts` reads it through the
   file bridge into `generated/templates.ts` (`TemplateBundle`: `TemplateSummary` + `rootId`,
   `pages` parents first, `databases` with `DefinitionInput`s) and `generated/template-catalog.ts`.
-  Never hand-edit those: run `bun client/scripts/templates.ts` (`client/scripts/templates.test.ts`
+  Never hand-edit those: run `bun scripts/templates.ts` (`scripts/templates.test.ts`
   fails on drift). Main entry: `TEMPLATES` (summaries: slug, title, description, icon,
   pageCount), `TemplateSlug` (an enum of the slugs), `templateSummary(slug)`. The pages are only in
   `@lydie/contract/templates` (`templateBundle(slug)`, `TEMPLATE_BUNDLES`), so the main entry does

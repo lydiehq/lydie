@@ -1,0 +1,49 @@
+{
+  "name": "asks-after-it-closed",
+  "about": "a rename that ends later opens a query again",
+  "screen": "pageHead",
+  "open": "00000000-0000-7000-8000-000000000100",
+  "context": {
+    "me": null,
+    "hosted": false,
+    "today": "2027-01-05",
+    "names": {
+      "local": "Me"
+    }
+  },
+  "seed": [
+    {
+      "operation": "doc.create",
+      "input": {
+        "workspaceId": "00000000-0000-7000-8000-000000000001",
+        "id": "00000000-0000-7000-8000-000000000100",
+        "title": "Trip",
+        "parentId": null
+      }
+    }
+  ],
+  "steps": [
+    {
+      "do": "hold",
+      "what": "writes"
+    },
+    {
+      "do": "dispatch",
+      "action": {
+        "type": "typeTitle",
+        "text": "Zebra"
+      }
+    },
+    {
+      "do": "dispatch",
+      "action": {
+        "type": "leaveTitle"
+      }
+    }
+  ],
+  "ending": "close",
+  "broke": {
+    "rule": "closes",
+    "detail": "a rename that ends later opens a query again"
+  }
+}

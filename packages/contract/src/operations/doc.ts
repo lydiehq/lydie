@@ -32,6 +32,15 @@ const position = {
   ),
 };
 
+// A renamed document keeps its links by id, so text that is put back does not say where its links
+// led.
+export const LinkTargets = z
+  .record(z.string(), Uuid)
+  .describe(
+    "Documents that links lead to, by the link's target as written, where their titles no longer " +
+      "say so. Recorded by undo.",
+  );
+
 export const docCreate = defineOperation({
   id: "doc.create",
   summary: "Create a document",
@@ -73,7 +82,18 @@ export const docCreate = defineOperation({
 export const docRename = defineOperation({
   id: "doc.rename",
   summary: "Rename a document",
-  input: z.object({ id: Uuid, title: Title }),
+  input: z.object({
+    id: Uuid,
+    title: Title,
+    links: z
+      .object({ release: z.array(Uuid), catch: z.array(Uuid) })
+      .optional()
+      .describe(
+        "Documents with links to the title it has now that look for their page again, and those " +
+          "whose links wait for the new title and get it. Without it every link that waits does. " +
+          "Recorded by undo.",
+      ),
+  }),
   output: Document,
   scopes: ["docs:write"],
   destructive: false,
@@ -110,7 +130,15 @@ export const docDelete = defineOperation({
   summary: "Delete a document",
   description:
     "Soft-deletes a document and its subtree. Restore it with doc.restore. Deleting a deleted document is a no-op.",
-  input: z.object({ id: Uuid }),
+  input: z.object({
+    id: Uuid,
+    backUnder: Uuid.optional().describe(
+      "The parent, in the trash too, that doc.restore took it out from under: it goes back " +
+        "there. Recorded by undo, as are the next two.",
+    ),
+    backAt: SortKey.optional().describe("The sort key it had there."),
+    backTogether: z.boolean().optional().describe("Whether the two were trashed together."),
+  }),
   output: z.object({ id: Uuid, deletedAt: Timestamp, deletedIds: z.array(Uuid) }),
   scopes: ["docs:write"],
   destructive: true,
@@ -154,7 +182,7 @@ export const docPurge = defineOperation({
   destructive: true,
   idempotent: true,
   undo: { none: "Purged documents are gone; restore from a backup or the folder's history." },
-  emits: ["doc.purged"],
+  emits: ["doc.purged", "attachment.purged"],
   rest: { method: "POST", path: "/documents/{id}/purge" },
   mcp: {
     none: "Permanent deletion is left to people: agents move things to the trash, which undo_session reverts.",
@@ -172,6 +200,7 @@ export const docSetProperties = defineOperation({
     id: Uuid,
     set: Properties.default({}),
     unset: z.array(PropertyKey).default([]),
+    linkTargets: LinkTargets.optional(),
   }),
   output: Document,
   scopes: ["docs:write"],
@@ -250,6 +279,7 @@ export const docUpdateBody = defineOperation({
       markdown: z.string().optional(),
       edits: z.array(BodyEdit).min(1).optional(),
       expectedVersion: z.string().optional(),
+      linkTargets: LinkTargets.optional(),
     })
     .refine((v) => (v.markdown === undefined) !== (v.edits === undefined), {
       message: "Pass exactly one of `markdown` or `edits`",
@@ -398,8 +428,19 @@ export const docSearch = defineQuery({
 export const docBacklinks = defineQuery({
   id: "doc.backlinks",
   summary: "List backlinks",
-  description: "Lists live documents that link to this document.",
-  input: z.object({ id: Uuid }),
+  description:
+    "Lists live documents that link to this document, by title. `limit` and `offset` count " +
+    "documents, not links: a page with fewer than `limit` is the last.",
+  input: z.object({
+    id: Uuid,
+    limit: z
+      .int()
+      .min(1)
+      .max(1000)
+      .optional()
+      .describe("At most so many linking documents. Default: all."),
+    offset: z.int().min(0).optional().describe("Linking documents to skip."),
+  }),
   output: z.object({ backlinks: z.array(Backlink) }),
   scopes: ["docs:read"],
   rest: { method: "GET", path: "/documents/{id}/backlinks" },

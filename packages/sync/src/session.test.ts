@@ -1,13 +1,16 @@
 import { describe, expect, test } from "bun:test";
 
 import { createFakeCore } from "../test/fake-core.ts";
+import { waitFor } from "../test/wait.ts";
 import { isApiError } from "./http.ts";
 import type { ApiError } from "./http.ts";
 import {
   acceptProviderReturn,
   beginProviderSignIn,
+  createPkce,
   createScopePreference,
   createSession,
+  DIFFERENT_ACCOUNT,
   formatScope,
   hostedDatabaseName,
   MAX_PENDING_SIGN_INS,
@@ -81,6 +84,65 @@ describe("session", () => {
     let failed = false;
     await session.signInWithToken("used-or-wrong").catch(() => (failed = true));
     expect(failed).toBe(true);
+  });
+
+  test("a challenge goes with the start and its verifier with the token; without them nothing is added", async () => {
+    const core = createFakeCore();
+    const bodies: unknown[] = [];
+    core.hook = ({ path, body }) => {
+      if (path === "/auth/one-time-token/verify") bodies.push(body);
+      return undefined;
+    };
+    const session = createSession({
+      baseUrl: "http://core.test",
+      secrets: memorySecrets(),
+      fetch: core.fetch,
+    });
+    const { verifier, challenge } = await createPkce();
+    expect(challenge).toBe(new Bun.CryptoHasher("sha256").update(verifier).digest("base64url"));
+    const url = new URL(session.socialUrl("google", "lydie://auth/callback", challenge));
+    expect(url.searchParams.get("code_challenge")).toBe(challenge);
+    expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(url.toString()).not.toContain(verifier);
+    await session.signInWithToken("one-time-ada", { verifier });
+    await session.signInWithToken("one-time-ada");
+    expect(bodies).toEqual([
+      { token: "one-time-ada", code_verifier: verifier },
+      { token: "one-time-ada" },
+    ]);
+  });
+
+  test("signing in again replaces this account's session only, and ends the one it does not keep", async () => {
+    const core = createFakeCore();
+    const session = createSession({
+      baseUrl: "http://core.test",
+      secrets: memorySecrets(),
+      fetch: core.fetch,
+    });
+    await session.signIn({ email: "ada@x.dev", password: "password1234" });
+    const mine = session.token()!;
+    const refused = await session
+      .signInWithToken("one-time-ada", { sameUserAs: session.user()!.id })
+      .catch((error: { code?: string }) => error.code);
+    expect(refused).toBe(DIFFERENT_ACCOUNT);
+    expect(session.token()).toBe(mine);
+    expect(core.sessions.has("token-google-ada")).toBe(false);
+
+    core.sessions.set("older", "user-google-ada");
+    core.hook = ({ path }) =>
+      path === "/auth/sign-in/social"
+        ? Response.json({
+            token: "newer",
+            user: { id: session.user()!.id, email: "ada@x.dev", name: "Ada" },
+          })
+        : undefined;
+    await session.signInWithApple(
+      { identityToken: "identity", nonce: "raw" },
+      { sameUserAs: session.user()!.id },
+    );
+    expect(session.token()).toBe("newer");
+    await waitFor(() => !core.sessions.has(mine));
+    expect(core.sessions.has("older")).toBe(true);
   });
 
   test("a wrong password fails without touching the stored session", async () => {
@@ -219,6 +281,43 @@ describe("session", () => {
     await session.workspaces().catch(() => {});
     expect(session.state.get().status).toBe("expired");
     expect((await session.load()).status).toBe("expired");
+  });
+
+  test("a sign-out that did not reach the server ends the session there at the next start", async () => {
+    const core = createFakeCore();
+    const secrets = memorySecrets();
+    const start = () =>
+      createSession({ baseUrl: "http://core.test", secrets, fetch: core.fetch, revokeLater: true });
+    const session = start();
+    await session.signIn({ email: "ada@x.dev", password: "password1234" });
+    const token = session.token()!;
+    core.hook = () => "network";
+    await session.signOut();
+    expect(core.sessions.has(token)).toBe(true);
+    core.hook = null;
+    expect((await start().load()).status).toBe("signed-out");
+    await waitFor(() => !core.sessions.has(token));
+    // Nothing of it stays behind.
+    await waitFor(
+      async () => (await secrets.get("lydie.ended-sessions:http://core.test")) === null,
+    );
+  });
+
+  test("a build too old for the server ends its session there once it is updated", async () => {
+    const core = createFakeCore();
+    const secrets = memorySecrets();
+    const start = () =>
+      createSession({ baseUrl: "http://core.test", secrets, fetch: core.fetch, revokeLater: true });
+    const session = start();
+    await session.signIn({ email: "ada@x.dev", password: "password1234" });
+    const token = session.token()!;
+    core.hook = () =>
+      Response.json({ error: { code: "client_outdated", message: "Old" } }, { status: 426 });
+    await session.signOut();
+    expect(session.state.get().status).toBe("signed-out");
+    core.hook = null;
+    await start().load();
+    await waitFor(() => !core.sessions.has(token));
   });
 
   test("callers at the same time share one workspace list, but never a failed or another account's", async () => {

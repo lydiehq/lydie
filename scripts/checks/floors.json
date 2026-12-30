@@ -1,0 +1,9 @@
+{
+  "about": "The fewest recordings there may be (scripts/checks/checks.test.ts). Raise one when adding; lowering one says in its commit which recordings went and why. Those of the Rust port: packages/plume-rs/harness/floors.json.",
+  "packages/plume/conformance": 128,
+  "packages/plume-lydie/conformance": 261,
+  "packages/contract/generated/screens/recordings": 124,
+  "packages/runtime/conformance/recordings/operations": 86,
+  "packages/runtime/conformance/recordings/refusals": 86,
+  "packages/runtime/conformance/recordings/stories": 41
+}

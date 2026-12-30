@@ -13,6 +13,9 @@ sortImports = { newlinesBetween = true }
 ignorePatterns = [
   "bun.lock",
   "packages/contract/generated/**",
+  "packages/ui/generated/**",
+  "packages/runtime/conformance/recordings/**",
+  "packages/runtime/conformance/seeds/**",
   "packages/contract/examples/**",
   "packages/markdown/fixtures/**",
   "packages/markdown/.cache/**",

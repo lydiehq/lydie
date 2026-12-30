@@ -1,0 +1,295 @@
+{
+  "name": "every block Lydie has, as it is drawn",
+  "schema": "lydie",
+  "preset": {},
+  "doc": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "paragraph",
+        "content": [
+          { "type": "text", "text": "a " },
+          { "type": "mathInline", "content": [{ "type": "text", "text": "x^2" }] },
+          { "type": "text", "text": " and a note" },
+          { "type": "footnoteReference", "attrs": { "label": "1" } },
+          { "type": "text", "text": " and " },
+          { "type": "rawInline", "attrs": { "source": "<br>" } },
+          { "type": "text", "text": " " },
+          {
+            "type": "wikiLink",
+            "attrs": { "target": "Page", "heading": "Part", "blockId": null, "alias": "it" }
+          }
+        ]
+      },
+      { "type": "mathBlock", "content": [{ "type": "text", "text": "y = 1" }] },
+      {
+        "type": "footnoteDefinition",
+        "attrs": { "label": "1" },
+        "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "The note" }] }]
+      },
+      {
+        "type": "directive",
+        "attrs": { "name": "tip", "attrs": {} },
+        "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "inside" }] }]
+      },
+      {
+        "type": "columnList",
+        "content": [
+          {
+            "type": "column",
+            "attrs": { "width": 40 },
+            "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "left" }] }]
+          },
+          {
+            "type": "column",
+            "attrs": { "width": null },
+            "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "right" }] }]
+          }
+        ]
+      },
+      { "type": "rawBlock", "attrs": { "source": "<div>raw</div>" } },
+      {
+        "type": "callout",
+        "attrs": { "kind": "warning", "title": "Careful", "fold": null },
+        "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "now" }] }]
+      },
+      {
+        "type": "embed",
+        "attrs": { "target": "Page", "heading": null, "blockId": null, "alias": null }
+      }
+    ]
+  },
+  "start": {
+    "blocks": [
+      {
+        "key": "k1",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "a ￼ and a note￼ and ￼ ￼",
+        "runs": [],
+        "atoms": [
+          {
+            "at": 2,
+            "type": "mathInline",
+            "attrs": {},
+            "view": { "kind": "text", "text": "x^2", "style": "mono" },
+            "label": "x^2"
+          },
+          {
+            "at": 14,
+            "type": "footnoteReference",
+            "attrs": { "label": "1" },
+            "view": { "kind": "pill", "text": "1", "tone": "neutral" },
+            "label": "Footnote 1"
+          },
+          {
+            "at": 20,
+            "type": "rawInline",
+            "attrs": { "source": "<br>" },
+            "view": { "kind": "text", "text": "<br>", "style": "mono" },
+            "label": "Source"
+          },
+          {
+            "at": 22,
+            "type": "wikiLink",
+            "attrs": { "target": "Page", "heading": "Part", "blockId": null, "alias": "it" },
+            "view": { "kind": "pill", "text": "it", "tone": "link" },
+            "label": "Link to it"
+          }
+        ],
+        "code": false
+      },
+      {
+        "key": "k2",
+        "type": "mathBlock",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "y = 1",
+        "runs": [],
+        "atoms": [],
+        "code": true
+      },
+      {
+        "key": "k4",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [
+          { "key": "k3", "type": "footnoteDefinition", "attrs": { "label": "1" }, "style": {} }
+        ],
+        "lead": 0,
+        "kind": "text",
+        "text": "The note",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      },
+      {
+        "key": "k6",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [
+          { "key": "k5", "type": "directive", "attrs": { "name": "tip", "attrs": {} }, "style": {} }
+        ],
+        "lead": 0,
+        "kind": "text",
+        "text": "inside",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      },
+      {
+        "key": "k9",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [
+          { "key": "k7", "type": "columnList", "attrs": {}, "style": {} },
+          {
+            "key": "k8",
+            "type": "column",
+            "attrs": { "width": 40 },
+            "style": { "column": { "index": 0, "width": 40 } }
+          }
+        ],
+        "lead": 0,
+        "kind": "text",
+        "text": "left",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      },
+      {
+        "key": "k11",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [
+          { "key": "k7", "type": "columnList", "attrs": {}, "style": {} },
+          {
+            "key": "k10",
+            "type": "column",
+            "attrs": { "width": null },
+            "style": { "column": { "index": 1, "width": null } }
+          }
+        ],
+        "lead": 1,
+        "kind": "text",
+        "text": "right",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      },
+      {
+        "key": "k12",
+        "type": "rawBlock",
+        "attrs": { "source": "<div>raw</div>" },
+        "containers": [],
+        "lead": 0,
+        "kind": "atom",
+        "text": "￼",
+        "runs": [],
+        "atoms": [],
+        "code": false,
+        "view": { "kind": "text", "text": "<div>raw</div>", "style": "mono" },
+        "label": "Source"
+      },
+      {
+        "key": "k14",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [
+          {
+            "key": "k13",
+            "type": "callout",
+            "attrs": { "kind": "warning", "title": "Careful", "fold": null },
+            "style": { "fill": "warning", "title": "Careful" }
+          }
+        ],
+        "lead": 0,
+        "kind": "text",
+        "text": "now",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      },
+      {
+        "key": "k15",
+        "type": "embed",
+        "attrs": { "target": "Page", "heading": null, "blockId": null, "alias": null },
+        "containers": [],
+        "lead": 0,
+        "kind": "atom",
+        "text": "￼",
+        "runs": [],
+        "atoms": [],
+        "code": false,
+        "view": {
+          "kind": "component",
+          "name": "embed",
+          "props": { "target": "Page", "heading": null, "blockId": null, "alias": null },
+          "fallback": { "kind": "pill", "text": "Page", "tone": "link" }
+        },
+        "label": "Embedded Page"
+      }
+    ],
+    "selection": {
+      "anchor": { "block": "k1", "offset": 0 },
+      "head": { "block": "k1", "offset": 0 }
+    },
+    "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+    "composing": null
+  },
+  "steps": [
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k15", "offset": 0 },
+        "head": { "block": "k15", "offset": 0 }
+      },
+      "expect": {
+        "blocks": [
+          "k1",
+          "k2",
+          "k4",
+          "k6",
+          "k9",
+          "k11",
+          "k12",
+          "k14",
+          "k15",
+          {
+            "key": "k16",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k15", "offset": 0 },
+          "head": { "block": "k15", "offset": 1 }
+        },
+        "format": {
+          "marks": [],
+          "block": {
+            "type": "embed",
+            "attrs": { "target": "Page", "heading": null, "blockId": null, "alias": null }
+          }
+        },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    }
+  ]
+}

@@ -15,7 +15,7 @@ database or its sync.
 
 ## May depend on
 
-`@lydie/platform` (`defineService`). `client/scripts/check-boundaries.ts` is authoritative. No
+`@lydie/platform` (`defineService`). `scripts/check-boundaries.ts` is authoritative. No
 external dependencies: the ACP SDK is not used (its wire format is a line of JSON-RPC 2.0 per
 message, `src/acp.ts`).
 

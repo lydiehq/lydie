@@ -8,7 +8,7 @@ Licence: AGPL-3.0-only.
 
 ## May depend on
 
-contract, runtime, store, markdown, editor, ui, platform, plugin-api. `client/scripts/check-boundaries.ts`
+contract, runtime, store, markdown, editor, ui, platform, plugin-api. `scripts/check-boundaries.ts`
 is authoritative and runs in CI.
 
 ## Rules
@@ -16,7 +16,8 @@ is authoritative and runs in CI.
 - UI package: never writes SQL, never touches the filesystem, never imports `node:*`, `fs`, SQLite
   drivers or `@powersync/*`. Data goes through a `Backend`.
 - `src/backend/**` (`@lydie/app/backend`) has no React, DOM or Node imports: the Electron main
-  process imports it to serve the renderer.
+  process imports it to serve the renderer. `page.ts` alone is for a page: it makes object URLs.
+  `tsconfig.portable.json` holds the rest to it.
 - Shell components never test for a platform: title-bar metrics come from `@lydie/platform`
   (`useTitleBarInset`), behaviour from `capabilities`.
 - Features live in `plugins/*`. The host's own contributions (`src/shell/core-plugin.tsx`: the
@@ -97,7 +98,8 @@ belowBase(base, pathname)
   later (`lazyPlugin` in the web app, when its chunk or its activate fails), disposes everything
   the plugin registered. All of these land in `host.pluginErrors` and in Settings → Plugins
   (`PluginInfo.error`, live through `plugins.subscribe`); an essential plugin that fails also
-  shows an error toast. Test: `shell/plugin-scope.test.tsx`.
+  shows an error toast. `core.openSettings` works before the settings plugin's code is in: the
+  overlay shows when it arrives. Test: `shell/plugin-scope.test.tsx`.
 - **Other windows**: `DeviceStorage.subscribe` (localStorage's `storage` event, which every
   other tab or desktop window of the origin gets) hands a key another window changed to this
   window's `app.storage` listeners and the keymap, so a theme, a shortcut or a plugin's setting
@@ -115,8 +117,8 @@ belowBase(base, pathname)
   previous rows or new rows), so unchanged rows keep identity in the renderer, and delivers once per
   animation frame; a query's first result and an optimistic patch are delivered at once (`emit(state, { now: true })`), so it
   paints in the task of the input that made it (LYD-319).
-- **Databases** (`src/backend/databases.ts`): `database.get` combines the store's three definition
-  queries into one row; `database.view` wraps `store.liveView` and patches `database.setValues`
+- **Databases** (`src/backend/databases.ts`): `database.get` is the store's
+  `liveDefinition`; `database.view` wraps `store.liveView` and patches `database.setValues`
   (and row renames) into the window before the write commits; one-shot `query` runs `queryView`.
   View windows linger 1 s: every live window re-runs on each change, and a scrolled table leaves many.
 - **Optimistic paint**: `doc.rename` and `doc.move` patch the cached results of the live queries

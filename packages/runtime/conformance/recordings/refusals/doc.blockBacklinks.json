@@ -1,0 +1,10 @@
+{"name":"doc.blockBacklinks: refused","mode":"local","seed":"workspace","steps":[
+{"do":"execute","operation":"doc.blockBacklinks","input":{"id":"00000000-0000-7000-8000-000000000008","blockId":"goals"},"as":{"scopes":["inbox:write"]},"expect":{"error":{"code":"forbidden","message":"doc.blockBacklinks requires docs:read"}}},
+{"do":"execute","operation":"doc.blockBacklinks","input":{"blockId":"goals"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.blockBacklinks","input":{"id":null,"blockId":"goals"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.blockBacklinks","input":{"id":7,"blockId":"goals"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.blockBacklinks","input":{"id":"00000000-0000-7000-8000-000000000008"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.blockBacklinks","input":{"id":"00000000-0000-7000-8000-000000000008","blockId":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.blockBacklinks","input":{"id":"00000000-0000-7000-8000-000000000008","blockId":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.blockBacklinks","input":{"id":"00000000-0000-7000-8000-ffffffffffff","blockId":"goals"},"expect":{"error":{"code":"not_found","message":"Document 00000000-0000-7000-8000-ffffffffffff not found"}}}
+]}

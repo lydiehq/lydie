@@ -8,14 +8,15 @@
   "exports": {
     ".": "./src/index.ts",
     "./columns": "./src/columns.ts",
+    "./hosted-schema": "./src/hosted-schema.ts",
     "./image-size": "./src/image-size.ts",
     "./table-widths": "./src/table-widths.ts"
   },
   "scripts": {
     "test": "bun test --timeout 30000 ./src",
-    "test:corpus": "bun test ./test",
+    "test:corpus": "LYDIE_CORPUS=1 bun test --timeout 600000 ./test ./src/syntax.test.ts",
     "bench": "bun scripts/bench.ts",
-    "typecheck": "bun check",
+    "typecheck": "bun check --no-script && bun check --no-script -p tsconfig.portable.json",
     "fetch-corpus": "bun scripts/fetch-corpus.ts"
   },
   "dependencies": {

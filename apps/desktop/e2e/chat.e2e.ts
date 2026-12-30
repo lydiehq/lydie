@@ -62,7 +62,9 @@ const launch = () =>
     }),
   });
 
-describe.skipIf(!existsSync(webBuild))("a chat with an agent", () => {
+if (!existsSync(webBuild)) throw new Error("No web build: run `bun run test:e2e`, which makes it");
+
+describe("a chat with an agent", () => {
   beforeAll(async () => {
     base = await realpath(await mkdtemp(join(tmpdir(), "lydie-e2e-chat-")));
     folder = join(base, "vault");

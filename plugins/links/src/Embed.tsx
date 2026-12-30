@@ -11,7 +11,7 @@ import {
   useQuery,
 } from "@lydie/plugin-api";
 import type { OpenMode } from "@lydie/plugin-api";
-import { readImageAlias, writeImageAlias } from "@lydie/plugin-api/editor";
+import { isImageTarget, readImageAlias, writeImageAlias } from "@lydie/plugin-api/editor";
 import type { ImageAlign } from "@lydie/plugin-api/editor";
 import { Button, buttonStyles } from "@lydie/plugin-api/ui";
 import { useEffect, useRef } from "react";
@@ -22,13 +22,7 @@ import { imageResizeGrips } from "./image-resize.ts";
 import { useResolved } from "./LinkCard.tsx";
 import { MiniDoc } from "./MiniDoc.tsx";
 import { createNoteFor, follow } from "./open.ts";
-import {
-  formatWikiTarget,
-  isExternalHref,
-  isImageTarget,
-  parseWikiTarget,
-  sectionOf,
-} from "./targets.ts";
+import { formatWikiTarget, isExternalHref, parseWikiTarget, sectionOf } from "./targets.ts";
 
 function useAttachmentNamedUrl(
   filename: string,

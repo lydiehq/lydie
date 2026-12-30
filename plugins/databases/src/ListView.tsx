@@ -4,13 +4,21 @@
 import { docPath, PageLink } from "@lydie/plugin-api";
 import {
   ButtonValue,
+  dataWindow,
+  FIRST_WINDOW,
+  groupLabel,
   isEmptyValue,
+  PENDING_SHAPE,
+  placeholderItems,
   PropertyValueView,
   relatedRows,
   rowValue,
+  shapeOf,
+  tableItems,
   useDatabaseView,
+  visibleColumns,
 } from "@lydie/plugin-api/databases";
-import type { ViewLayout, ViewRow } from "@lydie/plugin-api/databases";
+import type { Column, ViewLayout, ViewRow, ViewShape } from "@lydie/plugin-api/databases";
 import { AddRegular, Button, EmptyState, Skeleton } from "@lydie/plugin-api/ui";
 import { memo, useLayoutEffect, useRef, useState } from "react";
 
@@ -20,19 +28,10 @@ import { ROW_OBJECT } from "./CoverObject.tsx";
 import type { CoverStyle } from "./CoverObject.tsx";
 import { scrollParent, shownOf } from "./flow-scroll.ts";
 import { FRESH_ROW, useFreshRow, useFreshStyle } from "./fresh-row.ts";
+import { useNextWindow } from "./next-window.ts";
 import { scrolledBehind, scrollerOf, usePageScroll } from "./page-scroll.tsx";
 import { rowMenuHandlers, useRowMenu } from "./row-menu.tsx";
 import { barWidth, PLACEHOLDERS } from "./skeleton.tsx";
-import {
-  dataWindow,
-  groupLabel,
-  PENDING_SHAPE,
-  placeholderItems,
-  shapeOf,
-  tableItems,
-  visibleColumns,
-} from "./view-model.ts";
-import type { Column, ViewShape } from "./view-model.ts";
 import { prefixSums, visibleColumns as visibleSpan, visibleRange } from "./virtual.ts";
 
 const BASE_ROW = 36;
@@ -109,10 +108,9 @@ export function ListView({ flow = false }: { flow?: boolean }) {
     ? visibleSpan(tops, scrollTop, height, 8)
     : visibleRange(scrollTop, height, rowHeight, items.length);
   const topOf = (i: number) => (tops ? tops[i]! : i * rowHeight);
-  const result = useDatabaseView({
-    ...params,
-    window: dataWindow(items, range.start, range.end, shape.pending ? undefined : shape.total),
-  });
+  const [asked, setAsked] = useState(FIRST_WINDOW);
+  useNextWindow(asked, dataWindow(asked, items, range.start, range.end), setAsked);
+  const result = useDatabaseView({ ...params, window: asked });
   const nextShape = shapeOf(shape, result);
   if (nextShape !== shape) setShape(nextShape);
 

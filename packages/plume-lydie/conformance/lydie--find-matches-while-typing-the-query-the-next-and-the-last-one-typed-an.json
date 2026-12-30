@@ -1,0 +1,731 @@
+{
+  "name": "find: matches while typing the query, the next and the last, one typed anew",
+  "schema": "lydie",
+  "preset": {},
+  "doc": {
+    "type": "doc",
+    "content": [
+      { "type": "paragraph", "content": [{ "type": "text", "text": "a cat" }] },
+      {
+        "type": "bulletList",
+        "content": [
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  { "type": "text", "marks": [{ "type": "bold" }], "text": "C" },
+                  { "type": "text", "text": "at" }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "dog" }] }]
+          }
+        ]
+      },
+      { "type": "paragraph", "content": [{ "type": "text", "text": "cats" }] }
+    ]
+  },
+  "start": {
+    "blocks": [
+      {
+        "key": "k1",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "a cat",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      },
+      {
+        "key": "k4",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [
+          { "key": "k2", "type": "bulletList", "attrs": {}, "style": { "indent": 1 } },
+          {
+            "key": "k3",
+            "type": "listItem",
+            "attrs": {},
+            "style": { "marker": { "kind": "bullet" } }
+          }
+        ],
+        "lead": 0,
+        "kind": "text",
+        "text": "Cat",
+        "runs": [{ "from": 0, "to": 1, "marks": [{ "type": "bold" }] }],
+        "atoms": [],
+        "code": false
+      },
+      {
+        "key": "k6",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [
+          { "key": "k2", "type": "bulletList", "attrs": {}, "style": { "indent": 1 } },
+          {
+            "key": "k5",
+            "type": "listItem",
+            "attrs": {},
+            "style": { "marker": { "kind": "bullet" } }
+          }
+        ],
+        "lead": 1,
+        "kind": "text",
+        "text": "dog",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      },
+      {
+        "key": "k7",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "cats",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      }
+    ],
+    "selection": {
+      "anchor": { "block": "k1", "offset": 0 },
+      "head": { "block": "k1", "offset": 0 }
+    },
+    "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+    "composing": null
+  },
+  "steps": [
+    {
+      "do": "decorate",
+      "group": "find",
+      "find": { "query": "c" },
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "a cat",
+            "runs": [],
+            "atoms": [],
+            "code": false,
+            "decorations": [
+              {
+                "id": "m1",
+                "group": "find",
+                "type": "match",
+                "attrs": { "current": true },
+                "from": 2,
+                "to": 3
+              }
+            ]
+          },
+          {
+            "key": "k4",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              { "key": "k2", "type": "bulletList", "attrs": {}, "style": { "indent": 1 } },
+              {
+                "key": "k3",
+                "type": "listItem",
+                "attrs": {},
+                "style": { "marker": { "kind": "bullet" } }
+              }
+            ],
+            "lead": 0,
+            "kind": "text",
+            "text": "Cat",
+            "runs": [{ "from": 0, "to": 1, "marks": [{ "type": "bold" }] }],
+            "atoms": [],
+            "code": false,
+            "decorations": [
+              { "id": "m2", "group": "find", "type": "match", "attrs": {}, "from": 0, "to": 1 }
+            ]
+          },
+          "k6",
+          {
+            "key": "k7",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "cats",
+            "runs": [],
+            "atoms": [],
+            "code": false,
+            "decorations": [
+              { "id": "m3", "group": "find", "type": "match", "attrs": {}, "from": 0, "to": 1 }
+            ]
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 0 },
+          "head": { "block": "k1", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null,
+        "find": {
+          "query": "c",
+          "count": 3,
+          "current": 0,
+          "at": { "anchor": { "block": "k1", "offset": 2 }, "head": { "block": "k1", "offset": 3 } }
+        }
+      }
+    },
+    {
+      "do": "decorate",
+      "group": "find",
+      "find": { "query": "cat" },
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "a cat",
+            "runs": [],
+            "atoms": [],
+            "code": false,
+            "decorations": [
+              {
+                "id": "m4",
+                "group": "find",
+                "type": "match",
+                "attrs": { "current": true },
+                "from": 2,
+                "to": 5
+              }
+            ]
+          },
+          {
+            "key": "k4",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              { "key": "k2", "type": "bulletList", "attrs": {}, "style": { "indent": 1 } },
+              {
+                "key": "k3",
+                "type": "listItem",
+                "attrs": {},
+                "style": { "marker": { "kind": "bullet" } }
+              }
+            ],
+            "lead": 0,
+            "kind": "text",
+            "text": "Cat",
+            "runs": [{ "from": 0, "to": 1, "marks": [{ "type": "bold" }] }],
+            "atoms": [],
+            "code": false,
+            "decorations": [
+              { "id": "m5", "group": "find", "type": "match", "attrs": {}, "from": 0, "to": 3 }
+            ]
+          },
+          "k6",
+          {
+            "key": "k7",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "cats",
+            "runs": [],
+            "atoms": [],
+            "code": false,
+            "decorations": [
+              { "id": "m6", "group": "find", "type": "match", "attrs": {}, "from": 0, "to": 3 }
+            ]
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 0 },
+          "head": { "block": "k1", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null,
+        "find": {
+          "query": "cat",
+          "count": 3,
+          "current": 0,
+          "at": { "anchor": { "block": "k1", "offset": 2 }, "head": { "block": "k1", "offset": 5 } }
+        }
+      }
+    },
+    {
+      "do": "decorate",
+      "group": "find",
+      "find": { "step": 1 },
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "a cat",
+            "runs": [],
+            "atoms": [],
+            "code": false,
+            "decorations": [
+              { "id": "m4", "group": "find", "type": "match", "attrs": {}, "from": 2, "to": 5 }
+            ]
+          },
+          {
+            "key": "k4",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              { "key": "k2", "type": "bulletList", "attrs": {}, "style": { "indent": 1 } },
+              {
+                "key": "k3",
+                "type": "listItem",
+                "attrs": {},
+                "style": { "marker": { "kind": "bullet" } }
+              }
+            ],
+            "lead": 0,
+            "kind": "text",
+            "text": "Cat",
+            "runs": [{ "from": 0, "to": 1, "marks": [{ "type": "bold" }] }],
+            "atoms": [],
+            "code": false,
+            "decorations": [
+              {
+                "id": "m5",
+                "group": "find",
+                "type": "match",
+                "attrs": { "current": true },
+                "from": 0,
+                "to": 3
+              }
+            ]
+          },
+          "k6",
+          "k7"
+        ],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 0 },
+          "head": { "block": "k1", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null,
+        "find": {
+          "query": "cat",
+          "count": 3,
+          "current": 1,
+          "at": { "anchor": { "block": "k4", "offset": 0 }, "head": { "block": "k4", "offset": 3 } }
+        }
+      }
+    },
+    {
+      "do": "decorate",
+      "group": "find",
+      "find": { "step": 1 },
+      "expect": {
+        "blocks": [
+          "k1",
+          {
+            "key": "k4",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              { "key": "k2", "type": "bulletList", "attrs": {}, "style": { "indent": 1 } },
+              {
+                "key": "k3",
+                "type": "listItem",
+                "attrs": {},
+                "style": { "marker": { "kind": "bullet" } }
+              }
+            ],
+            "lead": 0,
+            "kind": "text",
+            "text": "Cat",
+            "runs": [{ "from": 0, "to": 1, "marks": [{ "type": "bold" }] }],
+            "atoms": [],
+            "code": false,
+            "decorations": [
+              { "id": "m5", "group": "find", "type": "match", "attrs": {}, "from": 0, "to": 3 }
+            ]
+          },
+          "k6",
+          {
+            "key": "k7",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "cats",
+            "runs": [],
+            "atoms": [],
+            "code": false,
+            "decorations": [
+              {
+                "id": "m6",
+                "group": "find",
+                "type": "match",
+                "attrs": { "current": true },
+                "from": 0,
+                "to": 3
+              }
+            ]
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 0 },
+          "head": { "block": "k1", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null,
+        "find": {
+          "query": "cat",
+          "count": 3,
+          "current": 2,
+          "at": { "anchor": { "block": "k7", "offset": 0 }, "head": { "block": "k7", "offset": 3 } }
+        }
+      }
+    },
+    {
+      "do": "decorate",
+      "group": "find",
+      "find": { "step": 1 },
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "a cat",
+            "runs": [],
+            "atoms": [],
+            "code": false,
+            "decorations": [
+              {
+                "id": "m4",
+                "group": "find",
+                "type": "match",
+                "attrs": { "current": true },
+                "from": 2,
+                "to": 5
+              }
+            ]
+          },
+          "k4",
+          "k6",
+          {
+            "key": "k7",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "cats",
+            "runs": [],
+            "atoms": [],
+            "code": false,
+            "decorations": [
+              { "id": "m6", "group": "find", "type": "match", "attrs": {}, "from": 0, "to": 3 }
+            ]
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 0 },
+          "head": { "block": "k1", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null,
+        "find": {
+          "query": "cat",
+          "count": 3,
+          "current": 0,
+          "at": { "anchor": { "block": "k1", "offset": 2 }, "head": { "block": "k1", "offset": 5 } }
+        }
+      }
+    },
+    {
+      "do": "decorate",
+      "group": "find",
+      "find": { "step": -1 },
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "a cat",
+            "runs": [],
+            "atoms": [],
+            "code": false,
+            "decorations": [
+              { "id": "m4", "group": "find", "type": "match", "attrs": {}, "from": 2, "to": 5 }
+            ]
+          },
+          "k4",
+          "k6",
+          {
+            "key": "k7",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "cats",
+            "runs": [],
+            "atoms": [],
+            "code": false,
+            "decorations": [
+              {
+                "id": "m6",
+                "group": "find",
+                "type": "match",
+                "attrs": { "current": true },
+                "from": 0,
+                "to": 3
+              }
+            ]
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 0 },
+          "head": { "block": "k1", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null,
+        "find": {
+          "query": "cat",
+          "count": 3,
+          "current": 2,
+          "at": { "anchor": { "block": "k7", "offset": 0 }, "head": { "block": "k7", "offset": 3 } }
+        }
+      }
+    },
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k6", "offset": 3 },
+        "head": { "block": "k6", "offset": 3 }
+      },
+      "expect": {
+        "blocks": ["k1", "k4", "k6", "k7"],
+        "selection": {
+          "anchor": { "block": "k6", "offset": 3 },
+          "head": { "block": "k6", "offset": 3 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null,
+        "find": {
+          "query": "cat",
+          "count": 3,
+          "current": 2,
+          "at": { "anchor": { "block": "k7", "offset": 0 }, "head": { "block": "k7", "offset": 3 } }
+        }
+      }
+    },
+    {
+      "do": "type",
+      "text": " cat",
+      "expect": {
+        "blocks": [
+          "k1",
+          "k4",
+          {
+            "key": "k6",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              { "key": "k2", "type": "bulletList", "attrs": {}, "style": { "indent": 1 } },
+              {
+                "key": "k5",
+                "type": "listItem",
+                "attrs": {},
+                "style": { "marker": { "kind": "bullet" } }
+              }
+            ],
+            "lead": 1,
+            "kind": "text",
+            "text": "dog cat",
+            "runs": [],
+            "atoms": [],
+            "code": false,
+            "decorations": [
+              { "id": "m11", "group": "find", "type": "match", "attrs": {}, "from": 4, "to": 7 }
+            ]
+          },
+          "k7"
+        ],
+        "selection": {
+          "anchor": { "block": "k6", "offset": 7 },
+          "head": { "block": "k6", "offset": 7 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null,
+        "find": {
+          "query": "cat",
+          "count": 4,
+          "current": 3,
+          "at": { "anchor": { "block": "k7", "offset": 0 }, "head": { "block": "k7", "offset": 3 } }
+        }
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "delete", "direction": "backward", "unit": "character" },
+      "expect": {
+        "blocks": [
+          "k1",
+          "k4",
+          {
+            "key": "k6",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              { "key": "k2", "type": "bulletList", "attrs": {}, "style": { "indent": 1 } },
+              {
+                "key": "k5",
+                "type": "listItem",
+                "attrs": {},
+                "style": { "marker": { "kind": "bullet" } }
+              }
+            ],
+            "lead": 1,
+            "kind": "text",
+            "text": "dog ca",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k7"
+        ],
+        "selection": {
+          "anchor": { "block": "k6", "offset": 6 },
+          "head": { "block": "k6", "offset": 6 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null,
+        "find": {
+          "query": "cat",
+          "count": 3,
+          "current": 2,
+          "at": { "anchor": { "block": "k7", "offset": 0 }, "head": { "block": "k7", "offset": 3 } }
+        }
+      }
+    },
+    {
+      "do": "decorate",
+      "group": "find",
+      "find": { "close": true },
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "a cat",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          {
+            "key": "k4",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              { "key": "k2", "type": "bulletList", "attrs": {}, "style": { "indent": 1 } },
+              {
+                "key": "k3",
+                "type": "listItem",
+                "attrs": {},
+                "style": { "marker": { "kind": "bullet" } }
+              }
+            ],
+            "lead": 0,
+            "kind": "text",
+            "text": "Cat",
+            "runs": [{ "from": 0, "to": 1, "marks": [{ "type": "bold" }] }],
+            "atoms": [],
+            "code": false
+          },
+          "k6",
+          {
+            "key": "k7",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "cats",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k6", "offset": 6 },
+          "head": { "block": "k6", "offset": 6 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    }
+  ]
+}

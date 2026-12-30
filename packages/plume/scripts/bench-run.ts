@@ -1,8 +1,6 @@
 // Runs in Bun and in a bare JavaScript engine (JavaScriptCore's `jsc`), so no imports from
 // outside the engine and no globals beyond the language.
-import { Schema } from "prosemirror-model";
-
-import { Session, standardPreset } from "../src/index";
+import { createHost, Session, standardPreset, standardSchema, TextModel } from "../src/index";
 import type { Intent } from "../src/index";
 
 declare const preciseTime: (() => number) | undefined;
@@ -12,19 +10,10 @@ const now =
   typeof preciseTime === "function" ? () => preciseTime() * 1000 : () => performance.now();
 const say = typeof print === "function" ? print : (line: string) => console.log(line);
 
-const schema = new Schema({
-  nodes: {
-    doc: { content: "block+" },
-    paragraph: { group: "block", content: "inline*" },
-    heading: { group: "block", content: "inline*", attrs: { level: { default: 1 } } },
-    bulletList: { group: "block", content: "listItem+" },
-    listItem: { content: "paragraph block*" },
-    text: { group: "inline" },
-    hardBreak: { group: "inline", inline: true },
-  },
-  marks: { bold: {}, italic: {} },
-});
+// The schema a host gets when it sends none, so the host is measured on the same document.
+const schema = standardSchema;
 
+// Top-level nodes; with the lists' items that is 6,358 blocks.
 const BLOCKS = 5000;
 const SENTENCE = "The quick brown fox jumps over the lazy dog and keeps on running. ";
 
@@ -70,10 +59,35 @@ function measure(name: string, budget: number, times: number, run: (index: numbe
 
 export function run() {
   const doc = document();
+  const preset = standardPreset(schema);
   let session!: Session;
   measure("open 5,000 blocks", 100, 5, () => {
-    session = new Session({ ...standardPreset(schema), schema, doc, mac: true });
+    session = new Session({ ...preset, schema, doc, mac: true });
     session.snapshot();
+  });
+  // What a native app pays to open, in parts: JSON in, the ProseMirror document, the text
+  // model, the snapshot as JSON out. The budget is for the whole.
+  const config = JSON.stringify({ doc: doc.toJSON(), mac: true });
+  const host = createHost();
+  measure("  host: open, in all", 100, 5, () => {
+    host.close(JSON.parse(host.open(config)).id);
+  });
+  let parsed!: { doc: unknown };
+  measure("  JSON.parse", 100, 5, () => {
+    parsed = JSON.parse(config);
+  });
+  measure("  document from JSON", 100, 5, () => {
+    schema.nodeFromJSON(parsed.doc);
+  });
+  measure("  text model", 100, 5, () => {
+    new TextModel(doc, preset.definitions);
+  });
+  let snapshot!: ReturnType<Session["snapshot"]>;
+  measure("  session and snapshot", 100, 5, () => {
+    snapshot = new Session({ ...preset, schema, doc, mac: true }).snapshot();
+  });
+  measure("  JSON.stringify", 100, 5, () => {
+    JSON.stringify(snapshot);
   });
   const blocks = session.blocks;
   const key = blocks[Math.floor(blocks.length / 2)]!.key;
@@ -91,8 +105,8 @@ export function run() {
   measure("typing a character", 4, 500, (index) => {
     session.dispatch(edit(index % 6 === 5 ? " " : "a"));
   });
-  // Not typing: one frame is the budget. Most of it is ProseMirror finding positions, which
-  // is linear in the number of top-level blocks.
+  // Not typing: one frame is the budget. Most of it is ProseMirror rebuilding the top level of
+  // the document, which is linear in the number of top-level blocks.
   measure("Return, then Backspace", 16, 200, (index) => {
     session.dispatch(
       index % 2 ? { type: "delete", direction: "backward", unit: "character" } : { type: "split" },
@@ -101,5 +115,16 @@ export function run() {
   measure("moving the caret", 4, 500, (index) => {
     const point = { block: key, offset: index % 40 };
     session.dispatch({ type: "select", anchor: point, head: point });
+  });
+  // Every heading marked, as a find for "Section" would: each keystroke maps them all.
+  const found: { id: string; type: string; from: number; to: number }[] = [];
+  session.state.doc.forEach((node, pos) => {
+    if (node.type.name === "heading") {
+      found.push({ id: String(pos), type: "match", from: pos + 1, to: pos + 8 });
+    }
+  });
+  session.setDecorations("find", found);
+  measure(`typing, ${found.length} decorations`, 4, 500, (index) => {
+    session.dispatch(edit(index % 6 === 5 ? " " : "a"));
   });
 }

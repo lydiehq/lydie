@@ -1,0 +1,867 @@
+{
+  "title": "home",
+  "version": 1,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "state": {
+      "$ref": "#/$defs/HomeState"
+    },
+    "action": {
+      "$ref": "#/$defs/HomeAction"
+    },
+    "effect": {
+      "$ref": "#/$defs/HomeEffect"
+    }
+  },
+  "required": [
+    "state",
+    "action",
+    "effect"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "HomeState": {
+      "type": "object",
+      "properties": {
+        "phase": {
+          "description": "Syncing: a workspace whose pages are still to come for the first time.",
+          "$ref": "#/$defs/HomePhase"
+        },
+        "message": {
+          "default": null,
+          "description": "In place of the pages: empty, syncing and failed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "notice": {
+          "default": null,
+          "description": "Over the pages, only when something is wrong.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HomeNotice"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "inbox": {
+          "default": null,
+          "description": "Null where nobody else is.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HomeInbox"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "canSwitch": {
+          "type": "boolean",
+          "description": "Whether there are workspaces to go to."
+        },
+        "sections": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HomeSection"
+          }
+        },
+        "menus": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RowMenu"
+          },
+          "description": "What the rows offer, each menu once."
+        }
+      },
+      "required": [
+        "phase",
+        "message",
+        "title",
+        "notice",
+        "inbox",
+        "canSwitch",
+        "sections",
+        "menus"
+      ],
+      "additionalProperties": false
+    },
+    "HomePhase": {
+      "type": "string",
+      "enum": [
+        "loading",
+        "ready",
+        "empty",
+        "syncing",
+        "failed"
+      ]
+    },
+    "HomeNotice": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "pressable": {
+          "type": "boolean",
+          "description": "`openNotice` leads to what can be done about it."
+        }
+      },
+      "required": [
+        "text",
+        "pressable"
+      ],
+      "additionalProperties": false
+    },
+    "HomeInbox": {
+      "type": "object",
+      "properties": {
+        "unread": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "badge": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "unread",
+        "badge"
+      ],
+      "additionalProperties": false
+    },
+    "HomeSection": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "description": "Jump: beside each other, not below. Only in `pages` has a page its place.",
+          "$ref": "#/$defs/HomeSectionKind"
+        },
+        "title": {
+          "default": null,
+          "description": "Null: one list alone needs no heading.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "collapsed": {
+          "type": "boolean"
+        },
+        "canAdd": {
+          "type": "boolean"
+        },
+        "canArrange": {
+          "type": "boolean",
+          "description": "Whether pages can be put at its top level."
+        },
+        "message": {
+          "default": null,
+          "description": "In place of the pages where there are none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HomeEntry"
+          },
+          "description": "As they are drawn; empty while it is collapsed."
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "title",
+        "collapsed",
+        "canAdd",
+        "canArrange",
+        "message",
+        "entries"
+      ],
+      "additionalProperties": false
+    },
+    "HomeSectionKind": {
+      "type": "string",
+      "enum": [
+        "jump",
+        "favorites",
+        "pages"
+      ]
+    },
+    "HomeEntry": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "page"
+            },
+            "id": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "icon": {
+              "default": null,
+              "description": "As the page has it: an emoji, or `set:name:color`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "page": {
+              "$ref": "#/$defs/PageKind"
+            },
+            "depth": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991,
+              "description": "How many pages above it are in the same section."
+            },
+            "expanded": {
+              "default": null,
+              "description": "Null: there is nothing in it to show.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "menu": {
+              "default": null,
+              "description": "Which of the State's `menus` a hold and a swipe offer; what is chosen goes to the screen `rowActions`. Null: none, or not known yet.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "title",
+            "icon",
+            "page",
+            "depth",
+            "expanded",
+            "menu"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "more"
+            },
+            "id": {
+              "type": "string"
+            },
+            "depth": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991,
+              "description": "Of the pages `showMore` adds."
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "depth"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "PageKind": {
+      "type": "string",
+      "enum": [
+        "page",
+        "collection",
+        "row"
+      ]
+    },
+    "RowMenu": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The `menu` of the rows that offer this."
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PageMenuItem"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "actions"
+      ],
+      "additionalProperties": false
+    },
+    "PageMenuItem": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/PageMenuActionId"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ],
+      "additionalProperties": false
+    },
+    "PageMenuActionId": {
+      "type": "string",
+      "enum": [
+        "open",
+        "new-inside",
+        "rename",
+        "duplicate",
+        "favorite",
+        "move",
+        "copy-link",
+        "trash"
+      ]
+    },
+    "HomeAction": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "toggleSection"
+            },
+            "section": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "section"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "togglePage"
+            },
+            "page": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "page"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "showMore"
+            },
+            "entry": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "entry"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "pressPage"
+            },
+            "page": {
+              "type": "string",
+              "description": "A finger is on it, which may open it."
+            }
+          },
+          "required": [
+            "type",
+            "page"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "openPage"
+            },
+            "page": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "page"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "newPage"
+            },
+            "section": {
+              "default": null,
+              "description": "Null: where new pages go.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "section"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "dropPage"
+            },
+            "page": {
+              "type": "string"
+            },
+            "section": {
+              "type": "string"
+            },
+            "parent": {
+              "default": null,
+              "description": "Null: the section's top level.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "before": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "after": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "page",
+            "section",
+            "parent",
+            "before",
+            "after"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "stepPage"
+            },
+            "page": {
+              "type": "string"
+            },
+            "by": {
+              "description": "Past the page beside it.",
+              "$ref": "#/$defs/Step"
+            }
+          },
+          "required": [
+            "type",
+            "page",
+            "by"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "undoStep"
+            },
+            "step": {
+              "type": "string",
+              "description": "Of the toast's `undo`."
+            }
+          },
+          "required": [
+            "type",
+            "step"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "answer"
+            },
+            "ask": {
+              "type": "string"
+            },
+            "yes": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "ask",
+            "yes"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "openNotice"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "openInbox"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "openTrash"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "openWorkspaces"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Step": {
+      "type": "string",
+      "enum": [
+        "up",
+        "down"
+      ]
+    },
+    "HomeEffect": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "openPage"
+            },
+            "page": {
+              "type": "string"
+            },
+            "isNew": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "page",
+            "isNew"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "preparePage"
+            },
+            "page": {
+              "type": "string",
+              "description": "It may be opened next: read it ahead."
+            }
+          },
+          "required": [
+            "type",
+            "page"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "openInbox"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "openTrash"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "openWorkspaces"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "confirm"
+            },
+            "ask": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "detail": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "confirm": {
+              "type": "string",
+              "description": "What yes is called."
+            },
+            "destructive": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "ask",
+            "message",
+            "detail",
+            "confirm",
+            "destructive"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "toast"
+            },
+            "style": {
+              "$ref": "#/$defs/ToastStyle"
+            },
+            "message": {
+              "type": "string"
+            },
+            "detail": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "undo": {
+              "default": null,
+              "description": "A button that takes it back: the action `undoStep`, also once the screen has closed.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ToastUndo"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "durationMs": {
+              "default": null,
+              "description": "How long it shows; a screen reader's shows longer.",
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "key": {
+              "default": null,
+              "description": "One that shows and has the same key is replaced in its place.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "style",
+            "message",
+            "detail",
+            "undo",
+            "durationMs",
+            "key"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "haptic"
+            },
+            "style": {
+              "$ref": "#/$defs/HapticStyle"
+            }
+          },
+          "required": [
+            "type",
+            "style"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ToastStyle": {
+      "type": "string",
+      "enum": [
+        "info",
+        "success",
+        "error"
+      ]
+    },
+    "ToastUndo": {
+      "type": "object",
+      "properties": {
+        "step": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "step",
+        "label"
+      ],
+      "additionalProperties": false
+    },
+    "HapticStyle": {
+      "type": "string",
+      "enum": [
+        "selection",
+        "light",
+        "success"
+      ]
+    }
+  }
+}

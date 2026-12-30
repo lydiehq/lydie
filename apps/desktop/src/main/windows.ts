@@ -113,7 +113,7 @@ const OVERLAY_INSET_RIGHT = 138;
 function overlayStyle() {
   const dark = nativeTheme.shouldUseDarkColors;
   return dark
-    ? { color: "#121212", symbolColor: "#d4d4d4", height: OVERLAY_HEIGHT }
+    ? { color: "#0b0b0b", symbolColor: "#d4d4d4", height: OVERLAY_HEIGHT }
     : { color: "#faf9f6", symbolColor: "#3f3f3f", height: OVERLAY_HEIGHT };
 }
 
@@ -345,7 +345,7 @@ export class WindowManager {
             // A panel takes the keyboard without bringing Lydie's other windows forward.
             ...(isMac ? { type: "panel" } : {}),
             // `--color-elevated` in each theme.
-            backgroundColor: dark ? "#212121" : "#fffefc",
+            backgroundColor: dark ? "#1a1a1a" : "#fffefc",
           }
         : {
             ...visibleBounds(saved),
@@ -353,7 +353,7 @@ export class WindowManager {
             minHeight: 360,
             // The app shell's gray-100 in each theme (packages/ui/src/styles/dark.css); the
             // renderer applies the saved theme before its first paint.
-            backgroundColor: dark ? "#121212" : "#faf9f6",
+            backgroundColor: dark ? "#0b0b0b" : "#faf9f6",
             ...(isMac
               ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: TRAFFIC_LIGHTS }
               : {}),

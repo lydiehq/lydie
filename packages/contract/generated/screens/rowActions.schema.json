@@ -1,0 +1,374 @@
+{
+  "title": "rowActions",
+  "version": 1,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "state": {
+      "$ref": "#/$defs/RowActionsState"
+    },
+    "action": {
+      "$ref": "#/$defs/RowActionsAction"
+    },
+    "effect": {
+      "$ref": "#/$defs/RowActionsEffect"
+    }
+  },
+  "required": [
+    "state",
+    "action",
+    "effect"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "RowActionsState": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false,
+      "description": "Nothing of it is drawn."
+    },
+    "RowActionsAction": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "choose"
+            },
+            "page": {
+              "type": "string"
+            },
+            "action": {
+              "description": "Of the row's menu. What it no longer offers does nothing.",
+              "$ref": "#/$defs/PageMenuActionId"
+            }
+          },
+          "required": [
+            "type",
+            "page",
+            "action"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "rename"
+            },
+            "page": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string",
+              "description": "The answer to `askName`."
+            }
+          },
+          "required": [
+            "type",
+            "page",
+            "title"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "answer"
+            },
+            "ask": {
+              "type": "string"
+            },
+            "yes": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "ask",
+            "yes"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "undoStep"
+            },
+            "step": {
+              "type": "string",
+              "description": "Of the toast's `undo`."
+            }
+          },
+          "required": [
+            "type",
+            "step"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "PageMenuActionId": {
+      "type": "string",
+      "enum": [
+        "open",
+        "new-inside",
+        "rename",
+        "duplicate",
+        "favorite",
+        "move",
+        "copy-link",
+        "trash"
+      ]
+    },
+    "RowActionsEffect": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "openPage"
+            },
+            "page": {
+              "type": "string"
+            },
+            "isNew": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "page",
+            "isNew"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "movePage"
+            },
+            "page": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "page"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "askName"
+            },
+            "page": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string",
+              "description": "To start from; empty for one without a name."
+            }
+          },
+          "required": [
+            "type",
+            "page",
+            "title"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "copy"
+            },
+            "text": {
+              "type": "string"
+            },
+            "copied": {
+              "type": "string"
+            },
+            "failed": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "text",
+            "copied",
+            "failed"
+          ],
+          "additionalProperties": false,
+          "description": "Says one or the other as a toast."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "confirm"
+            },
+            "ask": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "detail": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "confirm": {
+              "type": "string",
+              "description": "What yes is called."
+            },
+            "destructive": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "ask",
+            "message",
+            "detail",
+            "confirm",
+            "destructive"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "toast"
+            },
+            "style": {
+              "$ref": "#/$defs/ToastStyle"
+            },
+            "message": {
+              "type": "string"
+            },
+            "detail": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "undo": {
+              "default": null,
+              "description": "A button that takes it back: the action `undoStep`, also once the screen has closed.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ToastUndo"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "durationMs": {
+              "default": null,
+              "description": "How long it shows; a screen reader's shows longer.",
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "key": {
+              "default": null,
+              "description": "One that shows and has the same key is replaced in its place.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "style",
+            "message",
+            "detail",
+            "undo",
+            "durationMs",
+            "key"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "haptic"
+            },
+            "style": {
+              "$ref": "#/$defs/HapticStyle"
+            }
+          },
+          "required": [
+            "type",
+            "style"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ToastStyle": {
+      "type": "string",
+      "enum": [
+        "info",
+        "success",
+        "error"
+      ]
+    },
+    "ToastUndo": {
+      "type": "object",
+      "properties": {
+        "step": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "step",
+        "label"
+      ],
+      "additionalProperties": false
+    },
+    "HapticStyle": {
+      "type": "string",
+      "enum": [
+        "selection",
+        "light",
+        "success"
+      ]
+    }
+  }
+}

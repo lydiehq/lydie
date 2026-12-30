@@ -1,0 +1,73 @@
+{
+  "expect": "text waits for a restart",
+  "seed": 30003023,
+  "devices": [
+    {
+      "user": "ada",
+      "skew": 0
+    }
+  ],
+  "steps": [
+    {
+      "after": 0,
+      "device": 0,
+      "act": {
+        "do": "create",
+        "under": null,
+        "isPrivate": true
+      }
+    },
+    {
+      "after": 0,
+      "device": 0,
+      "act": {
+        "do": "type",
+        "page": 0,
+        "at": 0.248,
+        "onNewLine": false
+      }
+    },
+    {
+      "after": 1000,
+      "device": 0,
+      "act": {
+        "do": "offline"
+      }
+    },
+    {
+      "after": 0,
+      "device": 0,
+      "act": {
+        "do": "type",
+        "page": 0,
+        "at": 0.481,
+        "onNewLine": false
+      }
+    },
+    {
+      "after": 10,
+      "device": 0,
+      "act": {
+        "do": "disk full",
+        "times": 3
+      }
+    },
+    {
+      "after": 0,
+      "device": 0,
+      "act": {
+        "do": "online"
+      }
+    },
+    {
+      "after": 955,
+      "device": 0,
+      "act": {
+        "do": "type",
+        "page": 0,
+        "at": 0.377,
+        "onNewLine": true
+      }
+    }
+  ]
+}

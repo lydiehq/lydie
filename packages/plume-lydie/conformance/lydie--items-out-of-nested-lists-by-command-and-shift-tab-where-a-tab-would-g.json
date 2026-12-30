@@ -1,0 +1,489 @@
+{
+  "name": "items out of nested lists: by command, and Shift-Tab where a tab would go",
+  "schema": "lydie",
+  "preset": {},
+  "doc": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "bulletList",
+        "content": [
+          {
+            "type": "listItem",
+            "content": [
+              { "type": "paragraph", "content": [{ "type": "text", "text": "a" }] },
+              {
+                "type": "bulletList",
+                "content": [
+                  {
+                    "type": "listItem",
+                    "content": [
+                      { "type": "paragraph", "content": [{ "type": "text", "text": "b" }] },
+                      {
+                        "type": "bulletList",
+                        "content": [
+                          {
+                            "type": "listItem",
+                            "content": [
+                              { "type": "paragraph", "content": [{ "type": "text", "text": "c" }] }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      { "type": "paragraph", "content": [{ "type": "text", "text": "text" }] }
+    ]
+  },
+  "start": {
+    "blocks": [
+      {
+        "key": "k3",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [
+          { "key": "k1", "type": "bulletList", "attrs": {}, "style": { "indent": 1 } },
+          {
+            "key": "k2",
+            "type": "listItem",
+            "attrs": {},
+            "style": { "marker": { "kind": "bullet" } }
+          }
+        ],
+        "lead": 0,
+        "kind": "text",
+        "text": "a",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      },
+      {
+        "key": "k6",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [
+          { "key": "k1", "type": "bulletList", "attrs": {}, "style": { "indent": 1 } },
+          {
+            "key": "k2",
+            "type": "listItem",
+            "attrs": {},
+            "style": { "marker": { "kind": "bullet" } }
+          },
+          { "key": "k4", "type": "bulletList", "attrs": {}, "style": { "indent": 1 } },
+          {
+            "key": "k5",
+            "type": "listItem",
+            "attrs": {},
+            "style": { "marker": { "kind": "bullet" } }
+          }
+        ],
+        "lead": 2,
+        "kind": "text",
+        "text": "b",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      },
+      {
+        "key": "k9",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [
+          { "key": "k1", "type": "bulletList", "attrs": {}, "style": { "indent": 1 } },
+          {
+            "key": "k2",
+            "type": "listItem",
+            "attrs": {},
+            "style": { "marker": { "kind": "bullet" } }
+          },
+          { "key": "k4", "type": "bulletList", "attrs": {}, "style": { "indent": 1 } },
+          {
+            "key": "k5",
+            "type": "listItem",
+            "attrs": {},
+            "style": { "marker": { "kind": "bullet" } }
+          },
+          { "key": "k7", "type": "bulletList", "attrs": {}, "style": { "indent": 1 } },
+          {
+            "key": "k8",
+            "type": "listItem",
+            "attrs": {},
+            "style": { "marker": { "kind": "bullet" } }
+          }
+        ],
+        "lead": 4,
+        "kind": "text",
+        "text": "c",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      },
+      {
+        "key": "k10",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "text",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      }
+    ],
+    "selection": {
+      "anchor": { "block": "k3", "offset": 0 },
+      "head": { "block": "k3", "offset": 0 }
+    },
+    "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+    "composing": null
+  },
+  "steps": [
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k9", "offset": 1 },
+        "head": { "block": "k9", "offset": 1 }
+      },
+      "expect": {
+        "blocks": ["k3", "k6", "k9", "k10"],
+        "selection": {
+          "anchor": { "block": "k9", "offset": 1 },
+          "head": { "block": "k9", "offset": 1 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "command", "name": "outdent" },
+      "expect": {
+        "blocks": [
+          "k3",
+          "k6",
+          {
+            "key": "k12",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              { "key": "k1", "type": "bulletList", "attrs": {}, "style": { "indent": 1 } },
+              {
+                "key": "k2",
+                "type": "listItem",
+                "attrs": {},
+                "style": { "marker": { "kind": "bullet" } }
+              },
+              { "key": "k4", "type": "bulletList", "attrs": {}, "style": { "indent": 1 } },
+              {
+                "key": "k11",
+                "type": "listItem",
+                "attrs": {},
+                "style": { "marker": { "kind": "bullet" } }
+              }
+            ],
+            "lead": 3,
+            "kind": "text",
+            "text": "c",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k10"
+        ],
+        "selection": {
+          "anchor": { "block": "k12", "offset": 1 },
+          "head": { "block": "k12", "offset": 1 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "command", "name": "outdent" },
+      "expect": {
+        "blocks": [
+          "k3",
+          "k6",
+          {
+            "key": "k14",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              { "key": "k1", "type": "bulletList", "attrs": {}, "style": { "indent": 1 } },
+              {
+                "key": "k13",
+                "type": "listItem",
+                "attrs": {},
+                "style": { "marker": { "kind": "bullet" } }
+              }
+            ],
+            "lead": 1,
+            "kind": "text",
+            "text": "c",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k10"
+        ],
+        "selection": {
+          "anchor": { "block": "k14", "offset": 1 },
+          "head": { "block": "k14", "offset": 1 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "command", "name": "indent" },
+      "expect": {
+        "blocks": [
+          "k3",
+          "k6",
+          {
+            "key": "k16",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              { "key": "k1", "type": "bulletList", "attrs": {}, "style": { "indent": 1 } },
+              {
+                "key": "k2",
+                "type": "listItem",
+                "attrs": {},
+                "style": { "marker": { "kind": "bullet" } }
+              },
+              { "key": "k4", "type": "bulletList", "attrs": {}, "style": { "indent": 1 } },
+              {
+                "key": "k15",
+                "type": "listItem",
+                "attrs": {},
+                "style": { "marker": { "kind": "bullet" } }
+              }
+            ],
+            "lead": 3,
+            "kind": "text",
+            "text": "c",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k10"
+        ],
+        "selection": {
+          "anchor": { "block": "k16", "offset": 1 },
+          "head": { "block": "k16", "offset": 1 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k6", "offset": 1 },
+        "head": { "block": "k6", "offset": 1 }
+      },
+      "expect": {
+        "blocks": ["k3", "k6", "k16", "k10"],
+        "selection": {
+          "anchor": { "block": "k6", "offset": 1 },
+          "head": { "block": "k6", "offset": 1 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "key", "key": "Shift-Tab" },
+      "expect": {
+        "blocks": [
+          "k3",
+          {
+            "key": "k18",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              { "key": "k1", "type": "bulletList", "attrs": {}, "style": { "indent": 1 } },
+              {
+                "key": "k17",
+                "type": "listItem",
+                "attrs": {},
+                "style": { "marker": { "kind": "bullet" } }
+              }
+            ],
+            "lead": 1,
+            "kind": "text",
+            "text": "b",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          {
+            "key": "k21",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              { "key": "k1", "type": "bulletList", "attrs": {}, "style": { "indent": 1 } },
+              {
+                "key": "k17",
+                "type": "listItem",
+                "attrs": {},
+                "style": { "marker": { "kind": "bullet" } }
+              },
+              { "key": "k19", "type": "bulletList", "attrs": {}, "style": { "indent": 1 } },
+              {
+                "key": "k20",
+                "type": "listItem",
+                "attrs": {},
+                "style": { "marker": { "kind": "bullet" } }
+              }
+            ],
+            "lead": 2,
+            "kind": "text",
+            "text": "c",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k10"
+        ],
+        "selection": {
+          "anchor": { "block": "k18", "offset": 1 },
+          "head": { "block": "k18", "offset": 1 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k10", "offset": 2 },
+        "head": { "block": "k10", "offset": 2 }
+      },
+      "expect": {
+        "blocks": ["k3", "k18", "k21", "k10"],
+        "selection": {
+          "anchor": { "block": "k10", "offset": 2 },
+          "head": { "block": "k10", "offset": 2 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "key", "key": "Tab" },
+      "expect": {
+        "blocks": [
+          "k3",
+          "k18",
+          "k21",
+          {
+            "key": "k10",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "te\txt",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k10", "offset": 3 },
+          "head": { "block": "k10", "offset": 3 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "key", "key": "Shift-Tab" },
+      "expect": {
+        "blocks": [
+          "k3",
+          "k18",
+          "k21",
+          {
+            "key": "k10",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "text",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k10", "offset": 2 },
+          "head": { "block": "k10", "offset": 2 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "key", "key": "Shift-Tab" },
+      "expect": {
+        "blocks": ["k3", "k18", "k21", "k10"],
+        "selection": {
+          "anchor": { "block": "k10", "offset": 2 },
+          "head": { "block": "k10", "offset": 2 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": false,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    }
+  ]
+}

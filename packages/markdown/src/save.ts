@@ -5,12 +5,21 @@ import type { Node } from "prosemirror-model";
 import { align } from "./align";
 import { deepEqual, editYaml, serializeFrontmatter, splitFrontmatter } from "./frontmatter";
 import type { Properties } from "./frontmatter";
+import type { Defined } from "./linear";
 import { fingerprint, importDoc, normalizeForMarkdown } from "./normalize";
 import type { DocInput } from "./normalize";
-import { cached, parse, parseAll, parseFragment, rememberParse } from "./parse";
+import {
+  cached,
+  definitionsOf,
+  mayDefine,
+  parse,
+  parseAll,
+  parseFragment,
+  rememberParse,
+} from "./parse";
 import type { ParseResult, Span } from "./parse";
 import { assemble } from "./reparse";
-import type { Part } from "./reparse";
+import type { ItemPart, Part } from "./reparse";
 import { schema } from "./schema";
 import {
   blankSeparator,
@@ -158,7 +167,14 @@ function frontmatterText(original: ParseResult, properties: Properties | null | 
 // byte for byte, standing for an unchanged block; seams[i] (between pieces i - 1 and i) is clean
 // when those are consecutive original blocks with their original gap.
 export type Layout = {
-  pieces: Array<{ orig: number | null; from: number; to: number; clean: boolean }>;
+  pieces: Array<{
+    orig: number | null;
+    from: number;
+    to: number;
+    clean: boolean;
+    // Of a list that was spliced itself: its items, with offsets in the list.
+    items?: Layout;
+  }>;
   seams: boolean[];
 };
 
@@ -171,8 +187,8 @@ export type Layout = {
 // blocks after it up to the next change. Parsing from the clean neighbour before a run therefore
 // starts in the state the whole parse has there; the run's text decides how it reads; and the
 // clean neighbour after it, read as the same block, closes the run off from what follows. The
-// exceptions are document-wide: link reference and footnote definitions (any `]:` sends the
-// save to the full check), and frontmatter (checked on its own). Both ends of a run must be at a
+// exceptions are document-wide: link reference and footnote definitions (the run is read with all there
+// are, and a change that may be to one goes to the full check), and frontmatter (checked on its own). Both ends of a run must be at a
 // line start, which embeds on one line are not.
 export function verifyRegions(
   original: ParseResult,
@@ -186,15 +202,38 @@ export function verifyRegions(
   const n = pieces.length;
   const kids = original.body.children;
   if (n === 0 || n !== edited.childCount || !kids) return null;
-  if (source.includes("]:", bodyStart)) return null;
+  const defined = definitionsOf(original);
+  if (!defined) return null;
   const frontmatter = splitFrontmatter(source);
   const start = frontmatter ? frontmatter.to : source.startsWith("\uFEFF") ? 1 : 0;
   if (start !== bodyStart) return null;
   if (!deepEqual(frontmatter?.properties ?? {}, properties ?? {})) return null;
 
+  // A definition that came or went counts for all of the text.
+  const kept = new Set<number>();
+  for (const { orig, from, to, clean } of pieces)
+    if (clean) kept.add(orig!);
+    else if (mayDefine(source.slice(bodyStart + from, bodyStart + to))) return null;
+  for (let k = 0; kept.size < kids.length && k < kids.length; k++)
+    if (!kept.has(k) && mayDefine(original.source.slice(kids[k]!.from, kids[k]!.to))) return null;
+
+  const isEol = (c: string | undefined) => c === "\n" || c === "\r";
+  // The parts of a changed list around the items that changed, in place of all of it.
+  const lists = new Map<number, ItemPart[]>();
+  for (let k = 0; k < n; k++) {
+    const { orig, from, items, clean } = pieces[k]!;
+    const isAlone = k === 0 || seams[k];
+    if (clean || !items || orig === null || !isAlone || (k + 1 < n && !seams[k + 1])) continue;
+    const at = bodyStart + from;
+    const list = original.doc.child(orig);
+    const args = [items, source, at, edited.child(k), list, defined] as const;
+    const parts = itemsAround(original.source, kids[orig]!, ...args);
+    if (parts) lists.set(k, parts);
+  }
+
   // Runs of pieces to parse: the changed ones and both sides of a changed seam, plus a clean
   // neighbour each side (one that is not needed is clean, and so are its seams).
-  const need = pieces.map((p) => !p.clean);
+  const need = pieces.map((p, k) => !p.clean && !lists.has(k));
   for (let i = 1; i < n; i++) if (!seams[i]) need[i - 1] = need[i] = true;
   const runs: Array<[number, number]> = [];
   for (let k = 0; k < n; k++) {
@@ -210,14 +249,13 @@ export function verifyRegions(
   }
 
   const bodyLength = source.length - bodyStart;
-  const isEol = (c: string | undefined) => c === "\n" || c === "\r";
   const parsedRuns = new Map<number, { run: ParseResult; at: number; end: number }>();
   for (const [s, e] of runs) {
     const from = s === 0 ? 0 : pieces[s]!.from;
     const to = e === n - 1 ? bodyLength : pieces[e]!.to;
     if (from > 0 && !isEol(source[bodyStart + from - 1])) return null;
     if (to < bodyLength && !isEol(source[bodyStart + to])) return null;
-    const run = parseFragment(source.slice(bodyStart + from, bodyStart + to));
+    const run = parseFragment(source.slice(bodyStart + from, bodyStart + to), defined);
     const spans = run.body.children;
     if (!spans || spans.length !== e - s + 1) return null;
     const doc = normalized(run.doc);
@@ -234,12 +272,81 @@ export function verifyRegions(
     if (parsedRun) {
       parts.push(parsedRun);
       i = parsedRun.end;
+    } else if (lists.has(i)) {
+      parts.push({ block: pieces[i]!.orig!, items: lists.get(i)! });
     } else {
       const orig = pieces[i]!.orig!;
       parts.push({ block: orig, by: bodyStart + pieces[i]!.from - kids[orig]!.from });
     }
   }
   return assemble(original, source, frontmatter, bodyStart, parts);
+}
+
+// The same for a list's items: each run of changed ones is parsed with a clean one on both sides, as a list
+// of its own. An item that starts its line starts as it did, whatever is before it in the list, and closes
+// what the one before it left open. Null where the first or the last changed, whose neighbours are blocks,
+// or where the list may be of another kind for the change.
+function itemsAround(
+  before: string,
+  span: Span,
+  { pieces, seams }: Layout,
+  source: string,
+  at: number,
+  edited: Node,
+  list: Node,
+  defined: Defined,
+): ItemPart[] | null {
+  const n = pieces.length;
+  const kids = span.children!;
+  // Few are as soon read with the rest.
+  if (n < 8 || n !== edited.childCount || !pieces[0]!.clean || !pieces[n - 1]!.clean) return null;
+  // One that went from either end leaves no seam.
+  if (pieces[0]!.orig !== 0 || pieces[n - 1]!.orig !== kids.length - 1) return null;
+  if (edited.type !== list.type || !deepEqual(edited.attrs, list.attrs)) return null;
+  const parts: ItemPart[] = [];
+  const move = (k: number): ItemPart => {
+    const item = pieces[k]!.orig!;
+    return { item, by: at + pieces[k]!.from - kids[item]!.from };
+  };
+  const isNeeded = (k: number) => !pieces[k]!.clean || !seams[k];
+  let k = 1;
+  parts.push(move(0));
+  while (k < n) {
+    if (!isNeeded(k)) {
+      parts.push(move(k++));
+      continue;
+    }
+    const s = k - 1;
+    let e = k;
+    while (e < n && (isNeeded(e) || !pieces[e]!.clean)) e++;
+    // Up to a clean one whose seam to the one before it is clean too: that one was read, or is this run's.
+    if (e === n) return null;
+    const from = at + pieces[s]!.from;
+    const to = at + pieces[e]!.to;
+    const isLineStart = (c: string | undefined) => c === undefined || c === "\n" || c === "\r";
+    if (!isLineStart(source[from - 1]) || !isLineStart(source[to])) return null;
+    const run = parseFragment(source.slice(from, to), defined);
+    const read = run.doc.firstChild!;
+    if (run.doc.childCount !== 1 || read.type !== list.type) return null;
+    if (run.body.children?.[0]?.children?.length !== e - s + 1) return null;
+    const items = normalized(run.doc).firstChild!;
+    if (items.childCount !== e - s + 1) return null;
+    for (let j = 0; j < items.childCount; j++)
+      if (fingerprint(items.child(j)) !== fingerprint(edited.child(s + j))) return null;
+    // The list's own hint is how its last checked item is checked.
+    const was = before.slice(kids[pieces[s]!.orig!]!.from, kids[pieces[e]!.orig!]!.to);
+    if (/\[[xX]\]/.test(was + source.slice(from, to))) {
+      const { check } = span.hints ?? {};
+      const other = check === "x" ? "[X]" : "[x]";
+      if (run.body.children[0]!.hints?.check !== check) return null;
+      if (before.slice(span.from, span.to).includes(other)) return null;
+    }
+    parts.pop();
+    parts.push({ run, at: from, list: 0, from: 0, to: e - s });
+    parts.push(move(e));
+    k = e + 1;
+  }
+  return parts;
 }
 
 function body(
@@ -269,7 +376,7 @@ type SpliceCtx = Options & {
   eol: string;
   prefix: string;
   fileStart?: boolean;
-  // Filled for the top level only.
+  // Filled for the top level and the lists in it.
   layout?: Layout;
 };
 
@@ -427,16 +534,20 @@ function spliceContainer(edited: Node, orig: Node, span: Span, ctx: SpliceCtx): 
     }
   }
 
+  const inner = new Map<Piece, Layout>();
   // Serialise changed pieces left to right, keeping adjacent lists from merging.
   for (let i = 0; i < pieces.length; i++) {
     const p = pieces[i]!;
     if (p.text !== null) continue;
     if (p.recurse) {
+      const items: Layout | undefined =
+        ctx.layout && isList(p.node) ? { pieces: [], seams: [] } : undefined;
+      if (items) inner.set(p, items);
       p.text = spliceContainer(p.node, orig.child(p.orig!), p.hintSpan!, {
         ...ctx,
         prefix: childPrefix,
         fileStart: false,
-        layout: undefined,
+        layout: items,
       });
       continue;
     }
@@ -511,6 +622,7 @@ function spliceContainer(edited: Node, orig: Node, span: Span, ctx: SpliceCtx): 
         from: out.length,
         to: out.length + p.text!.length,
         clean: p.orig !== null && !changed[i] && origFps[p.orig] === editFps[i],
+        items: inner.get(p),
       });
     }
     out += p.text!;

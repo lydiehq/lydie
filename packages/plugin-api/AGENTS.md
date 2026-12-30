@@ -7,7 +7,7 @@ Licence: MIT.
 
 ## May depend on
 
-`@lydie/contract`, `@lydie/platform`, `@lydie/ui`, `@lydie/editor`. `client/scripts/check-boundaries.ts`
+`@lydie/contract`, `@lydie/platform`, `@lydie/ui`, `@lydie/editor`. `scripts/check-boundaries.ts`
 is authoritative and runs in CI.
 
 ## Rules
@@ -24,10 +24,37 @@ is authoritative and runs in CI.
 - Every user-visible action is an operation defined with `defineOperation` in `@lydie/contract`.
 - Types that back `useSyncExternalStore` use property (arrow) members, not methods.
 
+## What does not need React
+
+`@lydie/plugin-api/core` is everything here that a backend, a native host or another renderer of plugins can use: it is
+type-checked without React, the editor or a page (`tsconfig.portable.json`), as are `/sources` and `@lydie/app`'s backend.
+`/backend`, `/templates`, and `/grid` but for `useStoreSelector` need none of them either. The main entry has all of `core`
+too, so a plugin goes on importing from there.
+
+- **Data** (`core`): the `Backend` and its rows; the hosted services and their operations; `AppCore`, which is `AppApi` without
+  `editor` and `commands()`; and of each contribution its `…Base` (`src/plugin-core.ts`): id, title, order, keybinding, path,
+  what it matches, when it shows and what it runs. `App` is the app its callbacks get, so another renderer gives its own.
+  Also keybindings, dates, search, paths, routes, moving, the trash and who did something.
+- **Said for another renderer** (`core`, types only): `ViewBase.screen`, a `ViewScreen { contract, openWith?(path), def }`. `contract`
+  names the shared screen the view is (`@lydie/contract/screens` has its State, Action and Effect), and `def` is the `ScreenDef`
+  the view's own component uses: `open` gives the driver over `ScreenTools`, `perform` does its Effects on the app. A
+  renderer without React draws the State, dispatches Actions and never needs `component`; it gives the plugin's own app
+  (`appFor`), since `def` is not scoped by the host. The trash and search have one (plugins/trash).
+- **Drawn** (`src/plugin.ts` adds it to the `…Base`): `icon` everywhere is a `ReactNode`. `component` is one of React's in views,
+  sidebar sections, panels, the status bar, settings pages, overlays, the workspace menu, link renderers, document slots, the
+  document tree, the home page and layers, and so are a view's `tabTitle` and a menu item's `submenu`. An importer's
+  `instructions` are too. Every hook, `ContributionBoundary`, `DocumentSlots` and the shared value editors belong here.
+- **The editor's**: `EditorContributions` (TipTap extensions, slash items, selection actions) and `AppApi.editor`. They need
+  ProseMirror as well as React.
+
+So without React a command (but its icon and `choices`), a document menu item (but its `submenu`), a source, and the search
+and order of settings pages work from their `…Base` alone. What has a `component` needs a second way to say what it shows.
+`plugin.ts` stays the definition of each kind: a field that is not drawn goes in its `…Base`, one that is, there.
+
 ## Public API
 
 Entry points. The plugin surface proper: `@lydie/plugin-api` (the block below),
-`@lydie/plugin-api/backend` (types only), `@lydie/plugin-api/ui` (re-exports `@lydie/ui`),
+`@lydie/plugin-api/backend` (types only), `@lydie/plugin-api/core` (above), `@lydie/plugin-api/ui` (re-exports `@lydie/ui`),
 `@lydie/plugin-api/editor` (re-exports `@lydie/editor`). Shared code for the built-in features,
 which changes with them and is not what a third-party plugin should build on:
 `@lydie/plugin-api/databases` (database hooks, shared value editors, the contract's database
@@ -320,6 +347,9 @@ resolvePath(app, "Meta/Templates") → { id, missing };
 //   createMissing(ops, workspaceId, match) in a transaction   // documents by title path
 atTop(backend, workspaceId, parentId) → { beforeId? }   // spread into doc.create: new pages made
 //   from the UI go first among their siblings (as in Notion); doc.create alone appends (API, MCP, CLI)
+confirmMove(app, ids, to) → boolean   // before a move: asks when other people would see the pages, and
+//   rejects with why when it is not allowed. The rule and the words are the phone's too
+//   (`checkMove`, @lydie/contract/screens). `to`: { parentId } or { teamspaceId }. Needs "account"
 createAndOpen(app, (id) => write, openOptions?) → id   // makes a page and opens it: the id is
 //   minted first, so the open starts with the write and the new row is marked (`opening`) in the
 //   frame it paints, not the page that was open. "New document" and the tree's "+" use it
@@ -396,7 +426,7 @@ useImageUrl(src | null) → URL | null, loadImageUrl(backend.attachments, src, o
   // every image whose address comes from content (pages, properties, profiles, lookups): an
   // attachment (id, `attachment:<id>`, API URL) its file, data:/blob:/relative as is, a remote one
   // through the image proxy in a cloud workspace (null until signed), as is in a local one.
-  // client/scripts/image-sources.test.ts fails on code that draws an image without them
+  // scripts/image-sources.test.ts fails on code that draws an image without them
 pageCoverOf(properties) → { cover, position } | null, useCoverUrl(cover, docId) → URL | null (an
   http(s) URL through useImageUrl, else the attachment with that file name; null for a colour or
   gradient)
@@ -428,7 +458,7 @@ useDatabaseView(DatabaseViewParams | null) → ViewWindowState { rows, offset, t
 useViewRows(DatabaseViewParams | null) → ViewRowsState { rows, total, groups, isLoading, error }
   // every row of the view, live, in windows of 1,000 (an edit to any row arrives): the fallback
   // for summaries and chart measures a backend did not compute (formulas, rollups, older backends)
-pageRowViewParams(definition, { title }) → DatabaseViewParams | null   // the view a page's own row
+pageRowViewParams(definition, { id }) → DatabaseViewParams   // the view a page's own row
   // (computed values: relation titles, rollups, formulas) is read from: the properties panel's,
   // and what prefetchDoc starts
 useMembers() → Map<userId, WorkspaceMemberRow>
@@ -544,6 +574,28 @@ useHostedQuery(id, input | null) /* needs "account" */
   // (bound before the first paint when the document is already loaded; waits for the Yjs chunk too)
 src/hosted-operations.ts: generated by @lydie/sdk's scripts/generate.ts (do not edit)
 ```
+
+## Screens (`@lydie/plugin-api/screens`, `src/screens/`)
+
+The screens every platform shares (`packages/contract/src/screens/README.md`) in React, for the built-in plugins: not part of
+the stable plugin surface. It re-exports `@lydie/contract/screens`.
+
+```ts
+useScreen(def: ScreenDef<Open, State, Action, Effect>, open: Open, onPassed?(effect)) → [state, dispatch]   // a driver while
+  // the component is mounted; unchanged parts of `state` are the same objects. `open`: a string or null, another opens another
+ScreenDef { open(open, tools: ScreenTools) → Screen, perform(effect, { app, dispatch, open, isClosed(), pass(effect) }) }
+  // one object per screen, at module level (one per editor for the comments beside it). `perform` outlives the component (a
+  // question or a write can), so it reaches the app; what is only the component's (a field to clear) it hands on with `pass`
+ScreenTools { workspaceId, hosted, writer, reads, newId, wait, app, backend }   // the drivers' ports over `Backend`
+  // (`src/screens/ports.ts`); `writer` records on the tab's undo stack, and who may do what with a list of pages is one query
+pagePlaces(backend, me, opened)   // which section a page stands in, for screens that say where a page is
+showToast(app, effect), askFirst(app, effect, dispatch), unhandled(effect)   // what `perform` does with the shared Effects; its
+  // switch ends in `unhandled`, which the ledger asks for (`scripts/screens/uis.ts`)
+```
+
+The recordings are replayed on the web app by `bun run test:e2e:screens` in apps/web: a screen needs a `Reading` in
+`apps/web/e2e/screens/`. Examples: plugins/trash, plugins/search,
+plugins/account/src/screens.ts, plugins/threads/src/screen.ts.
 
 ## Grid
 

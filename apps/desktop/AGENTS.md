@@ -7,8 +7,8 @@ Stack: Electron 45, electron-vite 6, electron-builder 26, electron-updater 6, @p
 
 ## May depend on
 
-`@lydie/app`, `@lydie/platform`, `@lydie/store`, `@lydie/bridge-fs`, `@lydie/mcp-local` (the embedded
-MCP server), `@lydie/agents` (chats with agents). `client/scripts/check-boundaries.ts` is authoritative and runs in CI.
+`@lydie/app`, `@lydie/platform`, `@lydie/contract`, `@lydie/runtime`, `@lydie/store`, `@lydie/sync`, `@lydie/bridge-fs`, `@lydie/mcp-local` (the embedded
+MCP server), `@lydie/agents` (chats with agents). `scripts/check-boundaries.ts` is authoritative and runs in CI.
 
 ## Layout
 
@@ -603,7 +603,8 @@ then one draft release).
   ends the app once its background check is done. `scripts/packaged-app.ts` is what it shares with
   the smoke test.
 - The UI: the changelog plugin's sidebar footer pill ("Restart to update", or "Update available"
-  linking to the release) and Settings → About's Updates row, both over `app.updater`.
+  linking to the release), its "Check for updates" command and Settings → About's Updates row,
+  all over `app.updater`.
 - Cross-arch packaging: Bun installs only the host's `@parcel/watcher-<os>-<arch>`, so packaging
   the other arch needs `bun install --os=<darwin|win32|linux> --cpu='*'`; `after-pack.ts` keeps
   each app's own. Every native module is a prebuild and the clipper's relay is cross-compiled, so

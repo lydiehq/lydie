@@ -1,0 +1,6 @@
+{"name":"workspace.export: refused","mode":"local","seed":"workspace","steps":[
+{"do":"execute","operation":"workspace.export","input":{"workspaceId":"ws1"},"as":{"scopes":["inbox:write"]},"expect":{"error":{"code":"forbidden","message":"workspace.export requires docs:read"}}},
+{"do":"execute","operation":"workspace.export","input":{},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"workspace.export","input":{"workspaceId":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"workspace.export","input":{"workspaceId":7},"expect":{"error":{"code":"invalid_input"}}}
+]}

@@ -1,0 +1,398 @@
+{
+  "name": "changes from elsewhere during a composition: another block, before it, after it",
+  "schema": "lydie",
+  "preset": {},
+  "doc": {
+    "type": "doc",
+    "content": [
+      { "type": "paragraph", "content": [{ "type": "text", "text": "other" }] },
+      { "type": "paragraph", "content": [{ "type": "text", "text": "mine here" }] },
+      { "type": "paragraph", "content": [{ "type": "text", "text": "last" }] }
+    ]
+  },
+  "start": {
+    "blocks": [
+      {
+        "key": "k1",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "other",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      },
+      {
+        "key": "k2",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "mine here",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      },
+      {
+        "key": "k3",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "last",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      }
+    ],
+    "selection": {
+      "anchor": { "block": "k1", "offset": 0 },
+      "head": { "block": "k1", "offset": 0 }
+    },
+    "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+    "composing": null
+  },
+  "steps": [
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k2", "offset": 5 },
+        "head": { "block": "k2", "offset": 5 }
+      },
+      "expect": {
+        "blocks": ["k1", "k2", "k3"],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 5 },
+          "head": { "block": "k2", "offset": 5 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "compose",
+      "texts": ["k", "か"],
+      "open": true,
+      "expect": {
+        "blocks": [
+          "k1",
+          {
+            "key": "k2",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "mine かhere",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k3"
+        ],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 6 },
+          "head": { "block": "k2", "offset": 6 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": { "block": "k2", "from": 5, "to": 6 },
+        "ruled": null
+      }
+    },
+    {
+      "do": "remote",
+      "steps": [
+        {
+          "stepType": "replace",
+          "from": 1,
+          "to": 1,
+          "slice": { "content": [{ "type": "text", "text": "An" }] }
+        }
+      ],
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "Another",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k2",
+          "k3"
+        ],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 6 },
+          "head": { "block": "k2", "offset": 6 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": { "block": "k2", "from": 5, "to": 6 },
+        "ruled": null
+      }
+    },
+    {
+      "do": "compose",
+      "texts": ["かん"],
+      "open": true,
+      "expect": {
+        "blocks": [
+          "k1",
+          {
+            "key": "k2",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "mine かんhere",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k3"
+        ],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 7 },
+          "head": { "block": "k2", "offset": 7 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": { "block": "k2", "from": 5, "to": 7 },
+        "ruled": null
+      }
+    },
+    {
+      "do": "remote",
+      "steps": [
+        {
+          "stepType": "replace",
+          "from": 10,
+          "to": 10,
+          "slice": { "content": [{ "type": "text", "text": "All " }] }
+        }
+      ],
+      "expect": {
+        "blocks": [
+          "k1",
+          {
+            "key": "k2",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "All mine かんhere",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k3"
+        ],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 11 },
+          "head": { "block": "k2", "offset": 11 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": { "block": "k2", "from": 9, "to": 11 },
+        "ruled": null
+      }
+    },
+    {
+      "do": "compose",
+      "texts": ["かんじ"],
+      "open": true,
+      "expect": {
+        "blocks": [
+          "k1",
+          {
+            "key": "k2",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "All mine かんじhere",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k3"
+        ],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 12 },
+          "head": { "block": "k2", "offset": 12 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": { "block": "k2", "from": 9, "to": 12 },
+        "ruled": null
+      }
+    },
+    {
+      "do": "remote",
+      "steps": [
+        {
+          "stepType": "replace",
+          "from": 26,
+          "to": 26,
+          "slice": { "content": [{ "type": "text", "text": "!" }] }
+        }
+      ],
+      "expect": {
+        "blocks": [
+          "k1",
+          {
+            "key": "k2",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "All mine かんじhere!",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k3"
+        ],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 12 },
+          "head": { "block": "k2", "offset": 12 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": { "block": "k2", "from": 9, "to": 12 },
+        "ruled": null
+      }
+    },
+    {
+      "do": "remote",
+      "steps": [
+        {
+          "stepType": "replace",
+          "from": 0,
+          "to": 0,
+          "slice": {
+            "content": [
+              { "type": "paragraph", "content": [{ "type": "text", "text": "new first" }] }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "blocks": [
+          {
+            "key": "k4",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "new first",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k1",
+          "k2",
+          "k3"
+        ],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 12 },
+          "head": { "block": "k2", "offset": 12 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": { "block": "k2", "from": 9, "to": 12 },
+        "ruled": null
+      }
+    },
+    {
+      "do": "compose",
+      "texts": ["漢字"],
+      "expect": {
+        "blocks": [
+          "k4",
+          "k1",
+          {
+            "key": "k2",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "All mine 漢字here!",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k3"
+        ],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 11 },
+          "head": { "block": "k2", "offset": 11 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "type",
+      "text": "x",
+      "expect": {
+        "blocks": [
+          "k4",
+          "k1",
+          {
+            "key": "k2",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "All mine 漢字xhere!",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k3"
+        ],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 12 },
+          "head": { "block": "k2", "offset": 12 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    }
+  ]
+}

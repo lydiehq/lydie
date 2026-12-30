@@ -7,7 +7,7 @@ Licence: AGPL-3.0-only.
 ## May depend on
 
 `@lydie/plugin-api` only (plus `react`, `react/jsx-runtime` and files inside this plugin).
-`client/scripts/check-boundaries.ts` is authoritative and runs in CI.
+`scripts/check-boundaries.ts` is authoritative and runs in CI.
 
 ## Rules
 
@@ -28,6 +28,11 @@ Components use `failureOf` (`format.ts`) instead of `try`: the React Compiler sk
 whose `try` has a `finally`, a `throw` or a condition in it.
 
 ## What it does
+
+Signing in (with its code step) and deleting the account are the shared screens `signIn` and `deleteAccount`
+(`@lydie/plugin-api/screens`), over this window's `AccountApi` in `src/screens.ts`: steps, what is asked for and what is said when
+it fails are their drivers'. Creating an account and resetting a password are only here. The workspace menu is not the phones'
+screen `workspaces`: it lists this device's workspaces and folders too, and signing out is a row of another menu.
 
 Only active when the composition offers `app.services.account`. Sign in / create account dialog
 (`account.signIn`, email + password), the workspace menu section (`WorkspaceSection`: this

@@ -13,9 +13,6 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 let counter = 0;
 
-// Bun releases before 1.4.6 have no linter; CI runs this file again on one that does.
-const describeLint = describe.skipIf(Bun.semver.order(Bun.version, "1.4.6") < 0);
-
 // Lints one JSX snippet with the real config and returns how often the rule fired.
 async function violations(jsx: string, rule = "icon-button-tooltip") {
   const file = join(dir, `case-${counter++}.tsx`);
@@ -36,7 +33,7 @@ async function violations(jsx: string, rule = "icon-button-tooltip") {
     .filter((message) => message.ruleId === `lydie/${rule}`).length;
 }
 
-describeLint("lydie/icon-button-tooltip", () => {
+describe("lydie/icon-button-tooltip", () => {
   it("accepts buttons that say what they do", async () => {
     const ok = [
       `<Button>Save</Button>`,
@@ -72,7 +69,7 @@ describeLint("lydie/icon-button-tooltip", () => {
   });
 });
 
-describeLint("lydie/person-avatar", () => {
+describe("lydie/person-avatar", () => {
   it("accepts avatars that can show a picture", async () => {
     const ok = [
       `<Avatar seed={id} image={user.image} />`,

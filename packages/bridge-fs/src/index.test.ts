@@ -172,7 +172,7 @@ describe("rebuild rule (S4)", () => {
 });
 
 describe("no-op round trip", () => {
-  test.skipIf(!existsSync(HELP_VAULT))(
+  test.if(!!process.env.LYDIE_CORPUS)(
     "opening and closing the Obsidian help vault changes no byte",
     async () => {
       const folder = join(tempDir(), "help");

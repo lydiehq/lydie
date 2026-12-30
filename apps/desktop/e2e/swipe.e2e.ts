@@ -66,7 +66,11 @@ const activeTab = () =>
     .textContent()
     .then((text) => text?.trim() ?? "");
 
-describe.skipIf(process.platform !== "darwin" || !existsSync(addon))("two-finger swipes", () => {
+const mac = process.platform === "darwin";
+if (mac && !existsSync(addon))
+  throw new Error("No trackpad addon: run `bun run test:e2e`, which builds it");
+
+describe.skipIf(!mac)("two-finger swipes", () => {
   beforeAll(async () => {
     base = await realpath(await mkdtemp(join(tmpdir(), "lydie-e2e-swipe-")));
     const folder = join(base, "vault");

@@ -6,7 +6,7 @@ write lands in the folder with no server. Node only. Licence: AGPL-3.0-only.
 
 ## May depend on
 
-`@lydie/contract`, `@lydie/runtime`, `@lydie/store`, `@lydie/bridge-fs`. `client/scripts/check-boundaries.ts`
+`@lydie/contract`, `@lydie/runtime`, `@lydie/store`, `@lydie/bridge-fs`. `scripts/check-boundaries.ts`
 is authoritative. External: `@modelcontextprotocol/sdk` (low-level `Server`, no zod tool schemas: the
 JSON schemas come from the contract).
 

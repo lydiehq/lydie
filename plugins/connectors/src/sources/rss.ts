@@ -1,5 +1,6 @@
 // Any RSS or Atom feed: a blog, a podcast, a Goodreads shelf, a YouTube channel. One page per
 // entry, with its date, author and image; the entry's text becomes the page's text.
+import { cutText } from "@lydie/plugin-api";
 import {
   decodeXml,
   defineSource,
@@ -103,12 +104,12 @@ export function feedItems(xml: string, base?: string): SourceItem[] {
       title,
       values: {
         Published: published,
-        Author: author ? author.replace(/\s+/g, " ").slice(0, 200) : null,
+        Author: author ? cutText(author.replace(/\s+/g, " "), 200) : null,
         Image: image ? [image] : null,
       },
       markdown: joinBlocks(
         posterMarkdown(image, title),
-        markdownText(htmlEntities(text).slice(0, 20_000)),
+        markdownText(cutText(htmlEntities(text), 20_000)),
       ),
       ...(published ? { subtitle: published } : {}),
       ...(image ? { image } : {}),

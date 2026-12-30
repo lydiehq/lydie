@@ -47,7 +47,7 @@ describe.skipIf(!existsSync(join(webDist, "index.html")))("quick-capture panel",
   });
 
   afterAll(async () => {
-    await app?.close();
+    await app?.close().catch(() => {});
     await rm(base, { recursive: true, force: true });
   });
 
@@ -91,8 +91,10 @@ describe.skipIf(!existsSync(join(webDist, "index.html")))("quick-capture panel",
 
   it("the panel closes with the folder's window", async () => {
     await page.close();
+    // Windows and Linux quit with the last window: a process that is gone has no windows.
     const left = await poll(
-      () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length),
+      () =>
+        app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length).catch(() => 0),
       (count) => count === 0,
     );
     expect(left).toBe(0);

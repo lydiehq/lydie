@@ -1,0 +1,13 @@
+{"name":"doc.restoreVersion: refused","mode":"local","seed":"workspace","steps":[
+{"do":"execute","operation":"doc.restoreVersion","input":{"id":"00000000-0000-7000-8000-000000000023","versionId":"none"},"expect":{"error":{"code":"not_found","message":"Version none not found"}}},
+{"do":"execute","operation":"doc.restoreVersion","input":{"id":"00000000-0000-7000-8000-000000000053","versionId":"none"},"expect":{"error":{"code":"not_found","message":"Document 00000000-0000-7000-8000-000000000053 is in the trash"}}},
+{"do":"execute","operation":"doc.restoreVersion","input":{"id":"00000000-0000-7000-8000-000000000023","versionId":"00000000-0000-7000-8000-000000000029"},"as":{"scopes":["docs:read"]},"expect":{"error":{"code":"forbidden","message":"doc.restoreVersion requires docs:write"}}},
+{"do":"execute","operation":"doc.restoreVersion","input":{"versionId":"00000000-0000-7000-8000-000000000029"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.restoreVersion","input":{"id":null,"versionId":"00000000-0000-7000-8000-000000000029"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.restoreVersion","input":{"id":7,"versionId":"00000000-0000-7000-8000-000000000029"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.restoreVersion","input":{"id":"00000000-0000-7000-8000-000000000023"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.restoreVersion","input":{"id":"00000000-0000-7000-8000-000000000023","versionId":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.restoreVersion","input":{"id":"00000000-0000-7000-8000-000000000023","versionId":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.restoreVersion","input":{"id":"00000000-0000-7000-8000-ffffffffffff","versionId":"00000000-0000-7000-8000-000000000029"},"expect":{"error":{"code":"not_found","message":"Document 00000000-0000-7000-8000-ffffffffffff not found"}}},
+{"do":"execute","operation":"doc.restoreVersion","input":{"id":"00000000-0000-7000-8000-000000000023","versionId":"00000000-0000-7000-8000-ffffffffffff"},"expect":{"error":{"code":"not_found","message":"Version 00000000-0000-7000-8000-ffffffffffff not found"}}}
+]}

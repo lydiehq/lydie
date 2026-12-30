@@ -7,7 +7,7 @@
 // The bridge keeps the invariant that every document whose id differs from what 2–3 give is listed
 // in the sidecar (a pristine note Lydie renamed, a copy that duplicated another note's `id:`).
 // Rebuilding the index from the folder therefore gives every document the same id again.
-import { hashSpelling, uuidFromBits } from "@lydie/contract";
+import { hashSpelling, ownValue, uuidFromBits } from "@lydie/contract";
 
 import { sha256Bytes } from "./hash.ts";
 
@@ -35,7 +35,7 @@ export function assignId(
   sidecar: Record<string, string>,
   taken: (id: string) => boolean,
 ): string {
-  const listed = sidecar[key];
+  const listed = ownValue(sidecar, key);
   if (listed && !taken(listed)) return listed;
   if (frontmatterId && !taken(frontmatterId)) return frontmatterId;
   for (let attempt = 0; ; attempt++) {

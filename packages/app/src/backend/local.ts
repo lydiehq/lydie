@@ -1,4 +1,4 @@
-import { isLydieError, LydieError } from "@lydie/contract";
+import { cutText, isLydieError, LydieError } from "@lydie/contract";
 import type {
   Attachment,
   DatabaseDefinition,
@@ -19,13 +19,13 @@ import type {
   LiveRow,
   LiveState,
   OperationOptions,
-} from "@lydie/plugin-api";
+} from "@lydie/plugin-api/core";
 import { addAttachment, BLOB_GRACE_MS, scheduleBlobCollection, uuid } from "@lydie/runtime";
 import type { Blob as BlobPort, Events, Runtime } from "@lydie/runtime";
-import { queries } from "@lydie/store";
+import { liveDefinition, queries, queryDefinition } from "@lydie/store";
 import type { LiveQuery, Store, StoreQuery } from "@lydie/store";
 
-import { liveDefinition, liveView, queryDefinition, viewItems } from "./databases.ts";
+import { liveView, viewItems } from "./databases.ts";
 import type { PropertyIndex } from "./databases.ts";
 import { createLiveRegistry, liveKey, stabilize } from "./live-registry.ts";
 import {
@@ -50,6 +50,8 @@ export type LocalBackendOptions = {
   // Domain events published after commit (see `createEventHub`); re-runs queries the store cannot
   // watch by itself (the trash list). Without it they re-run after this backend's own mutations.
   events?: EventHub;
+  // An address for bytes on this device, which only a page can make (`page.ts` gives it).
+  objectUrl?: (data: Uint8Array, contentType: string) => string;
   lingerMs?: number;
   // Replaces the store's status, e.g. a hosted window's sync status (`@lydie/sync`'s
   // `parts.backendStatus`).
@@ -161,6 +163,13 @@ const storeQueries: StoreBacked = {
       ...(p.expanded ? { expanded: p.expanded } : {}),
       ...spaceOf(p),
     }),
+  "doc.firstChildren": (p) =>
+    queries.firstChildren(p.workspaceId, p.parentId, {
+      limit: p.limit,
+      ...(p.space ? { space: p.space } : {}),
+    }),
+  "doc.byId": (p) => queries.documentsById(p.ids),
+  "doc.paths": (p) => queries.paths(p.ids),
   "doc.get": (p) => queries.getDoc(p.id, { includeBody: p.includeBody ?? false }),
   "doc.ancestors": (p) => queries.ancestors(p.id),
   "doc.recent": (p) =>
@@ -168,7 +177,7 @@ const storeQueries: StoreBacked = {
   "doc.search": (p) =>
     queries.search(p.workspaceId, p.text, p.limit === undefined ? {} : { limit: p.limit }),
   "doc.withValue": (p) => queries.pagesWithValue(p.workspaceId, p.key, p.value),
-  "doc.backlinks": (p) => queries.backlinks(p.id),
+  "doc.backlinks": (p) => queries.backlinks(p.id, p.limit === undefined ? {} : { limit: p.limit }),
   // With the targets' page icons, which editors draw on wiki links (`target.icon`).
   "doc.links": (p) => queries.outgoingLinks(p.id),
   "doc.blockBacklinks": (p) => queries.blockBacklinks(p.id, p.blockId),
@@ -196,6 +205,7 @@ const storeQueries: StoreBacked = {
   "teamspace.members": (p) => queries.teamspaceMembers(p.teamspaceId),
   "teamspace.memberships": (p) => queries.teamspaceMemberships(p.workspaceId, p.userId),
   "doc.access": (p) => queries.myAccess(p.id),
+  "doc.accessOf": (p) => queries.accessOf(p.ids),
   "doc.grants": (p) => queries.grants(p.id),
   "doc.publicAccess": (p) => queries.publicAccess(p.id),
   "workspace.publicPages": (p) => queries.publicPages(p.workspaceId),
@@ -399,7 +409,7 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
         void publish();
       });
       const controller = new AbortController();
-      const query = params.text.trim().slice(0, 500);
+      const query = cutText(params.text.trim(), 500);
       // Every keystroke settles into a query of its own and closes the one before: waiting a
       // moment sends only the one the person stopped at.
       const timer =
@@ -523,7 +533,7 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
       if (name === "doc.search" && options.remoteSearch) {
         const p = params as LiveParams<"doc.search">;
         const limit = p.limit ?? 20;
-        const query = p.text.trim().slice(0, 500);
+        const query = cutText(p.text.trim(), 500);
         const [local, remote] = await Promise.all([
           store.query(storeQueries["doc.search"]!(p)),
           query
@@ -592,7 +602,8 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
       async url(id) {
         const found = await backend.readAttachment(id);
         if (!found) return backend.remoteAttachmentUrl(id);
-        return URL.createObjectURL(new Blob([found.data as BlobPart], { type: found.contentType }));
+        if (!options.objectUrl) throw new LydieError("internal", "There is no page to show it in");
+        return options.objectUrl(found.data, found.contentType);
       },
       async read(id) {
         return (await backend.readAttachment(id))?.data ?? null;

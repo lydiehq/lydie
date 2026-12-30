@@ -1,0 +1,1 @@
+../../../../packages/contract/src/screens/native/ScreenSupport.swift

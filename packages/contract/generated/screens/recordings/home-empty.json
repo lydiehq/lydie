@@ -1,0 +1,166 @@
+{
+ "name": "empty",
+ "about": "no notes yet, and the first one",
+ "screen": "home",
+ "open": "",
+ "context": {
+  "me": null,
+  "hosted": false,
+  "canSwitch": false,
+  "unread": null,
+  "sync": null
+ },
+ "seed": [],
+ "version": 1,
+ "start": {
+  "state": {
+   "phase": "empty",
+   "message": "No pages yet. Make the first one with the button below.",
+   "title": "Notes",
+   "notice": null,
+   "inbox": null,
+   "canSwitch": false,
+   "sections": [],
+   "menus": []
+  },
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "newPage",
+    "section": null
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "phase"
+      ],
+      "value": "ready"
+     },
+     {
+      "op": "set",
+      "path": [
+       "message"
+      ],
+      "value": null
+     },
+     {
+      "op": "set",
+      "path": [
+       "sections"
+      ],
+      "value": [
+       {
+        "id": "documents",
+        "kind": "pages",
+        "title": null,
+        "collapsed": false,
+        "canAdd": false,
+        "canArrange": true,
+        "message": null,
+        "entries": [
+         {
+          "kind": "page",
+          "id": "00000000-0000-7000-a000-000000000001",
+          "title": "Untitled",
+          "icon": null,
+          "page": "page",
+          "depth": 0,
+          "expanded": null,
+          "menu": "a"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "op": "set",
+      "path": [
+       "menus"
+      ],
+      "value": [
+       {
+        "id": "a",
+        "actions": [
+         {
+          "id": "open",
+          "title": "Open"
+         },
+         {
+          "id": "new-inside",
+          "title": "New page inside"
+         },
+         {
+          "id": "rename",
+          "title": "Rename"
+         },
+         {
+          "id": "favorite",
+          "title": "Add to favorites"
+         },
+         {
+          "id": "move",
+          "title": "Move to…"
+         },
+         {
+          "id": "trash",
+          "title": "Move to trash"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "effects": [
+     {
+      "type": "haptic",
+      "style": "selection"
+     },
+     {
+      "type": "openPage",
+      "page": "00000000-0000-7000-a000-000000000001",
+      "isNew": true
+     }
+    ]
+   }
+  },
+  {
+   "do": "fail",
+   "what": "writes",
+   "message": "The disk is full",
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "newPage",
+    "section": null
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "haptic",
+      "style": "selection"
+     },
+     {
+      "type": "toast",
+      "style": "error",
+      "message": "Could not make a page",
+      "detail": "The disk is full",
+      "undo": null,
+      "durationMs": 6000,
+      "key": "error Could not make a page"
+     }
+    ]
+   }
+  }
+ ]
+}

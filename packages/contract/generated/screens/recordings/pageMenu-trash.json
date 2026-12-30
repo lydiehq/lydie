@@ -1,0 +1,309 @@
+{
+ "name": "trash",
+ "about": "an empty page goes at once, one with something in it is asked about",
+ "screen": "pageMenu",
+ "open": "00000000-0000-7000-8000-000000000100",
+ "context": {
+  "me": null,
+  "hosted": false,
+  "webUrl": null
+ },
+ "seed": [
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000100",
+    "title": "Trip",
+    "parentId": null
+   }
+  }
+ ],
+ "version": 1,
+ "start": {
+  "state": {
+   "phase": "ready",
+   "message": null,
+   "title": "Trip",
+   "section": null,
+   "above": [],
+   "favorite": false,
+   "actions": [
+    {
+     "id": "open",
+     "title": "Open"
+    },
+    {
+     "id": "new-inside",
+     "title": "New page inside"
+    },
+    {
+     "id": "rename",
+     "title": "Rename"
+    },
+    {
+     "id": "favorite",
+     "title": "Add to favorites"
+    },
+    {
+     "id": "move",
+     "title": "Move to…"
+    },
+    {
+     "id": "trash",
+     "title": "Move to trash"
+    }
+   ]
+  },
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "choose",
+    "action": "trash"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "phase"
+      ],
+      "value": "gone"
+     },
+     {
+      "op": "set",
+      "path": [
+       "actions"
+      ],
+      "value": []
+     }
+    ],
+    "effects": [
+     {
+      "type": "trashed",
+      "message": "Moved to trash",
+      "undo": "Undo",
+      "durationMs": 6000,
+      "key": "trashed 00000000-0000-7000-8000-000000000100"
+     }
+    ]
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "undo"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "phase"
+      ],
+      "value": "ready"
+     },
+     {
+      "op": "set",
+      "path": [
+       "actions"
+      ],
+      "value": [
+       {
+        "id": "open",
+        "title": "Open"
+       },
+       {
+        "id": "new-inside",
+        "title": "New page inside"
+       },
+       {
+        "id": "rename",
+        "title": "Rename"
+       },
+       {
+        "id": "favorite",
+        "title": "Add to favorites"
+       },
+       {
+        "id": "move",
+        "title": "Move to…"
+       },
+       {
+        "id": "trash",
+        "title": "Move to trash"
+       }
+      ]
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "change",
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000101",
+    "title": "Packing",
+    "parentId": "00000000-0000-7000-8000-000000000100"
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "choose",
+    "action": "trash"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "confirm",
+      "ask": "1",
+      "message": "Move “Trip” to the trash?",
+      "detail": "You can restore it from the trash.",
+      "confirm": "Move to trash",
+      "destructive": true
+     }
+    ]
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "answer",
+    "ask": "1",
+    "yes": false
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "change",
+   "operation": "doc.delete",
+   "input": {
+    "id": "00000000-0000-7000-8000-000000000101"
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "change",
+   "operation": "doc.updateBody",
+   "input": {
+    "id": "00000000-0000-7000-8000-000000000100",
+    "markdown": "Bring socks\n"
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "choose",
+    "action": "trash"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "confirm",
+      "ask": "2",
+      "message": "Move “Trip” to the trash?",
+      "detail": "You can restore it from the trash.",
+      "confirm": "Move to trash",
+      "destructive": true
+     }
+    ]
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "answer",
+    "ask": "2",
+    "yes": true
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "phase"
+      ],
+      "value": "gone"
+     },
+     {
+      "op": "set",
+      "path": [
+       "actions"
+      ],
+      "value": []
+     }
+    ],
+    "effects": [
+     {
+      "type": "trashed",
+      "message": "Moved to trash",
+      "undo": "Undo",
+      "durationMs": 6000,
+      "key": "trashed 00000000-0000-7000-8000-000000000100"
+     }
+    ]
+   }
+  },
+  {
+   "do": "change",
+   "operation": "doc.purge",
+   "input": {
+    "id": "00000000-0000-7000-8000-000000000100"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "title"
+      ],
+      "value": ""
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "undo"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "toast",
+      "style": "error",
+      "message": "Could not restore the page",
+      "detail": "It is no longer here.",
+      "undo": null,
+      "durationMs": 6000,
+      "key": "error Could not restore the page"
+     }
+    ]
+   }
+  }
+ ]
+}

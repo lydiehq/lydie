@@ -14,6 +14,7 @@
 // native statements are unchanged), so edits made in Obsidian are never lost.
 //
 // This module works on the parsed object; `./base-file.ts` reads and writes the YAML text.
+import { NO_KEY, ownValue } from "../own-value.ts";
 import type {
   Automation,
   DatabaseConfig,
@@ -362,11 +363,11 @@ export function fromBaseObject(base: Obj, options: FromBaseOptions): FromBaseRes
     const type = raw.type as PropertyType;
     const ref = parseRefString(raw.ref);
     // A formula, rollup or by-property must still have its formula; a stored one is always valid.
-    if (ref.ns === "formula" && !(ref.name in formulas)) continue;
+    if (ref.ns === "formula" && !Object.hasOwn(formulas, ref.name)) continue;
     const { id, ref: _ref, type: _type, ...config } = raw;
     add({
       id: typeof id === "string" ? id : idForRef(raw.ref),
-      name: ref.ns === "file" ? (FILE_NAMES[ref.name] ?? ref.name) : ref.name,
+      name: ref.ns === "file" ? (ownValue(FILE_NAMES, ref.name) ?? ref.name) : ref.name,
       type,
       key: ref.ns === "file" ? keyForFileRef(ref.name) : ref.name,
       config: clone(config) as PropertyConfig,
@@ -375,6 +376,7 @@ export function fromBaseObject(base: Obj, options: FromBaseOptions): FromBaseRes
 
   const ensure = (refText: string): PropertyInput | null => {
     const ref = parseRefString(refText);
+    if (ref.name === NO_KEY) return null;
     const canonical = refString(ref);
     const found = byRef.get(canonical);
     if (found) return found;
@@ -385,7 +387,7 @@ export function fromBaseObject(base: Obj, options: FromBaseOptions): FromBaseRes
       if (!type) return null;
       const p: PropertyInput = {
         id: idForRef(canonical),
-        name: FILE_NAMES[ref.name] ?? ref.name,
+        name: ownValue(FILE_NAMES, ref.name) ?? ref.name,
         type,
         key: keyForFileRef(ref.name),
         config: {},
@@ -394,7 +396,7 @@ export function fromBaseObject(base: Obj, options: FromBaseOptions): FromBaseRes
       return p;
     }
     if (ref.ns === "formula") {
-      if (!(ref.name in formulas)) return null;
+      if (!Object.hasOwn(formulas, ref.name)) return null;
       const p: PropertyInput = {
         id: idForRef(canonical),
         name: ref.name,
@@ -411,9 +413,9 @@ export function fromBaseObject(base: Obj, options: FromBaseOptions): FromBaseRes
       : {
           id: options.newId(),
           name: ref.name,
-          type: OBSIDIAN_TYPES[options.types?.[ref.name] ?? ""] ?? "text",
+          type: OBSIDIAN_TYPES[ownValue(options.types, ref.name) ?? ""] ?? "text",
           key: ref.name,
-          config: options.types?.[ref.name] === "datetime" ? { includeTime: true } : {},
+          config: ownValue(options.types, ref.name) === "datetime" ? { includeTime: true } : {},
         };
     add(p);
     return p;
@@ -438,7 +440,7 @@ export function fromBaseObject(base: Obj, options: FromBaseOptions): FromBaseRes
   for (const p of properties) {
     const ref = propertyRefString(p);
     if (p.type === "formula") {
-      const expression = formulas[p.key];
+      const expression = ownValue(formulas, p.key);
       const text =
         typeof expression === "string"
           ? expression
@@ -447,7 +449,7 @@ export function fromBaseObject(base: Obj, options: FromBaseOptions): FromBaseRes
             : JSON.stringify(expression);
       p.config = { ...p.config, expression: text };
     }
-    const entry = nativeProps[ref];
+    const entry = ownValue(nativeProps, ref);
     if (isObj(entry)) {
       const { displayName, ...rest } = entry;
       if (typeof displayName === "string" && displayName.trim()) p.name = displayName.trim();
@@ -503,7 +505,7 @@ export function fromBaseObject(base: Obj, options: FromBaseOptions): FromBaseRes
     if (!id || usedViewIds.has(id)) id = options.newId();
     usedViewIds.add(id);
     const nativeType = typeof view.type === "string" ? view.type : "table";
-    let type: ViewType = FROM_NATIVE[nativeType] ?? "table";
+    let type: ViewType = ownValue(FROM_NATIVE, nativeType) ?? "table";
     if (
       type === "table" &&
       nativeType === "table" &&

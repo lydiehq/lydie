@@ -1,7 +1,8 @@
+import { wikiLinkSource as embedSource } from "@lydie/plume-lydie";
 import { mergeAttributes, Node } from "@tiptap/core";
 
-import { blockAtomInputRule } from "./input-rules";
-import { parseWikiLink, stringAttr } from "./wiki-link";
+import { plumeCommand } from "./plume";
+import { stringAttr } from "./wiki-link";
 import type { WikiLinkAttrs } from "./wiki-link";
 
 // `![[target#heading|alias]]` or `![[target#^blockId|alias]]`: a whole note, heading or block shown
@@ -9,12 +10,7 @@ import type { WikiLinkAttrs } from "./wiki-link";
 // @lydie/markdown's embed. Embeds written before they were split hold the whole text in `target`,
 // which `embedSource` gives back unchanged.
 export type EmbedAttrs = WikiLinkAttrs;
-
-// The text between `![[` and `]]`.
-export function embedSource(attrs: EmbedAttrs): string {
-  const part = attrs.heading ? `#${attrs.heading}` : attrs.blockId ? `#^${attrs.blockId}` : "";
-  return `${attrs.target}${part}${attrs.alias ? `|${attrs.alias}` : ""}`;
-}
+export { embedSource };
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -63,28 +59,7 @@ export const Embed = Node.create({
 
   addCommands() {
     return {
-      insertEmbed:
-        (attrs) =>
-        ({ commands }) =>
-          commands.insertContent({
-            type: this.name,
-            attrs:
-              attrs.heading === undefined &&
-              attrs.blockId === undefined &&
-              attrs.alias === undefined
-                ? parseWikiLink(attrs.target)
-                : attrs,
-          }),
+      insertEmbed: (attrs) => plumeCommand("insertEmbed", attrs),
     };
-  },
-
-  addInputRules() {
-    return [
-      blockAtomInputRule({
-        find: /^!\[\[([^[\]]+)\]\]$/,
-        type: this.type,
-        getAttributes: (match) => parseWikiLink((match[1] ?? "").trim()),
-      }),
-    ];
   },
 });

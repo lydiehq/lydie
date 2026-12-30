@@ -1,19 +1,83 @@
 import { LydieError } from "@lydie/contract";
 import type { LinkKind, LinkSyntax, Warning } from "@lydie/contract";
 
-// Opaque body version for optimistic concurrency (`expectedVersion`). cyrb53, not cryptographic.
-export function bodyVersion(markdown: string): string {
-  let h1 = 0xdeadbeef;
-  let h2 = 0x41c6ce57;
-  for (let i = 0; i < markdown.length; i++) {
-    const ch = markdown.charCodeAt(i);
+function mixed(h1: number, h2: number): Sums {
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return [h1, h2];
+}
+
+const DIGITS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
+export const MARK_LENGTH = 9;
+
+// The same sums, always as long, for marks written one after the other.
+export function markOfText(text: string): string {
+  let [h1, h2] = [0xdeadbeef, 0x41c6ce57];
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i);
     h1 = Math.imul(h1 ^ ch, 2654435761);
     h2 = Math.imul(h2 ^ ch, 1597334677);
   }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  [h1, h2] = mixed(h1, h2);
+  return (
+    DIGITS[(h2 >>> 15) & 63]! +
+    DIGITS[(h2 >>> 9) & 63]! +
+    DIGITS[(h2 >>> 3) & 63]! +
+    DIGITS[((h2 & 7) << 3) | (h1 >>> 29)]! +
+    DIGITS[(h1 >>> 23) & 63]! +
+    DIGITS[(h1 >>> 17) & 63]! +
+    DIGITS[(h1 >>> 11) & 63]! +
+    DIGITS[(h1 >>> 5) & 63]! +
+    DIGITS[(h1 & 31) << 1]!
+  );
+}
+
+// Opaque body version for optimistic concurrency (`expectedVersion`). cyrb53, not cryptographic. Versions are
+// stored and sent, so a text must always have the one it had.
+//
+// One save asks for the version of the text before it and, twice, of the text after it. A text that begins
+// as one of the last few did takes that one's sums up from there.
+export function bodyVersion(markdown: string): string {
+  const { length } = markdown;
+  const known = length < SUM_EVERY ? undefined : hashed.find(({ text }) => text === markdown);
+  if (known) return known.version;
+  const sums: Sums[] = length < SUM_EVERY ? [] : takenUp(markdown);
+  let [h1, h2] = sums.at(-1) ?? [0xdeadbeef, 0x41c6ce57];
+  for (let i = sums.length * SUM_EVERY; i < length;) {
+    const end = Math.min(length, i + SUM_EVERY);
+    for (; i < end; i++) {
+      const ch = markdown.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761);
+      h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    if (i % SUM_EVERY === 0) sums.push([h1, h2]);
+  }
+  [h1, h2] = mixed(h1, h2);
   const hash = (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
-  return `${markdown.length.toString(36)}-${hash}`;
+  const version = `${length.toString(36)}-${hash}`;
+  if (length >= SUM_EVERY) hashed = [{ text: markdown, version, sums }, ...hashed.slice(0, 2)];
+  return version;
+}
+
+const SUM_EVERY = 4096;
+type Sums = readonly [number, number];
+// The last three texts of some length, with the sums after each `SUM_EVERY` characters.
+let hashed: { text: string; version: string; sums: readonly Sums[] }[] = [];
+
+// The sums of the longest beginning that `text` shares with one of them.
+function takenUp(text: string): Sums[] {
+  let most: readonly Sums[] = [];
+  for (const { text: other, sums } of hashed) {
+    let shared = 0;
+    while (
+      shared < sums.length &&
+      text.slice(shared * SUM_EVERY, (shared + 1) * SUM_EVERY) ===
+        other.slice(shared * SUM_EVERY, (shared + 1) * SUM_EVERY)
+    )
+      shared++;
+    if (shared > most.length) most = sums.slice(0, shared);
+  }
+  return [...most];
 }
 
 export type BodyEditInput = {

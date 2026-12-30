@@ -3,7 +3,11 @@
 // package may not import @lydie/bridge-fs, which owns it.
 import { serviceClient } from "@lydie/platform";
 import type { ServiceChannel, ServiceDefinition } from "@lydie/platform";
-import type { BackendDocuments, DocumentSessionEvent, FileConflictInfo } from "@lydie/plugin-api";
+import type {
+  BackendDocuments,
+  DocumentSessionEvent,
+  FileConflictInfo,
+} from "@lydie/plugin-api/core";
 
 type WireConflict = FileConflictInfo & { conflicts?: unknown };
 
