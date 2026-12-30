@@ -16,19 +16,20 @@
 // - Created and updated times are instants: their day is the one in `ctx.timeZone` (`dateText`), in
 //   filters by day, groups and calendar ranges alike.
 // - Checkboxes are true only when stored as true.
+// - A select or status is the name of an option, also where a file has a number.
 // - Lists (multiSelect, person, files, relation): contains = has the item; in = has any of them.
 // - Sorting: empty values last in both directions; select/status by option order; multiSelect by
-//   its first option; relation by the titles of its live pages, in the order listed (none: empty);
-//   person and created/updated by by name (the id of someone unknown); files by item count; text
-//   ASCII-case-insensitively; then (sortKey, id).
+//   its options, one after the other; relation by the titles of its live pages, in the order
+//   listed (none: empty); person and created/updated by by name (the id of someone unknown); files
+//   by item count; text ASCII-case-insensitively; then (sortKey, id).
 // - A relation holds its live pages, as its cell shows: with none it is empty and in no page's group.
 // - Keys of different kinds (a formula's results) order as numbers, then text, then lists; lists
-//   compare item by item; text by code point.
+//   compare item by item; text by code point (order.ts, which formulas sort by too).
 // - Grouping explodes list values (a row with two tags is in both groups; an item listed twice
 //   counts once). Groups are ordered like sorts with "no value" last, then by the key itself; pages
 //   and people by the label shown for them; text in a number property after the numbers;
 //   select/status show every option (unless hideEmpty); dates group by bucket (default month;
-//   weeks start on Monday).
+//   weeks start on Monday), and what does not start with a day (`validDay`) has no value.
 // - Rollups order values as sorts do, and tell them apart by `equals` (evaluate.ts).
 import {
   engineSummarizes,
@@ -66,6 +67,7 @@ import {
   fileField,
   FileValue,
   isEmptyValue,
+  keyOf,
   LinkValue,
   parseDate,
   toJson,
@@ -73,6 +75,8 @@ import {
   truthy,
 } from "./evaluate.ts";
 import type { Scope, Value } from "./evaluate.ts";
+import { compareKeys, compareText } from "./order.ts";
+import type { Key } from "./order.ts";
 
 export type PropertyLike = Pick<DatabaseProperty, "id" | "type" | "key" | "config">;
 
@@ -115,18 +119,6 @@ export type ViewContext = {
 export const asciiLower = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
 
 const LIST = new Set(["multiSelect", "person", "files", "relation"]);
-const TEXT = new Set([
-  "title",
-  "text",
-  "url",
-  "email",
-  "phone",
-  "select",
-  "status",
-  "createdBy",
-  "updatedBy",
-  "button",
-]);
 const DATES = new Set(["date", "createdTime", "updatedTime"]);
 export const PEOPLE: ReadonlySet<string> = new Set(["person", "createdBy", "updatedBy"]);
 
@@ -155,6 +147,8 @@ export function cellValue(row: RowDoc, p: PropertyLike): unknown {
     return items.filter((x) => x !== null && x !== undefined).map(itemText);
   }
   if (p.type === "checkbox") return raw === true;
+  // An option is a name, also where a file has it as a number.
+  if (p.type === "select" || p.type === "status") return itemText(raw);
   // Values of the wrong shape (hand-edited files) read the way SQLite's `->>` reports them, so
   // both engines agree: booleans as 1/0, lists and objects as JSON text.
   if (typeof raw === "boolean") return raw ? 1 : 0;
@@ -349,8 +343,10 @@ function first(values: readonly Value[], direction: 1 | -1 = 1): Value {
   let best: { v: Value; key: Key } | null = null;
   for (const v of values) {
     if (v === null) continue;
-    const key = computedKey(toJson(v));
-    const c = best ? cmp(key, best.key) || compareText(toText(v), toText(best.v)) : -direction;
+    const key = keyOf(v, asciiLower);
+    const c = best
+      ? compareKeys(key, best.key) || compareText(toText(v), toText(best.v))
+      : -direction;
     if (c * direction < 0) best = { v, key };
   }
   return best?.v ?? null;
@@ -538,10 +534,11 @@ export function computeCells(row: RowDoc, ctx: ViewContext): Record<string, unkn
 // The value a filter, sort or group reads: stored/column values as they are, computed ones
 // evaluated (as plain JSON).
 function readValue(row: RowDoc, p: PropertyLike, ctx: ViewContext): unknown {
-  if (p.type === "rollup") return toJson(rollupValue(row, p, ctx));
-  if (p.type === "formula") return toJson(formulaValue(row, p, ctx));
-  return cellValue(row, p);
+  return isComputed(p.type) ? toJson(computedValue(row, p, ctx)) : cellValue(row, p);
 }
+
+const computedValue = (row: RowDoc, p: PropertyLike, ctx: ViewContext): Value =>
+  p.type === "rollup" ? rollupValue(row, p, ctx) : formulaValue(row, p, ctx);
 
 // A filter value as the number a number or uniqueId cell is compared with: unique ids may be
 // written as the property shows them ("LYD-12"). NaN matches nothing.
@@ -690,8 +687,6 @@ export function matchFilter(row: RowDoc, node: FilterNode, ctx: ViewContext): bo
   }
 }
 
-// What a rank orders by: a number, text, or a list of those compared item by item.
-export type Key = number | string | readonly Key[];
 export type Rank = [number, Key];
 
 // Between the titles or names of a sort key: below every character they hold, so the key compares
@@ -706,7 +701,11 @@ const optionIndex = (p: PropertyLike, name: unknown) => {
 
 // [empty, key]: empty values sort last in both directions.
 export function sortRank(row: RowDoc, p: PropertyLike, ctx: ViewContext): Rank {
-  const v = readValue(row, p, ctx);
+  if (isComputed(p.type)) {
+    const v = computedValue(row, p, ctx);
+    return empty(toJson(v)) ? [1, 0] : [0, keyOf(v, asciiLower)];
+  }
+  const v = cellValue(row, p);
   if (p.type === "checkbox") return [0, v === true ? 1 : 0];
   if (empty(v)) return [1, 0];
   switch (p.type) {
@@ -714,7 +713,7 @@ export function sortRank(row: RowDoc, p: PropertyLike, ctx: ViewContext): Rank {
     case "status":
       return [0, optionIndex(p, v)];
     case "multiSelect":
-      return [0, optionIndex(p, (v as string[])[0])];
+      return [0, (v as string[]).map((name) => optionIndex(p, name))];
     case "relation": {
       const titles = relatedOf(row, p, ctx).map((d) => asciiLower(d.title));
       return titles.length > 0 ? [0, titles.join(TITLE_SEPARATOR)] : [1, 0];
@@ -730,66 +729,30 @@ export function sortRank(row: RowDoc, p: PropertyLike, ctx: ViewContext): Rank {
     case "uniqueId":
       return typeof v === "number" ? [0, v] : [1, 0];
     default:
-      if (TEXT.has(p.type)) return [0, asciiLower(String(v))];
-      if (DATES.has(p.type)) return [0, String(v)];
-      return [0, computedKey(v)];
+      return [0, DATES.has(p.type) ? String(v) : asciiLower(String(v))];
   }
 }
 
 const personKey = (id: string, ctx: ViewContext) => asciiLower(ctx.people?.get(id) ?? id);
 
-// The key of a formula's or rollup's value: a list by its items, a page by its title.
-function computedKey(v: unknown): Key {
-  if (typeof v === "number") return v;
-  if (typeof v === "boolean") return v ? 1 : 0;
-  if (Array.isArray(v)) return v.map(computedKey);
-  if (typeof v === "object" && v !== null) {
-    const title = (v as { title?: unknown }).title;
-    return asciiLower(typeof title === "string" ? title : JSON.stringify(v));
-  }
-  return asciiLower(String(v));
-}
-
-// UTF-16 units in code point order: surrogates above the rest of the plane they follow.
-const unit = (u: number) => (u >= 0xe000 ? u - 0x800 : u >= 0xd800 ? u + 0x2000 : u);
-
-// Text by code point, as SQLite orders it (UTF-8 bytes); `<` on strings orders UTF-16 units.
-export function compareText(a: string, b: string): number {
-  const n = Math.min(a.length, b.length);
-  for (let i = 0; i < n; i++) {
-    const x = a.charCodeAt(i);
-    const y = b.charCodeAt(i);
-    if (x !== y) return unit(x) - unit(y);
-  }
-  return a.length - b.length;
-}
-
-const kind = (k: Key) => (typeof k === "number" ? 0 : typeof k === "string" ? 1 : 2);
-
-// A total order over keys: numbers, then text, then lists (SQLite puts numbers before text too).
-function cmp(a: Key, b: Key): number {
-  if (typeof a === "number" && typeof b === "number") return a - b;
-  if (typeof a === "string" && typeof b === "string") return compareText(a, b);
-  if (typeof a === "object" && typeof b === "object") {
-    const n = Math.min(a.length, b.length);
-    for (let i = 0; i < n; i++) {
-      const c = cmp(a[i]!, b[i]!);
-      if (c !== 0) return c;
-    }
-    return a.length - b.length;
-  }
-  return kind(a) - kind(b);
+// The day a date value starts on, or null when it starts with none: "2026", "now", February 30th.
+export function validDay(value: string): string | null {
+  const day = value.split("/")[0]!.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const d = new Date(`${day}T00:00:00Z`);
+  // An engine either refuses a day its month does not have or moves it to the next month.
+  return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(day) ? day : null;
 }
 
 function weekStart(day: string): string {
   const d = new Date(`${day}T00:00:00Z`);
-  if (Number.isNaN(d.getTime())) return day;
   d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
   return d.toISOString().slice(0, 10);
 }
 
-export function bucketOf(value: string, bucket: DateBucket): string {
-  const day = value.split("/")[0]!.slice(0, 10);
+export function bucketOf(value: string, bucket: DateBucket): string | null {
+  const day = validDay(value);
+  if (day === null) return null;
   switch (bucket) {
     case "day":
       return day;
@@ -857,7 +820,6 @@ export function groupKeys(
     });
     return [...new Set(keys)];
   }
-  // What is not a date is in no period.
   if (DATES.has(p.type)) {
     const date = dateText(p.type, v, ctx.timeZone);
     return [typeof date === "string" ? bucketOf(date, g.dateBucket ?? "month") : null];
@@ -912,7 +874,7 @@ type Ranked = { key: GroupKey; rank: Rank };
 // "foo") are told apart by the key itself, so each group's rows stay together.
 export function groupCmp(a: Ranked, b: Ranked, g: GroupBy | null): number {
   if (a.rank[0] !== b.rank[0]) return a.rank[0] - b.rank[0];
-  const c = cmp(a.rank[1], b.rank[1]);
+  const c = compareKeys(a.rank[1], b.rank[1]);
   if (c !== 0) return g && !g.order && g.direction === "desc" ? -c : c;
   return a.key === null || b.key === null ? 0 : compareText(a.key, b.key);
 }
@@ -1043,7 +1005,7 @@ export function runView(
       const x = ra[i]!;
       const y = rb[i]!;
       if (x[0] !== y[0]) return x[0] - y[0];
-      const c = cmp(x[1], y[1]);
+      const c = compareKeys(x[1], y[1]);
       if (c !== 0) return sorts[i]!.desc ? -c : c;
     }
     return a.sortKey < b.sortKey

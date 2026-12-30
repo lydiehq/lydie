@@ -294,6 +294,9 @@ parseLayout(value): Layout | null
   `formula-functions.test.ts` evaluates each entry's example, so add both together.
 - They always run in JavaScript (the SQL engines compile rollups only; a view that filters,
   sorts or groups by a formula falls back to `runView`), so tests here cover every engine.
+- One order of values (`database/order.ts`: numbers, then text, then lists) is behind `sort()`, `<` and
+  every sort of a view. Text minds case in formulas, as Bases' functions follow JavaScript, and
+  ignores ASCII case in views (`keyOf`'s `fold`).
 - An error (unknown function, wrong type) makes that cell null. Bounds per evaluation (a formula
   and the formulas it reads): lists of `MAX_LIST` (10,000) items, text of `MAX_TEXT` (100,000)
   characters, `MAX_STEPS` (200,000) evaluation steps; past them the cell is null.

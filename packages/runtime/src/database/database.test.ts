@@ -715,6 +715,77 @@ describe("queries", () => {
     expect(await sorted(list.id)).toEqual(["review draft", "Write intro", "Ship it", "Plan"]);
   });
 
+  it("sorts a multi-select by all its options, in their order", async () => {
+    const { ops } = setup();
+    const { database } = await ops.database.create({ workspaceId: WS, title: "Tagged" });
+    const databaseId = database.id;
+    const tags = await ops.database.addProperty({
+      databaseId,
+      name: "Tags",
+      type: "multiSelect",
+      config: { options: [{ name: "C" }, { name: "A" }, { name: "B" }] },
+    });
+    for (const list of ["AC", "A", "", "AB", "BA", "C"]) {
+      await ops.database.createRow({
+        databaseId,
+        title: list || "none",
+        values: { [tags.id]: [...list] },
+      });
+    }
+    const sorted = async (direction: "asc" | "desc") =>
+      ids(
+        await ops.database.query({
+          databaseId,
+          view: { type: "table", config: { sorts: [{ propertyId: tags.id, direction }] } },
+        }),
+      );
+    expect(await sorted("asc")).toEqual(["C", "A", "AC", "AB", "BA", "none"]);
+    expect(await sorted("desc")).toEqual(["BA", "AB", "AC", "A", "C", "none"]);
+  });
+
+  it("reads a select's number as the option of that name", async () => {
+    const f = await fixture();
+    const level = await f.ops.database.addProperty({
+      databaseId: f.db,
+      name: "Level",
+      type: "select",
+      config: { options: [{ name: "1" }, { name: "2" }] },
+    });
+    for (const [i, value] of ["2", 1, "zzz"].entries()) {
+      await f.ops.doc.setProperties({ id: f.rows[i]!.id, set: { Level: value } });
+    }
+    const q = (config: Record<string, unknown>) =>
+      f.ops.database.query({ databaseId: f.db, view: { type: "table", config } });
+    expect(ids(await q({ sorts: [{ propertyId: level.id }] }))).toEqual([
+      "review draft",
+      "Write intro",
+      "Ship it",
+      "Plan",
+    ]);
+    const grouped = await q({ groupBy: { propertyId: level.id } });
+    expect(grouped.groups.map((g) => [g.key, g.count])).toEqual([
+      ["1", 1],
+      ["2", 1],
+      ["zzz", 1],
+      [null, 1],
+    ]);
+  });
+
+  it.each(["day", "week", "month", "year"] as const)(
+    "puts what is no day under no value, by %s",
+    async (dateBucket) => {
+      const f = await fixture();
+      for (const [i, value] of ["now", "2026", "2026-02-30", "12:00"].entries()) {
+        await f.ops.doc.setProperties({ id: f.rows[i]!.id, set: { Due: value } });
+      }
+      const r = await f.ops.database.query({
+        databaseId: f.db,
+        view: { type: "table", config: { groupBy: { propertyId: f.due.id, dateBucket } } },
+      });
+      expect(r.groups.map((g) => [g.key, g.count])).toEqual([[null, 4]]);
+    },
+  );
+
   it("group by a relation's live pages, by title", async () => {
     const f = await fixture();
     const { ops } = f;
