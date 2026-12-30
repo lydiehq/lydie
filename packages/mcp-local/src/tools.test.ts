@@ -12,7 +12,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
 import { vaultWorkspace } from "./control.ts";
-import { agentActor, createMcpServer, SERVER_NAME } from "./server.ts";
+import { agentActor, createMcpServer, SERVER_NAME, VERSION } from "./server.ts";
 
 const cleanups: (() => Promise<unknown> | unknown)[] = [];
 afterEach(async () => {
@@ -86,7 +86,7 @@ function docsIn(value: unknown, found: Record<string, unknown>[] = []): Record<s
 
 test("the server names itself, sends the instructions and lists only tools with object schemas", async () => {
   const { client, tools } = await setup();
-  expect(client.getServerVersion()).toMatchObject({ name: SERVER_NAME });
+  expect(client.getServerVersion()).toMatchObject({ name: SERVER_NAME, version: VERSION });
   expect(client.getInstructions()).toBeTruthy();
   expect(tools.length).toBeGreaterThan(20);
   const names = tools.map((t) => t.name);

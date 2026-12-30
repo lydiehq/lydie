@@ -7,7 +7,11 @@ import type { Runtime } from "@lydie/runtime";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 
+import { version } from "../package.json";
+
 export const SERVER_NAME = "lydie";
+// The release this is part of, for `lydie --version` too.
+export const VERSION: string = version;
 
 export type ToolSession = {
   sessionId: string;
@@ -34,7 +38,7 @@ export function createMcpServer(runtime: Runtime, session: ToolSession): Server 
   const dispatcher = createMcpDispatcher(runtime.registry, { internalErrors: "expose" });
   const { workspace } = session;
   const server = new Server(
-    { name: SERVER_NAME, version: "0.0.0" },
+    { name: SERVER_NAME, version: VERSION },
     {
       capabilities: { tools: {} },
       instructions: mcpInstructions({ mode: "local", workspace: workspace ?? null }),

@@ -2,14 +2,15 @@
 
 The desktop app (macOS, Windows and Linux) is released from a tag by
 `.github/workflows/release.yml`. The web
-app and the desktop app share one version (`apps/web/package.json`, `apps/desktop/package.json`).
+app, the desktop app and the local MCP server with the `lydie` command share one version
+(`apps/web/package.json`, `apps/desktop/package.json`, `packages/mcp-local/package.json`).
 The npm libraries have their own versions, managed with Changesets (`.changeset/README.md`); they
 are not published yet.
 
 ## Cutting a release
 
-1. Set the version in `apps/desktop/package.json` and `apps/web/package.json`, e.g.
-   `2.0.0-alpha.2`, and commit.
+1. Set the version in `apps/desktop/package.json`, `apps/web/package.json` and
+   `packages/mcp-local/package.json`, e.g. `2.0.0-alpha.2`, and commit.
 2. Tag the commit and push the tag: `git tag v2.0.0-alpha.2 && git push origin v2.0.0-alpha.2`.
    The tag must be `v` + the version, or the workflow stops.
 3. The workflow builds arm64 and x64 for each OS on its own runner, checks the files

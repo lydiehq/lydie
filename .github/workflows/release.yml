@@ -50,17 +50,20 @@ jobs:
           sparse-checkout: |
             apps/desktop/package.json
             apps/web/package.json
+            packages/mcp-local/package.json
           sparse-checkout-cone-mode: false
 
       - name: Check the version
         id: version
         run: |
           version=$(jq -r .version apps/desktop/package.json)
-          web=$(jq -r .version apps/web/package.json)
-          if [ "$version" != "$web" ]; then
-            echo "::error::apps/desktop is $version but apps/web is $web: they share one version"
-            exit 1
-          fi
+          for part in apps/web packages/mcp-local; do
+            other=$(jq -r .version "$part/package.json")
+            if [ "$version" != "$other" ]; then
+              echo "::error::apps/desktop is $version but $part is $other: they share one version"
+              exit 1
+            fi
+          done
           if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
             echo "::error::Tag $GITHUB_REF_NAME does not match the app version $version (expected v$version)"
             exit 1
