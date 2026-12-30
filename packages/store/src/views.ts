@@ -90,17 +90,6 @@ function join(parts: readonly Frag[], sep: string): Frag {
 }
 
 const LIST = new Set(["multiSelect", "person", "files", "relation"]);
-const TEXT = new Set([
-  "title",
-  "text",
-  "url",
-  "email",
-  "phone",
-  "select",
-  "status",
-  "createdBy",
-  "updatedBy",
-]);
 const DATES = new Set(["date", "createdTime", "updatedTime"]);
 const COLUMNS: Record<string, string> = {
   title: "d.title",
@@ -113,23 +102,62 @@ const COLUMNS: Record<string, string> = {
 // The scalar value of a property (stored or column), as SQLite reads it.
 function value(p: DatabaseProperty): Frag {
   const column = COLUMNS[p.type];
-  return column ? raw(column) : sql`(d.props ->> ${keyPath(p.key)})`;
+  if (column) return raw(column);
+  // An option is a name, also where a file has it as a number (cellValue).
+  if (p.type === "select" || p.type === "status") return jsText("d", p.key);
+  return sql`(d.props ->> ${keyPath(p.key)})`;
 }
-const items = (p: DatabaseProperty) => sql`json_each(d.props, ${keyPath(p.key)})`;
-const text = (p: DatabaseProperty, v: Frag = value(p)) => sql`CAST(${v} AS TEXT)`;
-// A number as JavaScript writes it: `->` keeps what JSON.stringify wrote, and CAST does not.
-const digits = (p: DatabaseProperty) =>
-  sql`(CASE json_type(d.props, ${keyPath(p.key)}) WHEN 'true' THEN '1' WHEN 'false' THEN '0'
-    ELSE d.props -> ${keyPath(p.key)} END)`;
+
+// A stored value as the text JavaScript's String() gives it; NULL for none. `->` keeps a number as
+// JSON.stringify wrote it, and CAST does not. Booleans are 1/0, lists and objects their JSON.
+function jsText(doc: string, key: string): Frag {
+  const at = sql`${raw(doc)}.props, ${keyPath(key)}`;
+  return sql`(CASE json_type(${at}) WHEN 'text' THEN ${raw(doc)}.props ->> ${keyPath(key)}
+    WHEN 'true' THEN '1' WHEN 'false' THEN '0' WHEN 'null' THEN NULL
+    ELSE ${raw(doc)}.props -> ${keyPath(key)} END)`;
+}
+
+// The items of a list property as json_each rows `alias`, as cellValue has them: a value that is
+// no list is one item, also an object, whose values json_each would give. Its `type` is 'null' for
+// what is no item; an item's text is `itemText(alias, doc)`.
+function listItems(doc: string, key: string, alias: string): Frag {
+  const path = keyPath(key);
+  const props = raw(`${doc}.props`);
+  return sql`json_each(CASE WHEN json_type(${props}, ${path}) IS 'object'
+    THEN json_set(${props}, ${path}, json_array(json(${props} -> ${path}))) ELSE ${props} END,
+    ${path}) AS ${raw(alias)}`;
+}
+const itemText = (alias: string, doc: string) =>
+  raw(
+    `(CASE ${alias}.type WHEN 'text' THEN ${alias}.value WHEN 'true' THEN '1' WHEN 'false' THEN '0' ` +
+      `WHEN 'object' THEN ${alias}.value WHEN 'array' THEN ${alias}.value ` +
+      `ELSE ${doc}.props -> ${alias}.fullkey END)`,
+  );
+
+// The day a date's start is, or NULL when it is none (validDay): date() makes days of "now", a year
+// or a time, and moves February 30th into March.
+const validDay = (day: Frag) =>
+  sql`(SELECT CASE WHEN x GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND date(x) = x
+    THEN x END FROM (SELECT ${day} AS x))`;
+
+// The items of a list property of `d`, their `value` as text, in a query of their own.
+const items = (p: DatabaseProperty) =>
+  sql`(SELECT it.key AS key, it.type AS type, ${itemText("it", "d")} AS value
+    FROM ${listItems("d", p.key, "it")} WHERE it.type <> 'null')`;
+const text = (p: DatabaseProperty): Frag => {
+  const column = COLUMNS[p.type];
+  return column ? raw(column) : jsText("d", p.key);
+};
+const digits = (p: DatabaseProperty) => jsText("d", p.key);
 const isTrue = (p: DatabaseProperty) => sql`(json_type(d.props, ${keyPath(p.key)}) IS 'true')`;
 
 // The live pages a relation lists, as `r`, with their place in it (`ri.key`).
-const pages = (p: PropertyLike) => sql`json_each(d.props, ${keyPath(p.key)}) AS ri
+const pages = (p: PropertyLike) => sql`${listItems("d", p.key, "ri")}
     JOIN doc_props r ON r.id = ri.value AND r.deleted_at IS NULL`;
 
 function emptiness(p: DatabaseProperty, v: Frag = value(p)): Frag {
   if (p.type === "relation") return sql`(NOT EXISTS (SELECT 1 FROM ${pages(p)}))`;
-  if (LIST.has(p.type)) return sql`(NOT EXISTS (SELECT 1 FROM ${items(p)} WHERE type <> 'null'))`;
+  if (LIST.has(p.type)) return sql`(NOT EXISTS (SELECT 1 FROM ${items(p)}))`;
   if (p.type === "checkbox") return raw("0");
   return sql`(${v} IS NULL OR ${v} = '')`;
 }
@@ -170,14 +198,6 @@ type Ctx = Pick<ViewContext, "me" | "now" | "today" | "timeZone"> & {
   rollups?: ReadonlyMap<string, Rollup>;
 };
 
-// The text JavaScript's String() gives an item of a list (itemText): numbers as written in the
-// JSON (`->` keeps the literal JSON.stringify wrote), booleans as 1/0.
-const itemKey = (item: string, doc: string) =>
-  raw(
-    `(CASE ${item}.type WHEN 'text' THEN ${item}.value WHEN 'true' THEN '1' WHEN 'false' THEN '0' ` +
-      `ELSE (${doc}.props -> ${item}.fullkey) END)`,
-  );
-
 // The value of a rollup for the row `d`, as rollupValue computes it, in one correlated subquery
 // over the relation's ids joined to the live documents they name (ids that name no live
 // document are skipped; an id listed twice counts twice). A number or NULL, or text or NULL for
@@ -199,15 +219,14 @@ function rollupValueSql(plan: RollupPlan): Frag {
   if (plan.source === "count" || !t) return agg(raw("count(*)"));
   const tp = keyPath(t.key);
   if (plan.source === "list") {
-    const items = sql`json_each(r.props, ${tp})`;
-    const n = sql`(SELECT count(*) FROM ${items} WHERE type <> 'null')`;
-    const overItems = (e: Frag) =>
-      sql`(SELECT ${e} FROM ${from} JOIN json_each(r.props, ${tp}) AS it WHERE it.type <> 'null')`;
+    const each = sql`${listItems("r", t.key, "it")} WHERE it.type <> 'null'`;
+    const n = sql`(SELECT count(*) FROM ${each})`;
+    const overItems = (e: Frag) => sql`(SELECT ${e} FROM ${from} JOIN ${each})`;
     switch (fn) {
       case "countValues":
         return agg(sql`coalesce(sum(${n}), 0)`);
       case "countUnique":
-        return overItems(sql`count(DISTINCT ${itemKey("it", "r")})`);
+        return overItems(sql`count(DISTINCT ${itemText("it", "r")})`);
       case "countEmpty":
         return agg(sql`count(CASE WHEN ${n} = 0 THEN 1 END)`);
       case "countNotEmpty":
@@ -218,10 +237,7 @@ function rollupValueSql(plan: RollupPlan): Frag {
         return ratio(sql`count(CASE WHEN ${n} > 0 THEN 1 END)`);
       case "earliest":
       case "latest":
-        return pick(
-          itemKey("it", "r"),
-          sql`JOIN json_each(r.props, ${tp}) AS it WHERE it.type <> 'null'`,
-        );
+        return pick(itemText("it", "r"), sql`JOIN ${each}`);
     }
   } else if (plan.source === "checkbox") {
     // cellValue: no stored value is null (empty, not a value); any other is `=== true`.
@@ -252,9 +268,11 @@ function rollupValueSql(plan: RollupPlan): Frag {
     // A stored scalar reads like cellValue: `->>` gives booleans as 1/0 and lists or objects as
     // JSON text. A document column is text.
     const column = plan.source === "column" ? COLUMNS[t.type]!.replace("d.", "r.") : null;
-    const v = column ? raw(column) : sql`(r.props ->> ${tp})`;
+    const option = t.type === "select" || t.type === "status";
+    const v = column ? raw(column) : option ? jsText("r", t.key) : sql`(r.props ->> ${tp})`;
     const type = sql`json_type(r.props, ${tp})`;
-    const numeric = column ? raw("0") : sql`${type} IN ('integer', 'real', 'true', 'false')`;
+    const numeric =
+      column || option ? raw("0") : sql`${type} IN ('integer', 'real', 'true', 'false')`;
     const filled = sql`(${v} IS NOT NULL AND ${v} <> '')`;
     const num = sql`(CASE WHEN ${numeric} THEN ${v} END)`;
     switch (fn) {
@@ -481,10 +499,18 @@ function optionCase(p: DatabaseProperty, v: Frag): Frag {
   )} ELSE ${raw(String(options.length))} END)`;
 }
 
+// The places of a list's options, one after the other in a width of their own, so that their text
+// orders as the list of them does; NULL with none.
+function optionPlaces(p: DatabaseProperty): Frag {
+  const width = String(p.config.options?.length ?? 0).length;
+  return sql`(SELECT group_concat(t, '') FROM (
+    SELECT printf(${`%0${width}d`}, ${optionCase(p, raw("i.value"))}) AS t
+    FROM ${items(p)} AS i ORDER BY i.key))`;
+}
+
 // Sorts whose [emptiness, key] depend on one value of the row (sortValue): the view stores that
 // value once per row and derives both while ordering (no JSON reads in the sort).
-const scalarSort = (p: DatabaseProperty) =>
-  p.type === "relation" || p.type === "person" || (!LIST.has(p.type) && p.type !== "checkbox");
+const scalarSort = (p: DatabaseProperty) => p.type !== "files" && p.type !== "checkbox";
 
 // The titles of a relation's live pages in the order listed, as sortRank joins them; NULL with
 // none. An ordered subquery, not `group_concat(… ORDER BY …)`: a phone's SQLite may predate it.
@@ -495,35 +521,33 @@ const relationTitles = (p: DatabaseProperty) =>
 // The same of a person property's names, an unknown person's id among them.
 const personNames = (p: DatabaseProperty, known: boolean) =>
   sql`(SELECT group_concat(t, ${TITLE_SEPARATOR}) FROM (
-    SELECT lower(${raw(known ? "coalesce(n.name, CAST(i.value AS TEXT))" : "CAST(i.value AS TEXT)")}) AS t
-    FROM ${items(p)} AS i ${raw(known ? "LEFT JOIN people n ON n.id = CAST(i.value AS TEXT)" : "")}
-    WHERE i.type <> 'null' ORDER BY i.key))`;
+    SELECT lower(${raw(known ? "coalesce(n.name, i.value)" : "i.value")}) AS t
+    FROM ${items(p)} AS i ${raw(known ? "LEFT JOIN people n ON n.id = i.value" : "")}
+    ORDER BY i.key))`;
 
 // What a sort reads of a row: the one value its [emptiness, key] are derived from. `known`: the
 // `people` CTE has names, and `alias` is the row's person in it.
 function sortValue(p: DatabaseProperty, known: boolean, alias: string): Frag {
   if (p.type === "relation") return relationTitles(p);
   if (p.type === "person") return personNames(p, known);
+  if (p.type === "multiSelect") return optionPlaces(p);
   if (known && PEOPLE.has(p.type)) return sql`coalesce(${raw(alias)}.name, ${value(p)})`;
-  return value(p);
+  return p.type === "number" || p.type === "uniqueId" ? value(p) : text(p);
 }
 
 // [emptiness, key] of a sort, as runView's sortRank. `v`: the value (default: read from the row).
 function sortKey(p: DatabaseProperty, v: Frag = value(p)): [Frag, Frag] {
   if (p.type === "checkbox") return [raw("0"), sql`${isTrue(p)}`];
-  if (p.type === "relation" || p.type === "person") return [sql`(${v} IS NULL)`, v];
+  if (p.type === "relation" || p.type === "person" || p.type === "multiSelect") {
+    return [sql`(${v} IS NULL)`, v];
+  }
   const empty = emptiness(p, v);
   switch (p.type) {
     case "select":
     case "status":
       return [empty, optionCase(p, v)];
-    case "multiSelect":
-      return [
-        empty,
-        sql`(SELECT ${optionCase(p, raw("CAST(value AS TEXT)"))} FROM ${items(p)} WHERE type <> 'null' ORDER BY key LIMIT 1)`,
-      ];
     case "files":
-      return [empty, sql`(SELECT count(*) FROM ${items(p)} WHERE type <> 'null')`];
+      return [empty, sql`(SELECT count(*) FROM ${items(p)})`];
     case "number":
     case "uniqueId": {
       return [
@@ -533,8 +557,7 @@ function sortKey(p: DatabaseProperty, v: Frag = value(p)): [Frag, Frag] {
     }
     default:
       // Empty values tie (NULL key), as they do in runView.
-      if (TEXT.has(p.type)) return [empty, sql`NULLIF(lower(${text(p, v)}), '')`];
-      return [empty, sql`NULLIF(${text(p, v)}, '')`];
+      return [empty, DATES.has(p.type) ? sql`NULLIF(${v}, '')` : sql`NULLIF(lower(${v}), '')`];
   }
 }
 
@@ -569,10 +592,11 @@ function grouping(
   } else if (LIST.has(p.type)) {
     // Each item once and no nulls, as groupKeys: an item joins where it is first listed.
     const a = raw(alias);
-    joinFrag = sql`LEFT JOIN ${items(p)} AS ${a}
-      ON ${a}.type <> 'null' AND ${a}.key IS (SELECT min(x.key) FROM ${items(p)} AS x
-        WHERE x.type <> 'null' AND CAST(x.value AS TEXT) = CAST(${a}.value AS TEXT))`;
-    key = raw(`CAST(${alias}.value AS TEXT)`);
+    key = itemText(alias, "d");
+    joinFrag = sql`LEFT JOIN ${listItems("d", p.key, alias)}
+      ON ${a}.type <> 'null' AND (${a}.key = 0
+        OR NOT EXISTS (SELECT 1 FROM ${listItems("d", p.key, "x")}
+          WHERE x.type <> 'null' AND x.key < ${a}.key AND ${itemText("x", "d")} = ${key}))`;
     if (p.type === "relation") {
       joinFrag = sql`${joinFrag}
         AND EXISTS (SELECT 1 FROM doc_props r WHERE r.id = ${a}.value AND r.deleted_at IS NULL)
@@ -582,7 +606,7 @@ function grouping(
   } else if (p.type === "checkbox") {
     key = sql`(CASE WHEN ${isTrue(p)} THEN 'true' ELSE 'false' END)`;
   } else if (DATES.has(p.type)) {
-    const day = dateKey(p, false, ctx.timeZone);
+    const day = validDay(dateKey(p, false, ctx.timeZone));
     const bucket = g.dateBucket ?? "month";
     key =
       bucket === "day"
@@ -590,9 +614,6 @@ function grouping(
         : bucket === "week"
           ? sql`date(${day}, '-6 days', 'weekday 1')`
           : sql`substr(${day}, 1, ${bucket === "year" ? 4 : 7})`;
-  } else if (p.type === "number" || p.type === "uniqueId") {
-    key = sql`(CASE WHEN typeof(${value(p)}) IN ('integer', 'real') THEN ${digits(p)}
-      ELSE NULLIF(${text(p)}, '') END)`;
   } else {
     key = sql`NULLIF(${text(p)}, '')`;
   }

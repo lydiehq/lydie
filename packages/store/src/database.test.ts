@@ -463,7 +463,7 @@ async function both() {
   const a = await scenario(memory);
   const b = await scenario(sqlite);
   expect(b.db).toBe(a.db);
-  return { memory, sqlite, store, scenarios: { memory: a, sqlite: b }, ...a };
+  return { memory, sqlite, store, memoryPorts, scenarios: { memory: a, sqlite: b }, ...a };
 }
 
 describe("database view parity (SQL vs JavaScript)", () => {
@@ -648,6 +648,87 @@ describe("database view parity (SQL vs JavaScript)", () => {
       checked++;
     }
     expect(checked).toBe(cases.length);
+  });
+
+  it("agrees on values a file holds in another type than their property's", async () => {
+    const { memory, sqlite, store, memoryPorts, db, P } = await both();
+    // By row: numbers where text belongs, days that are none, options by number and objects.
+    const rows: Record<string, unknown>[] = [
+      { Notes: 1e-5, Status: 1, Tags: ["c", "a"], Due: "now", Estimate: true },
+      { Notes: 1e21, Status: 2, Tags: ["a", "b"], Due: "2026", Estimate: 1 },
+      { Notes: 2.5, Status: "2", Tags: ["b", "a"], Due: "12:00", Estimate: false },
+      { Notes: "2.5", Status: 1e-7, Tags: ["b"], Due: "2026-02-30", Estimate: 1e-7 },
+      { Notes: false, Status: true, Tags: { a: "b", c: "a" }, Due: "2026-13-01" },
+      { Notes: { a: 1 }, Status: { a: 1 }, Tags: [{ a: "b" }, "a"], Due: { a: 1 } },
+      { Notes: 7, Status: 10, Tags: [1e-7, "a"], Due: 20260301, Owner: { x: ME } },
+      { Notes: "b", Status: "1", Tags: 5, Due: "2026-03-01 later", Owner: [1e-7] },
+      { Notes: "B", Status: null, Tags: [], Due: "2026-03-02/then", Owner: [true, ME] },
+    ];
+    const ids: string[] = [];
+    for (const runtime of [memory, sqlite]) {
+      await runtime.ops.database.updateProperty({
+        id: P.status.id,
+        config: {
+          options: [
+            { name: "2", group: "todo" },
+            { name: "1", group: "inProgress" },
+            { name: "1e-7", group: "complete" },
+          ],
+        },
+      });
+      for (const [i] of rows.entries()) {
+        const { id } = await runtime.ops.database.createRow({ databaseId: db, title: `odd ${i}` });
+        if (runtime === memory) ids.push(id);
+      }
+    }
+    // Past the operations, which take no objects: a synced row may hold them.
+    for (const ports of [memoryPorts, store.ports]) {
+      await ports.db.write(async (tx) => {
+        for (const [i, properties] of rows.entries()) {
+          await tx.docs.update(ids[i]!, {
+            properties: properties as Record<string, PropertyValue>,
+          });
+        }
+      });
+    }
+    const odd = { type: "condition", propertyId: P.title.id, op: "startsWith", value: "odd" };
+    const query = async (runtime: Runtime, config: ViewConfigInput) => {
+      const r = await runtime.ops.database.query({
+        databaseId: db,
+        view: { type: "table", config: { filter: odd as FilterNode, ...config } },
+        today: TODAY,
+      });
+      return {
+        groups: r.groups.map((g) => `${g.key} ${g.count}`),
+        rows: r.rows.map((x) => `${x.title.slice(4)} ${x.group}`),
+      };
+    };
+    const configs: ViewConfigInput[] = [];
+    for (const p of [P.notes, P.status, P.tags, P.due, P.estimate, P.owner, P.files, P.project]) {
+      for (const direction of ["asc", "desc"] as const) {
+        configs.push({ sorts: [{ propertyId: p.id, direction }] });
+        configs.push({ groupBy: { propertyId: p.id, direction } });
+      }
+    }
+    for (const dateBucket of ["day", "week", "month", "year"] as const) {
+      configs.push({ groupBy: { propertyId: P.due.id, direction: "asc", dateBucket } });
+    }
+    for (const config of configs) {
+      const expected = await query(memory, config);
+      expect({ config, ...(await query(sqlite, config)) }).toEqual({ config, ...expected });
+    }
+
+    const order = async (p: { id: string }) =>
+      (await query(sqlite, { sorts: [{ propertyId: p.id }] })).rows.map((r) => r.split(" ")[0]);
+    // Options 2, 1, 1e-7, then the names that are none; `true` reads as 1.
+    expect(await order(P.status)).toEqual(["1", "2", "0", "4", "7", "3", "5", "6", "8"]);
+    // Options b, a, c (`scenario` adds it), then the rest; an object is one item.
+    expect(await order(P.tags)).toEqual(["3", "2", "1", "0", "4", "7", "5", "6", "8"]);
+    const weeks = await query(sqlite, {
+      groupBy: { propertyId: P.due.id, direction: "asc", dateBucket: "week" },
+    });
+    // Sunday March 1st and Monday the 2nd; the other seven start on no day.
+    expect(weeks.groups).toEqual(["2026-02-23 1", "2026-03-02 1", "null 7"]);
   });
 
   it("agrees on computed columns, and on views that need JavaScript", async () => {
@@ -1046,9 +1127,7 @@ async function summaryScenario(runtime: Runtime, db: string, P: Record<string, {
     });
     if (random() < 0.4) {
       const key = any(keys);
-      // Grouping by a date that holds no text differs between the engines; not what this checks.
-      const value = any(key === "Due" ? messy.filter((v) => typeof v === "string") : messy);
-      await ops.doc.setProperties({ id: row.id, set: { [key]: value as PropertyValue } });
+      await ops.doc.setProperties({ id: row.id, set: { [key]: any(messy) as PropertyValue } });
     }
   }
 }
