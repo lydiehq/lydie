@@ -1,7 +1,8 @@
 // Saving a clip: `inbox.capture` on a cloud workspace's API with a capture-only token
-// (inbox:write), which can add to the inbox and nothing else, so the clipper works without Lydie
-// open and cannot read the workspace. The token comes from connecting with OAuth
-// (`connections.ts`), or from a clipper key (Settings → Agents & API, `encodeClipperKey`).
+// (inbox:write), which can add pages and read only the names of the collections that take clips, so
+// the clipper works without Lydie open and cannot read the workspace's pages. The token comes from
+// connecting with OAuth (`connections.ts`), or from a clipper key (Settings → Agents & API,
+// `encodeClipperKey`).
 import { cutText, LYDIE_VERSION, LYDIE_VERSION_HEADER } from "@lydie/contract";
 import type { ClipperConnection, inboxCapture } from "@lydie/contract";
 import type { z } from "zod";
@@ -36,8 +37,15 @@ export function captureTitle(clip: Clip): string {
   return cutText(clip.title.trim() || clip.url, TITLE_MAX);
 }
 
+// `useInbox`: to the inbox, even when a collection takes this type of clip.
+export type CaptureOptions = { useInbox?: boolean };
+
 // The capture's input (`inbox.capture`): always a titled page, so the inbox gets a row.
-export function captureInput(workspaceId: string, clip: Clip): CaptureInput {
+export function captureInput(
+  workspaceId: string,
+  clip: Clip,
+  options: CaptureOptions = {},
+): CaptureInput {
   return {
     workspaceId,
     title: captureTitle(clip),
@@ -46,7 +54,17 @@ export function captureInput(workspaceId: string, clip: Clip): CaptureInput {
     type: clip.type,
     ...(Object.keys(clip.properties).length ? { properties: clip.properties } : {}),
     ...(clip.attachments?.length ? { attachments: clip.attachments } : {}),
+    // Left out otherwise: a server from before `route` refuses a capture that has it.
+    ...(options.useInbox ? { route: false } : {}),
   };
+}
+
+export const collectionName = (title: string) => title.trim() || "Untitled";
+
+// The name of the page or collection a clip went to. An older server doesn't say: the inbox.
+export function landedIn(output: CaptureOutput): string {
+  const title: unknown = output.destination?.title;
+  return typeof title === "string" ? collectionName(title) : "Inbox";
 }
 
 export class CaptureError extends Error {
@@ -86,8 +104,9 @@ export async function capture(
   connection: CaptureTarget,
   clip: Clip,
   fetcher: Fetch = (input, init) => fetch(input, init),
+  options: CaptureOptions = {},
 ): Promise<CaptureOutput> {
-  const { workspaceId, ...body } = captureInput(connection.workspaceId, clip);
+  const { workspaceId, ...body } = captureInput(connection.workspaceId, clip, options);
   const url = `${normaliseApiUrl(connection.apiUrl)}/v1/workspaces/${encodeURIComponent(workspaceId)}/inbox`;
   let response: Response;
   try {

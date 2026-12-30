@@ -387,7 +387,8 @@ in a Flatpak or a packaged run with `LYDIE_USER_DATA`; unpackaged runs only with
 - **Folders** (`clipper-app.ts`): those open in windows, then the recent list (still on disk);
   ids are hashes of the path, so the extension can name nothing else. A clip runs `inbox.capture`
   on the folder's vault from `VaultManager` (held as `clipper:<folder>` for two minutes after),
-  as `agent(app "web-clipper")`, which the activity log shows as "Web Clipper". A clip's images
+  as `agent(app "web-clipper")`, which the activity log shows as "Web Clipper"; the answer's
+  `inbox` names where it landed (the inbox, or the collection that takes its type). A clip's images
   come first, one `upload` each (an image type, checked against its SHA-256), into the vault's
   `Blob` (staged until the capture's `attachments` names them); a capture naming bytes that are not
   there is refused. While the app lock is on, no folders are listed and nothing is stored.

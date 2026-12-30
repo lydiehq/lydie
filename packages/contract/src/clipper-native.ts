@@ -95,6 +95,7 @@ export type NativeCaptured = {
   documentId: string;
   inboxId: string;
   title: string;
+  // The name of where it landed: the inbox, or the collection that takes this type of clip.
   inbox: string;
   folder: { id: string; name: string };
 };
