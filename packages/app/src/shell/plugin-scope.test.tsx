@@ -20,7 +20,7 @@ import type {
 } from "@lydie/plugin-api";
 import { createRuntime } from "@lydie/runtime";
 import { openNodeStore } from "@lydie/store/node";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useEffect } from "react";
 
 import { removeTempDatabases, tempDatabase } from "../../test/temp.ts";
