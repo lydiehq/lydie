@@ -76,6 +76,20 @@ describe("extract", () => {
     expect(x.blocks[3]!.text).toBe("Last paragraph #todo");
   });
 
+  test.each([
+    ["```css\na { color: #fff }\n#main { }\n```\n", []],
+    ["Set `#fff` or ` #abc` as the #color.\n", ["color"]],
+    ["- item\n\n  ```sh\n  #comment here\n  ```\n- #kept\n", ["kept"]],
+    ["> [!note] About #title\n> Words #inside `#not`\n", ["title", "inside"]],
+    ["$x #a$ and #math\n\n$$\n #b\n$$\n", ["math"]],
+    ["\\#food and \\#love but #cooking\n", ["cooking"]],
+    ["\\#food and #food\n", ["food"]],
+    ["#my\\_tag and \\#your\\_tag\n", ["my_tag"]],
+    ["| a |\n| --- |\n| #cell `#x` |\n", ["cell"]],
+  ])("tags are not looked for in code, nor where the # is escaped: %j", (source, tags) => {
+    expect(extract(source).tags).toEqual(tags as string[]);
+  });
+
   test("rewriteLinks touches only target bytes", () => {
     const out = rewriteLinks(note, (l) =>
       l.target.startsWith("Target") ? l.target.replace("Target", "Renamed") : undefined,

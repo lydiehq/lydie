@@ -111,7 +111,7 @@ const BRIDGE_REF = "system:file-bridge";
 
 // Bumped when what the bridge extracts from a file changes: rows indexed by another version are
 // re-read on the next open even if the file did not change (LYD-168).
-const INDEX_VERSION = "b3";
+const INDEX_VERSION = "b4";
 
 type Entry = {
   id: string;

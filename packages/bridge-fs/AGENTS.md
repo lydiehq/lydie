@@ -435,7 +435,7 @@ watcher) and checks that every edit is on disk and that database and folder agre
 ## Known limits
 
 - Frontmatter links and relation values are indexed as links with `sourceProperty` (LYD-201;
-  `INDEX_VERSION` "b3"). A relation keeps its target while that document is in the trash.
+  `INDEX_VERSION` "b4"). A relation keeps its target while that document is in the trash.
 - Rows in the trash are not relinked when their targets move; restoring one writes its values
   again. A rebuild (database deleted) can only read relation paths as the files have them.
 - A trashed database comes back from a rebuild as a database (`indexTrashedDatabases`, LYD-214).
