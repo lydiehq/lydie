@@ -56,9 +56,9 @@ export const inboxCapture = defineOperation({
     "title the text is appended as a list item, after `time` when given. With a title it becomes " +
     "a page in the inbox (then a collection), with `url` as its Link, `type` as its Type and " +
     "`attachments` as its files (stored first; hosted: POST " +
-    "/workspaces/{workspaceId}/inbox/uploads). With docs:write, a typed one goes to the " +
-    "collection set to take that type of web clip, if any. inbox:write alone reaches only the " +
-    "inbox. Returns ids and where it went.",
+    "/workspaces/{workspaceId}/inbox/uploads). A typed one goes to the collection set to take " +
+    "that type of web clip, if any. inbox:write alone reaches only the inbox and those. Returns " +
+    "ids and where it went.",
   input: z
     .object({
       workspaceId: WorkspaceId,
@@ -113,15 +113,13 @@ export const inboxCapture = defineOperation({
 });
 
 // What the web clipper shows before saving: which collection each type of clip would land in.
-// By the rule of inbox.capture: with inbox:write alone everything lands in the inbox, so nothing
-// is listed and such a token reads no names.
+// Readable with inbox:write alone, and all such a token can read: a collection's name.
 export const inboxDestinations = defineQuery({
   id: "inbox.destinations",
   summary: "Where web clips land",
   description:
     "Lists the collections that take a type of web clip (set in a collection's settings): the " +
-    "type, the collection's id and its title. A type that is not listed lands in the inbox, as " +
-    "every type does with inbox:write alone.",
+    "type, the collection's id and its title. A type that is not listed lands in the inbox.",
   input: z.object({ workspaceId: WorkspaceId }),
   output: z.object({
     destinations: z.array(z.object({ type: CaptureType, id: Uuid, title: z.string() })),

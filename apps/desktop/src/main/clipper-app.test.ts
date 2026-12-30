@@ -125,7 +125,7 @@ test("a clip becomes a page in the folder's inbox, by the web clipper", async ()
   expect(manager!.open()).toEqual([]);
 }, 20_000);
 
-test("a clip lands in the inbox also when a collection takes its type", async () => {
+test("a clip a collection takes is answered with the collection's name", async () => {
   const { app, notes } = setup();
   const host = await manager!.acquire(notes, "check");
   const { ops } = host.vault.runtime;
@@ -142,12 +142,8 @@ test("a clip lands in the inbox also when a collection takes its type", async ()
       inbox: "Inbox",
       route: true,
     });
-  // The clipper may only add to the inbox (inbox:write).
-  for (const type of ["recipe", "article"] as const) {
-    const saved = await save(type);
-    expect(saved.inbox).toBe("Inbox");
-    expect(saved.inboxId).not.toBe(database.id);
-  }
+  expect(await save("recipe")).toMatchObject({ inbox: "Recipes", inboxId: database.id });
+  expect((await save("article")).inbox).toBe("Inbox");
   await manager!.release("check");
 }, 20_000);
 

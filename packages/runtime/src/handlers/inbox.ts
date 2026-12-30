@@ -95,9 +95,9 @@ type Taker = { database: Database; doc: Document; rule: ClipRule };
 
 // The collections that take a type of clip, the oldest first: the one a clip of that type goes
 // to. Two can take the same type when it was set on two devices before they synced. Only those the
-// caller may add to: none with inbox:write alone, which reaches the inbox and nothing else.
+// caller may edit. Setting one to take clips is what lets inbox:write alone add to it: the caller
+// cannot name one.
 async function takers(ctx: QueryContext, workspaceId: string): Promise<Taker[]> {
-  if (isNarrow(ctx)) return [];
   const { tx } = ctx;
   const out: Taker[] = [];
   const all = (await tx.databases?.list(workspaceId)) ?? [];
@@ -152,7 +152,7 @@ export const inboxHandlers: Handlers<Operations> = {
   // the ids minted here, so a hosted replay lands in the same pages.
   async "inbox.capture"(ctx, input) {
     const name = input.inbox.toLowerCase();
-    // inbox:write alone reaches the inbox and nothing else.
+    // inbox:write alone reaches the inbox, and the collections set to take clips.
     const narrow = isNarrow(ctx);
     if (narrow && name !== "inbox") {
       throw beyondInbox("Adding to another page than the inbox requires docs:write");
@@ -175,6 +175,10 @@ export const inboxHandlers: Handlers<Operations> = {
         rule,
         properties,
       );
+      if (narrow) {
+        const byKey = properties.map((p) => [p.key, values[p.id]] as const);
+        await refuseBackLinks(ctx, database.id, { ...own, ...Object.fromEntries(byKey) });
+      }
       const page = (await ctx.exec("doc.create", {
         workspaceId: input.workspaceId,
         parentId: database.id,

@@ -359,9 +359,9 @@ Parity with Bases (help.obsidian.md/bases/functions, checked Nov 2026; added in 
   the fields that match a property (`placeFields`, `clipProperty`: the rule's choice, else key or
   name ignoring case) and its unique ids; a field with no property, or a value the property cannot
   hold, stays on the page under its own name, and `Type` only where a property asks for it. No
-  inbox is made for it. Only collections the caller may edit take part, and none for a caller with
-  `inbox:write` alone: its clips land in the inbox. The output's `destination` names where it went;
-  `inbox.destinations` lists type → collection by the same rule (empty with `inbox:write` alone).
+  inbox is made for it. Only collections the caller may edit take part. Setting one to take
+  clips also lets `inbox:write` alone add to it, two-way relations refused as in the inbox. The output's `destination` names where it went;
+  `inbox.destinations` lists type → collection by the same rule.
 - `doc.update` (composite, LYD-443; MCP `update_doc`): runs `doc.rename`, then the properties
   (`database.writeRows` for a row of a live database, so values are checked and named by id, key
   or name; `doc.setProperties` otherwise), then `doc.updateBody` last, because a hosted body write

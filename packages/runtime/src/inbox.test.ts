@@ -522,23 +522,39 @@ describe("clips that land in a collection", () => {
     ]);
   });
 
-  it("with inbox:write alone, land in the inbox, and no collection is named", async () => {
+  it("with inbox:write alone, go where a collection takes them and nowhere else", async () => {
     const { runtime, ports } = setup();
     const { id } = await recipes(runtime);
-    await runtime.ops.database.update({ id, clips: [{ type: "recipe" }] });
+    const other = await recipes(runtime, "Other");
+    const link = await runtime.ops.database.addProperty({
+      databaseId: id,
+      name: "See",
+      type: "relation",
+      config: { relation: { databaseId: other.id, twoWay: true } },
+    });
+    const row = await runtime.ops.doc.create({ workspaceId: WS, parentId: other.id, title: "Row" });
+    await runtime.ops.database.update({
+      id,
+      clips: [{ type: "recipe", fields: { Author: link.id } }],
+    });
     const token = createRuntime({
       ...ports,
       actor: { type: "user", id: "u" },
       scopes: ["inbox:write"],
     });
-    expect((await token.ops.inbox.destinations({ workspaceId: WS })).destinations).toEqual([]);
-    for (const route of [undefined, true, false]) {
-      const saved = await token.ops.inbox.capture({ ...recipe, route });
-      expect(saved.destination?.title).toBe("Inbox");
-      expect(saved.inboxId).not.toBe(id);
+    expect((await token.ops.inbox.destinations({ workspaceId: WS })).destinations).toEqual([
+      { type: "recipe", id, title: "Recipes" },
+    ]);
+    expect((await token.ops.inbox.capture(recipe)).inboxId).toBe(id);
+    for (const key of ["See", "Author"]) {
+      const linking = { ...recipe, properties: { [key]: [row.id] } };
+      await expect(token.ops.inbox.capture(linking)).rejects.toThrow("requires docs:write");
     }
-    const rows = await runtime.ops.database.query({ databaseId: id });
-    expect(rows.total).toBe(0);
+    await expect(token.ops.inbox.capture({ ...recipe, inbox: "Other" })).rejects.toThrow(
+      "requires docs:write",
+    );
+    expect((await token.ops.inbox.capture({ ...recipe, type: "video" })).inboxId).not.toBe(id);
+    expect((await runtime.ops.doc.get({ id: row.id })).document.properties).toEqual({});
     await expect(token.ops.database.get({ id })).rejects.toThrow("docs:read");
   });
 
