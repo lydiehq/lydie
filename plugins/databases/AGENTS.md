@@ -198,6 +198,19 @@ Obsidian and read by the file bridge) set nothing off.
   editing). A new button opens its settings at once; the column menu says how many actions it runs
   and has "Edit button…" (label and actions, saved with `database.updateProperty`).
 
+## Web clips
+
+A collection can take types of web clip (`config.clips`), which then land in it instead of the
+inbox (`inbox.capture`).
+
+- Overlay `databases.clips` (`ClipsDialog.tsx`, loaded lazily through `lazy.tsx`), props
+  `ClipsProps { databaseId }`. Opened from the page's menu ("Web clips…", any collection).
+- A switch per type; under one that is on, the property each field goes to ("Automatic": the one
+  of its name) and "Add N properties" for the fields without one. Every change is one undo step.
+  One collection takes a type: turning it on here turns it off elsewhere in the same transaction.
+- `clips-model.ts` (pure, tested): rule edits, which collection has a type (the oldest that takes
+  it, as in the runtime), what a field's select shows, the fields without a property.
+
 ## Personal view changes (`overlay.ts`, `context.tsx`)
 
 - `updateView` writes filter, sorts, groupBy, subGroupBy, columns, summaries, limit and layout to a
@@ -441,7 +454,7 @@ chip, invisible hit areas) and takes the shared recipes (`buttonStyles`, `Checkb
 ## Tests
 
 `bun test` (DOM preload from `@lydie/ui`'s `test/setup.ts`, see `bunfig.toml`): the row menu, automation
-sentences and editor model, embed targets and unique titles (`embed-target`), filter model, chips model, overlays, slash items, starters, cell values (paste parsing, fill), calendar arithmetic,
+sentences and editor model, web clips (`clips-model`, the dialog), embed targets and unique titles (`embed-target`), filter model, chips model, overlays, slash items, starters, cell values (paste parsing, fill), calendar arithmetic,
 CSV import/export (`table-import`, `table-export`, `table-plan`). End to end:
 `apps/web/e2e/databases.e2e.ts` and `databases-perf.e2e.ts` (`bun run test:e2e:databases` in
 `apps/web`).
