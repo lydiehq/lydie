@@ -489,6 +489,8 @@ export function collabApi(collab: Collab, user: { name: string; color: string })
         user,
         state: { get: () => doc.state.get(), subscribe: (l) => doc.state.subscribe(() => l()) },
         loaded: doc.loaded,
+        hasBody: () => doc.hasBody(),
+        body: doc.body,
         release: () => doc.release(),
       };
     },

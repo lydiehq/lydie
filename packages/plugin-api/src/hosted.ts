@@ -281,6 +281,10 @@ export type CollabSession = {
   readonly state: Observable<CollabDocState>;
   // Resolves once the locally stored state is loaded (the editor can mount then).
   readonly loaded: Promise<void>;
+  // Whether the body is here: a copy on this device, or the server's has arrived. Until then `ydoc`
+  // is empty although the page may not be. `body` resolves when it is, or will not come.
+  hasBody(): boolean;
+  readonly body: Promise<void>;
   release(): void;
 };
 

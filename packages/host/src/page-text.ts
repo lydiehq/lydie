@@ -40,6 +40,8 @@ export function bodyLine(status: HostedBodyStatus): string | null {
       return null;
     case "offline":
       return "The text of this page is not on this phone yet. It comes when you are online.";
+    case "unsent":
+      return "This page is still on its way to Lydie Cloud. You can read and edit its text here once it is there.";
     case "gone":
       return [
         status.reason === "deleted"

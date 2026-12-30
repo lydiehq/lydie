@@ -660,6 +660,9 @@ function DocEditor({
   // Hosted windows: the body is a collaborative document, saved by collab rather than here.
   const collab = useCollabDocument(id);
   const binding = collab === "loading" ? null : collab;
+  // Made here with text, which the server has not given back as a shared page yet. What is typed in the empty
+  // one meanwhile would end up beside it.
+  const isUnsent = binding !== null && !binding.hasBody && markdown.trim() !== "";
   // Someone who may comment but not edit still gets the selection toolbar's reading actions.
   const mayComment = useQuerySelect(
     "doc.access",
@@ -930,6 +933,11 @@ function DocEditor({
           {binding?.readOnly && (
             <StatusBanner kind="info">You can view this page but not edit it.</StatusBanner>
           )}
+          {isUnsent && (
+            <StatusBanner kind="info">
+              This page is still on its way to Lydie Cloud. You can edit it once it is there.
+            </StatusBanner>
+          )}
           {binding && !binding.readOnly && unfit && unfit.ydoc === binding.session.ydoc && (
             <StatusBanner kind="info">
               This page has something this version of Lydie cannot show, so it cannot be edited
@@ -986,10 +994,12 @@ function DocEditor({
               // body row, so it can be out of date.
               collab === "loading" ? null : (
                 <LydieEditor
+                  key={isUnsent ? "unsent" : "body"}
                   aria-label="Document content"
                   content={content}
+                  editable={!isUnsent}
                   collab={
-                    binding
+                    binding && !isUnsent
                       ? {
                           ydoc: binding.session.ydoc as never,
                           awareness: binding.session.awareness,
