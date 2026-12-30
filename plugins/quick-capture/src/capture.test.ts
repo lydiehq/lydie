@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import type { AppApi } from "@lydie/plugin-api";
 
-import { draftText, INBOX_KEY, keepDraft, send, splitPage } from "./capture.ts";
+import { draftContent, INBOX_KEY, keepDraft, send, splitPage } from "./capture.ts";
 
 // The parts of the app `send` uses; the formatting itself is the runtime's.
 function fakeApp(inboxName: string | null = null) {
@@ -103,9 +103,9 @@ describe("splitPage", () => {
 describe("the draft", () => {
   test("is kept for a while after the box closes, and cleared by an empty one", () => {
     keepDraft("half a thought", 1_000);
-    expect(draftText(1_000 + 4 * 60_000)).toBe("half a thought");
-    expect(draftText(1_000 + 6 * 60_000)).toBe("");
-    keepDraft("  ", 2_000);
-    expect(draftText(2_000)).toBe("");
+    expect(draftContent<string>(1_000 + 4 * 60_000)).toBe("half a thought");
+    expect(draftContent(1_000 + 6 * 60_000)).toBeNull();
+    keepDraft(null, 2_000);
+    expect(draftContent(2_000)).toBeNull();
   });
 });

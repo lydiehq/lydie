@@ -26,8 +26,10 @@ Mod+Shift+I opens a small box that sends what is written to one of three places 
 
 The mode and each mode's destination are remembered per device (storage keys `mode`, `parent`, `appendTo`); a remembered page that is gone is no destination. `DestinationPicker.tsx` replaces the text while a page is picked; Escape there goes back to the text.
 
-Keys in the box: Enter sends and closes, Shift+Enter makes a new line, Mod+Enter sends and opens the page, Alt+Enter sends and keeps the box open. Mod+1 to Mod+3 pick the mode and Mod+Shift+O the destination; in a browser tab those are the browser's, so their hints are hidden there (`app.bindingWorks`) and the buttons do it.
+The box is the page editor at the size of a note (`CaptureEditor.tsx`): text styles, lists, to-dos, headings and links as typed or pasted, plus what plugins add to any editor (`EditorContributions.anywhere`: `@` mentions). No `/` menu, block handles or link popovers. What is sent is its Markdown (`app.editor.toMarkdown`), so the operations are the same as before.
 
-Text in a box that closes without sending is kept in memory for five minutes and is there when the box opens again (`keepDraft`, `draftText`).
+Keys in the box: Enter is the editor's (a new line or list item), Mod+Enter sends and closes, Mod+Shift+Enter sends and opens the page, Mod+Alt+Enter sends and keeps the box open. Mod+1 to Mod+3 pick the mode and Mod+Shift+O the destination; in a browser tab those are the browser's, so their hints are hidden there (`app.bindingWorks`) and the buttons do it.
+
+What is in a box that closes without sending (the editor's document) is kept in memory for five minutes and is there when the box opens again (`keepDraft`, `draftContent`).
 
 The desktop's system-wide shortcut sends the command id `quick-capture.open` as a menu action. With a workspace open it goes to the capture panel, a small window of its own over other apps: there the overlay gets `standalone` and draws the same box without a dialog, a failure shows in the box (a panel has no toasts), and "open" shows the page in the app window. Otherwise it goes to the app window, which shows the dialog.

@@ -176,7 +176,8 @@ DocumentMenuItemDef { id, label /* or (doc) => label, read when a menu opens: do
 DocumentSelection { docs /* in the list's order */, top /* not inside another selected one */,
   scope? /* the list's tab's undo scope */, clear() }   // two or more documents selected in a list
 LinkRendererDef { id, kind: "link" | "embed" | "preview", match(target), component({ target, sourceId?, onTargetChange? }) },
-EditorContributions { extensions?, slashItems? (array or getter), overlay?({ editor, docId, tabId }) }
+EditorContributions { extensions?, slashItems? (array or getter), overlay?({ editor, docId, tabId }),
+  anywhere? /* also in an editor that is not a page's (quick capture's box): docId "", no tab */ }
 DocumentSlotDef { id, slot: "actions" | "top" | "header" | "body", order?, component({ docId, tab, fallback }) }
 //   inside the doc view: actions at the right of the top bar, before the ••• menu (Share); top slots above the title, header slots under it (properties); body slots replace the
 //   editor and chain (return `fallback` for documents a slot does not handle, e.g. non-databases).

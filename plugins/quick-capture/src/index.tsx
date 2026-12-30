@@ -3,7 +3,7 @@
 // (system-wide) shortcut needs the desktop shell to register one and send the command id
 // "quick-capture.open" through `platform.menus` (as menu items do); the handler is this command.
 import { definePlugin, loadFindCandidates, useApp, useAsyncAction } from "@lydie/plugin-api";
-import type { FindCandidate } from "@lydie/plugin-api";
+import type { Editor, FindCandidate, JSONContent } from "@lydie/plugin-api";
 import {
   Button,
   Dialog,
@@ -17,8 +17,9 @@ import {
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 
-import { draftText, keepDraft, MODES, send } from "./capture.ts";
+import { draftContent, keepDraft, MODES, send } from "./capture.ts";
 import type { Mode, Target } from "./capture.ts";
+import { CaptureEditor } from "./CaptureEditor.tsx";
 import { DestinationPicker } from "./DestinationPicker.tsx";
 
 const MODE_KEY = "mode";
@@ -58,12 +59,14 @@ type Props = { close: () => void; props: unknown; standalone?: boolean };
 
 function CaptureBox({ close, standalone = false }: Props) {
   const app = useApp();
-  const [text, setText] = useState(() => draftText());
-  const latest = useRef(text);
-  const write = (value: string) => {
-    latest.current = value;
-    setText(value);
+  // The editor's document; null while there is nothing in it.
+  const [doc, setDoc] = useState(() => draftContent<JSONContent>());
+  const latest = useRef(doc);
+  const write = (content: JSONContent | null) => {
+    latest.current = content;
+    setDoc(content);
   };
+  const editor = useRef<Editor | null>(null);
   useEffect(() => () => keepDraft(latest.current), []);
 
   const [mode, setMode] = useState<Mode>(() => {
@@ -109,16 +112,16 @@ function CaptureBox({ close, standalone = false }: Props) {
   };
 
   const sending = useAsyncAction(async (after: After) => {
-    if (!text.trim()) return;
+    const content = latest.current;
+    if (!content) return;
     if (!target) {
       setPicking(true);
       return;
     }
-    const sentText = text;
     setFailure(null);
     let docId: string | null;
     try {
-      docId = await send(app, target, sentText);
+      docId = await send(app, target, app.editor.toMarkdown("", content));
     } catch (error) {
       setFailure(error instanceof Error ? error.message : String(error));
       return;
@@ -133,18 +136,25 @@ function CaptureBox({ close, standalone = false }: Props) {
       });
     }
     // What was typed while it was being sent stays.
-    if (latest.current === sentText) write("");
+    if (latest.current === content) {
+      write(null);
+      editor.current?.commands.clearContent();
+    }
     if (after === "continue") setSent((n) => n + 1);
     else close();
   });
 
-  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+  // Before the editor sees the key. Enter alone is the editor's: a new line or list item.
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const mod = event.metaKey || event.ctrlKey;
     let handled = true;
-    if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-      // Shift+Enter makes a new line.
-      if (event.shiftKey) return;
-      void sending.run(mod ? "open" : event.altKey ? "continue" : "close");
+    if (event.key === "Escape") {
+      // The editor takes Escape for itself, so a panel would never hear it. An open `@` menu
+      // closes first.
+      if (!standalone || document.querySelector("[data-lydie-suggestion]")) return;
+      close();
+    } else if (event.key === "Enter" && mod && !event.nativeEvent.isComposing) {
+      void sending.run(event.shiftKey ? "open" : event.altKey ? "continue" : "close");
     } else if (mod && !event.shiftKey && !event.altKey && ["1", "2", "3"].includes(event.key)) {
       chooseMode(MODES[Number(event.key) - 1]!);
     } else if (mod && event.shiftKey && event.key.toLowerCase() === "o" && mode !== "inbox") {
@@ -211,18 +221,20 @@ function CaptureBox({ close, standalone = false }: Props) {
               </Button>
             )}
           </div>
-          {/* Borderless: the box around it is the field. */}
-          <textarea
-            aria-label="Capture"
-            // oxlint-disable-next-line jsx-a11y/no-autofocus -- the box is for typing at once
-            autoFocus
-            rows={4}
-            value={text}
-            onChange={(e) => write(e.target.value)}
-            onKeyDown={onKeyDown}
-            placeholder={info.placeholder}
-            className="resize-none rounded-md px-1 text-sm text-gray-900 outline-none"
-          />
+          <div onKeyDownCapture={onKeyDown}>
+            <CaptureEditor
+              // The placeholder is read when an editor is made.
+              key={mode}
+              initial={doc}
+              placeholder={info.placeholder}
+              onEditor={(created) => {
+                editor.current = created;
+                // A mode's button keeps the focus its press gave it.
+                created.commands.focus("end");
+              }}
+              onChange={(content, isEmpty) => write(isEmpty ? null : content)}
+            />
+          </div>
           {failure && (
             <p role="alert" className="px-1 text-xs text-red-600">
               Could not capture: {failure}
@@ -245,15 +257,18 @@ function CaptureBox({ close, standalone = false }: Props) {
                 </Button>
               ))}
             </Toolbar>
-            <span className="px-1 text-xs text-gray-500">
-              {app.formatKeybinding("Mod+Enter")} opens it · {app.formatKeybinding("Alt+Enter")}{" "}
-              keeps writing
-            </span>
+            <span className="px-1 text-xs text-gray-500">{app.formatKeybinding("Mod+Enter")}</span>
             <Button
               size="sm"
               variant="primary"
               type="submit"
-              isDisabled={!text.trim()}
+              tooltip={
+                <>
+                  {app.formatKeybinding("Mod+Shift+Enter")} sends and opens it ·{" "}
+                  {app.formatKeybinding("Mod+Alt+Enter")} sends and keeps writing
+                </>
+              }
+              isDisabled={doc === null}
               isPending={sending.pending}
             >
               {info.send}

@@ -72,12 +72,13 @@ export async function send(
 // What was typed when the box closed without sending, kept for a while so that closing it by
 // accident (or to look something up) loses nothing. In memory: gone with the window.
 const DRAFT_LIFETIME = 5 * 60_000;
-let draft: { text: string; at: number } | null = null;
+let draft: { content: unknown; at: number } | null = null;
 
-export function keepDraft(text: string, now = Date.now()) {
-  draft = text.trim() ? { text, at: now } : null;
+// `content`: the editor's document, or null when there is nothing in it.
+export function keepDraft(content: unknown, now = Date.now()) {
+  draft = content === null ? null : { content, at: now };
 }
 
-export function draftText(now = Date.now()): string {
-  return draft && now - draft.at <= DRAFT_LIFETIME ? draft.text : "";
+export function draftContent<T>(now = Date.now()): T | null {
+  return draft && now - draft.at <= DRAFT_LIFETIME ? (draft.content as T) : null;
 }

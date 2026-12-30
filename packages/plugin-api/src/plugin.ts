@@ -205,6 +205,9 @@ export type EditorContributions = {
   // A function is re-read whenever the `/` menu opens or filters, so items can change over time.
   slashItems?: readonly SlashCommandItem[] | (() => readonly SlashCommandItem[]);
   overlay?: ComponentType<EditorOverlayProps>;
+  // The extensions and the overlay also go into an editor that is not a page's (quick capture's
+  // box), where `docId` is "" and there is no tab. Leave it out for what needs a page.
+  anywhere?: boolean;
   selectionActions?: readonly SelectionAction[];
 };
 

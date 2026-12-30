@@ -1367,7 +1367,7 @@ describe("page icons and quick capture", () => {
     await palette.press("Enter");
     const box = page.getByRole("textbox", { name: "Capture" });
     await box.fill("Idea: tiny app");
-    await box.press("Enter");
+    await box.press(`${MOD}+Enter`);
     await treeItem(page, "Inbox").click();
     await activeEditor(page)
       .getByText(/\d\d:\d\d Idea: tiny app/)
@@ -1383,25 +1383,27 @@ describe("page icons and quick capture", () => {
 
     await open();
     await dialog.getByRole("button", { name: "New page" }).click();
-    await box.fill("Trip to Oslo\nBook the train");
-    // Alt+Enter sends and keeps the box open for the next one.
-    await box.press("Alt+Enter");
+    await box.fill("Trip to Oslo");
+    await box.press("Enter");
+    await box.pressSequentially("Book the train");
+    // Sends and keeps the box open for the next one.
+    await box.press(`${MOD}+Alt+Enter`);
     await treeItem(page, "Trip to Oslo").waitFor();
-    await until(async () => (await box.inputValue()) === "", 5000, "the box emptied");
+    await until(async () => (await box.textContent()) === "", 5000, "the box emptied");
 
     await dialog.getByRole("button", { name: "Add to a page" }).click();
-    await box.fill("Pack a raincoat");
+    await box.pressSequentially("Pack a **raincoat**");
     // No page chosen yet: sending asks for one, and keeps the text.
-    await box.press("Enter");
+    await box.press(`${MOD}+Enter`);
     await dialog.getByLabel("Add to the page").fill("oslo");
     await dialog.getByRole("option", { name: "Trip to Oslo" }).waitFor();
     await page.keyboard.press("Enter");
-    await box.press("Enter");
+    await box.press(`${MOD}+Enter`);
     await dialog.waitFor({ state: "detached" });
 
     await treeItem(page, "Trip to Oslo").click();
     await activeEditor(page).getByText("Book the train").waitFor();
-    await activeEditor(page).getByText("Pack a raincoat").waitFor();
+    await activeEditor(page).locator("strong", { hasText: "raincoat" }).waitFor();
   });
 });
 

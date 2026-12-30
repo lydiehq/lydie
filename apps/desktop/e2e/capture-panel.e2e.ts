@@ -67,8 +67,10 @@ describe("quick-capture panel", () => {
     expect(height).toBeLessThan(320);
 
     await panel.getByRole("button", { name: "New page" }).click();
-    await box.fill("From the panel\nwritten elsewhere");
-    await box.press("ControlOrMeta+Enter");
+    await box.fill("From the panel");
+    await box.press("Enter");
+    await box.pressSequentially("written elsewhere");
+    await box.press("ControlOrMeta+Shift+Enter");
 
     // The page is in the folder, the app window shows it, and the panel is gone.
     const file = join(folder, "From the panel.md");
@@ -87,7 +89,7 @@ describe("quick-capture panel", () => {
     await quickCapture();
     await box.waitFor();
     expect(await poll(panelVisible, (visible) => visible)).toBe(true);
-    expect(await box.inputValue()).toBe("");
+    expect(await box.textContent()).toBe("");
     await panel.keyboard.press("Escape");
     expect(await poll(panelVisible, (visible) => !visible)).toBe(false);
   });

@@ -9,6 +9,8 @@ import { Confirms, Overlays } from "./Overlays.tsx";
 // The app in a window that is one overlay (`platform.panel`, the desktop's quick-capture panel):
 // it shows the open overlay and nothing else, as tall as the overlay, and the window hides when
 // the overlay closes. The shell opens an overlay by sending its command as a menu action.
+const MENU_ROOM = 260;
+
 export function PanelApp({ host }: { host: Host }) {
   const overlay = useSyncExternalStore(host.overlay.subscribe, host.overlay.get);
   const open = overlay !== null;
@@ -43,11 +45,21 @@ export function PanelApp({ host }: { host: Host }) {
     const element = content.current;
     const panel = host.platform.panel;
     if (!open || !element || !panel) return;
-    const report = () => panel.setHeight(Math.ceil(element.getBoundingClientRect().height));
+    // A menu under the caret (`@`) floats outside the content: the window makes room for it.
+    const report = () =>
+      panel.setHeight(
+        Math.ceil(element.getBoundingClientRect().height) +
+          (document.querySelector("[data-lydie-suggestion]") ? MENU_ROOM : 0),
+      );
     report();
     const observer = new ResizeObserver(report);
     observer.observe(element);
-    return () => observer.disconnect();
+    const menus = new MutationObserver(report);
+    menus.observe(document.body, { childList: true });
+    return () => {
+      observer.disconnect();
+      menus.disconnect();
+    };
   }, [host, open]);
 
   return (
