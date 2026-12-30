@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { edited } from "./edits";
 import type { Modules } from "./runner";
-import { temporary } from "./temporary";
+import { remove, temporary } from "./temporary";
 
 type Package = "model" | "transform" | "state" | "history" | "commands" | "schema-list";
 
@@ -70,7 +70,7 @@ export function copyModules(edits: readonly Edit[]): string {
 export async function loadModules(edits: readonly Edit[]): Promise<Modules> {
   const dir = copyModules(edits);
   const load = async (name: Package): Promise<unknown> => await import(join(dir, `${name}.mjs`));
-  return {
+  const loaded: Modules = {
     model: (await load("model")) as Modules["model"],
     transform: (await load("transform")) as Modules["transform"],
     state: (await load("state")) as Modules["state"],
@@ -78,4 +78,7 @@ export async function loadModules(edits: readonly Edit[]): Promise<Modules> {
     commands: (await load("commands")) as Modules["commands"],
     lists: (await load("schema-list")) as Modules["lists"],
   };
+  // Nothing reads the files again, and a gate's hundreds of copies are too many for the last hook's five seconds.
+  remove(dir);
+  return loaded;
 }
