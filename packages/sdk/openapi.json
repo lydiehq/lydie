@@ -308,7 +308,7 @@
       "post": {
         "operationId": "attachment.create",
         "summary": "Add an attachment",
-        "description": "Records an attachment whose bytes are already stored under their SHA-256 (the Blob port locally, an upload URL when hosted). Several attachments may share the same bytes. To show it in a document, write `![[<filename>]]` in the body (as the app does), or `![alt](attachment:<id>)` to point at this attachment by id.",
+        "description": "Records a file whose bytes are already stored under their SHA-256 (hosted: at an upload URL). Several may share the same bytes. To show it in a document, write `![[<filename>]]` in the body, or `![alt](attachment:<id>)`.",
         "tags": ["attachment"],
         "parameters": [
           {
@@ -2428,7 +2428,7 @@
                     "maxLength": 255
                   },
                   "teamspaceId": {
-                    "description": "Hosted: the teamspace a new top-level database goes into (null: the creator's private section; absent: the workspace's default teamspace, which every member shares). Ignored with parentId or documentId, and in local mode.",
+                    "description": "Hosted, top-level databases: the teamspace it goes into (null: the creator's private section; absent: the default teamspace, which every member shares).",
                     "anyOf": [
                       {
                         "type": "string",
@@ -4270,7 +4270,7 @@
                     "type": "string"
                   },
                   "teamspaceId": {
-                    "description": "Hosted: the teamspace a top-level page goes into (null: the creator's private section; absent: the workspace's default teamspace, which every member shares). Ignored for child pages, which share their parent's space, and in local mode.",
+                    "description": "Hosted, top-level pages: the teamspace it goes into (null: the creator's private section; absent: the default teamspace, which every member shares).",
                     "anyOf": [
                       {
                         "type": "string",
@@ -5335,7 +5335,7 @@
       "patch": {
         "operationId": "doc.update",
         "summary": "Update a document",
-        "description": "Changes a document's title, properties and body in one step, all or nothing; pass any of them. properties is merged into the document's properties and unset removes keys; on a database row they are its values, keyed by property id, key or name and checked like write_database_rows. markdown replaces the body, or edits are applied in order: replace swaps oldStr for newStr, insertBefore/insertAfter put newStr next to oldStr, prepend/append add newStr as a block at the start/end. oldStr is matched against the Markdown from fetch_doc and must occur exactly once unless replaceAll. expectedVersion (from fetch_doc) makes a stale body write a conflict.",
+        "description": "Changes a document's title, properties and body in one step, all or nothing; pass any. properties is merged into the document's and unset removes keys; on a database row they are its values, as in write_database_rows. markdown replaces the body, or edits run in order: replace swaps oldStr for newStr, insertBefore/insertAfter put newStr next to oldStr, prepend/append add newStr as a block at the start/end. oldStr must occur exactly once in fetch_doc's Markdown unless replaceAll. expectedVersion (from fetch_doc) makes a stale body write a conflict.",
         "tags": ["doc"],
         "parameters": [
           {
@@ -9117,7 +9117,7 @@
       "post": {
         "operationId": "activity.list",
         "summary": "List workspace activity",
-        "description": "Lists what happened in a workspace, most recent first: documents created, renamed, moved, edited, deleted; files added; database changes; on a hosted workspace also members, teamspaces, sharing, API tokens and publishing. Repeated changes to the same thing by the same actor within a few minutes are one item with a count. Page with `cursor`.",
+        "description": "Lists what happened in a workspace, most recent first: changes to documents, files and databases; when hosted also to members, teamspaces, sharing, API tokens and publishing. Repeated changes to one thing by one actor within a few minutes are one item with a count. Page with `cursor`.",
         "tags": ["activity"],
         "parameters": [
           {
@@ -11205,7 +11205,7 @@
       "get": {
         "operationId": "doc.search",
         "summary": "Search documents",
-        "description": "Full-text search over titles and bodies. Words are matched as prefixes; all words must match. A title equal to the query comes first. When nothing matches, titles similar to the query (sharing most of its letter trigrams, so typos still find them) are returned instead, without <mark> highlights. Page with `cursor`.",
+        "description": "Full-text search over titles and bodies: every word must match, as a prefix. A title equal to the query comes first. When nothing matches, similar titles (typos) are returned instead, without <mark> highlights. Page with `cursor`.",
         "tags": ["doc"],
         "parameters": [
           {

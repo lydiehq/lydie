@@ -62,9 +62,8 @@ export const docCreate = defineOperation({
       .nullable()
       .optional()
       .describe(
-        "Hosted: the teamspace a top-level page goes into (null: the creator's private " +
-          "section; absent: the workspace's default teamspace, which every member shares). " +
-          "Ignored for child pages, which share their parent's space, and in local mode.",
+        "Hosted, top-level pages: the teamspace it goes into (null: the creator's private " +
+          "section; absent: the default teamspace, which every member shares).",
       ),
     ...position,
   }),
@@ -301,14 +300,13 @@ export const docUpdate = defineOperation({
   id: "doc.update",
   summary: "Update a document",
   description:
-    "Changes a document's title, properties and body in one step, all or nothing; pass any of " +
-    "them. properties is merged into the document's properties and unset removes keys; on a " +
-    "database row they are its values, keyed by property id, key or name and checked like " +
-    "write_database_rows. markdown replaces the body, or edits are applied in order: replace " +
-    "swaps oldStr for newStr, insertBefore/insertAfter put newStr next to oldStr, prepend/append " +
-    "add newStr as a block at the start/end. oldStr is matched against the Markdown from " +
-    "fetch_doc and must occur exactly once unless replaceAll. expectedVersion (from fetch_doc) " +
-    "makes a stale body write a conflict.",
+    "Changes a document's title, properties and body in one step, all or nothing; pass any. " +
+    "properties is merged into the document's and unset removes keys; on a database row they are " +
+    "its values, as in write_database_rows. markdown replaces the body, or edits run in order: " +
+    "replace swaps oldStr for newStr, insertBefore/insertAfter put newStr next to oldStr, " +
+    "prepend/append add newStr as a block at the start/end. oldStr must occur exactly once in " +
+    "fetch_doc's Markdown unless replaceAll. expectedVersion (from fetch_doc) makes a stale body " +
+    "write a conflict.",
   input: z
     .object({
       id: Uuid,
@@ -422,9 +420,8 @@ export const docSearch = defineQuery({
   id: "doc.search",
   summary: "Search documents",
   description:
-    "Full-text search over titles and bodies. Words are matched as prefixes; all words must match. " +
-    "A title equal to the query comes first. When nothing matches, titles similar to the query " +
-    "(sharing most of its letter trigrams, so typos still find them) are returned instead, " +
+    "Full-text search over titles and bodies: every word must match, as a prefix. A title equal " +
+    "to the query comes first. When nothing matches, similar titles (typos) are returned instead, " +
     "without <mark> highlights. Page with `cursor`.",
   input: z.object({
     workspaceId: WorkspaceId,

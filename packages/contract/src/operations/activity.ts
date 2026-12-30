@@ -8,10 +8,10 @@ export const activityList = defineQuery({
   id: "activity.list",
   summary: "List workspace activity",
   description:
-    "Lists what happened in a workspace, most recent first: documents created, renamed, moved, " +
-    "edited, deleted; files added; database changes; on a hosted workspace also members, " +
-    "teamspaces, sharing, API tokens and publishing. Repeated changes to the same thing by the " +
-    "same actor within a few minutes are one item with a count. Page with `cursor`.",
+    "Lists what happened in a workspace, most recent first: changes to documents, files and " +
+    "databases; when hosted also to members, teamspaces, sharing, API tokens and publishing. " +
+    "Repeated changes to one thing by one actor within a few minutes are one item with a count. " +
+    "Page with `cursor`.",
   input: z.object({
     workspaceId: WorkspaceId,
     limit: z.number().int().min(1).max(200).default(50),
