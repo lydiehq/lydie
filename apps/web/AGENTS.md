@@ -363,7 +363,7 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
 ## Content-Security-Policy
 
 `csp.ts` builds the policy; the dev and preview servers serve it (`vite.config.ts`), and production
-serves the same directives. It mirrors the desktop renderer's (`apps/desktop/src/main/security.ts`):
+serves the same directives. It mirrors the desktop renderer's (`apps/desktop/src/main/csp.ts`):
 no inline or eval'd script (`'wasm-unsafe-eval'` for SQLite), inline styles, images and media from
 anywhere on https, no frames, no form posts. `connect-src` lists the core's origins: locally the API
 (`VITE_LYDIE_API_URL`, nothing extra when it is relative) and the sync (4180) and collab (4191)

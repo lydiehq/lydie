@@ -7,7 +7,6 @@ import { protocol } from "electron";
 
 import { APP_SCHEME } from "../shared/bootstrap.ts";
 import { resolveAsset } from "./asset-path.ts";
-import { PRODUCTION_CSP } from "./security.ts";
 
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -47,7 +46,7 @@ export function registerAppScheme() {
   ]);
 }
 
-export function handleAppScheme(roots: Record<string, string>) {
+export function handleAppScheme(roots: Record<string, string>, csp: string) {
   protocol.handle(APP_SCHEME, async (request) => {
     const url = new URL(request.url);
     const root = roots[url.host];
@@ -62,7 +61,7 @@ export function handleAppScheme(roots: Record<string, string>) {
       "X-Content-Type-Options": "nosniff",
     });
     if (file.endsWith(".html")) {
-      headers.set("Content-Security-Policy", PRODUCTION_CSP);
+      headers.set("Content-Security-Policy", csp);
       headers.set("Cache-Control", "no-cache");
     }
     return new Response(body, { status: 200, headers });

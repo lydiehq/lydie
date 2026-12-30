@@ -38,6 +38,7 @@ src/main/export-dialog.ts     where workspace.export saves a folder's zip
 src/main/diagnostics-service.ts  the stand-in "diagnostics" service
 src/main/windows.ts           WindowManager: one window per scope, bounds, title bar, state events
 src/main/downloads.ts         Electron-free: which `will-download` items are the windows' own `downloads:save`
+src/main/csp.ts               Electron-free: the pages' Content-Security-Policy, with what they may connect to
 src/main/{security,protocol,asset-path,menus,secrets,state-store,measure}.ts
 src/main/updater.ts           electron-updater behind the platform Updater; background checks, install on quit
                               (unsigned macOS builds and .debs only check: `updateMethod`)
@@ -450,8 +451,9 @@ there is nothing to hide there.
 main process for feeds that send no CORS headers (the connectors plugin's Letterboxd and RSS). It
 refuses anything but https, local names, and addresses on this computer or the local network: the
 URL, every address the name resolves to, and every redirect (followed by hand, at most 5). 15 s
-timeout, 5 MB cap while reading, no cookies (`credentials: "omit"`). The renderer's CSP already
-allows https for its own fetches.
+timeout, 5 MB cap while reading, no cookies (`credentials: "omit"`). The page's own
+connections are few and listed in `main/csp.ts` (`connect-src`): the API (attachment links), collab and the lookup
+connectors' APIs; anything else goes through the main process.
 
 ## Reopening the last workspace
 

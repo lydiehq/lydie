@@ -14,6 +14,7 @@ import { agentsFromEnv, chatHost, createAgents, registerAgentsService } from "./
 import { createAppLock } from "./app-lock-system.ts";
 import { startClipper } from "./clipper.ts";
 import type { Clipper } from "./clipper.ts";
+import { productionCsp } from "./csp.ts";
 import { registerDiagnosticsService } from "./diagnostics-service.ts";
 import { DownloadTracker } from "./downloads.ts";
 import { saveExportDialog } from "./export-dialog.ts";
@@ -213,17 +214,17 @@ async function start() {
   const rendererRoot = resolve(mainDir, "../renderer");
   const roots: Record<string, string> = { [WEB_HOST]: webRoot };
   if (diagnosticsAllowed) roots[DIAGNOSTICS_HOST] = rendererRoot;
-  handleAppScheme(roots);
+  // Packaged builds use the hosted service; development runs use the local core.
+  const apiUrl =
+    process.env.LYDIE_API_URL ??
+    (app.isPackaged ? "https://api.lydie.co" : "http://localhost:4100");
+  handleAppScheme(roots, productionCsp(apiUrl));
 
   const devOrigins = [devWebUrl, devRendererUrl].filter((url): url is string => !!url);
   const policy = createOriginPolicy([
     ...Object.keys(roots).map((host) => `${APP_SCHEME}://${host}`),
     ...devOrigins,
   ]);
-  // Packaged builds use the hosted service; development runs use the local core.
-  const apiUrl =
-    process.env.LYDIE_API_URL ??
-    (app.isPackaged ? "https://api.lydie.co" : "http://localhost:4100");
   // Hosted exports and backups the windows save (`downloads:save`); every other download is blocked.
   const downloads = new DownloadTracker((url) => {
     try {
