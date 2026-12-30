@@ -265,6 +265,17 @@ function writeLine({ mapping }: Binding, line: Y.XmlElement, before: Node, after
   return true;
 }
 
+// Each text has its marks in the order they were put on in it.
+function sameMarks(a: Values = {}, b: Values = {}): boolean {
+  const said = (marks: Values) =>
+    JSON.stringify(
+      Object.keys(marks)
+        .sort()
+        .map((name) => [name, marks[name]]),
+    );
+  return said(a) === said(b);
+}
+
 // Has a line look to y-tiptap as if texts side by side were one, as its node has them: it then finds nothing to
 // write. Returns what ends that.
 function readAsOne(line: Y.XmlElement): () => void {
@@ -282,11 +293,7 @@ function readAsOne(line: Y.XmlElement): () => void {
     }
     for (const part of Y.XmlText.prototype.toDelta.call(child) as Delta) {
       const last = delta.at(-1);
-      if (
-        last &&
-        typeof last.insert === "string" &&
-        JSON.stringify(last.attributes ?? {}) === JSON.stringify(part.attributes ?? {})
-      )
+      if (last && typeof last.insert === "string" && sameMarks(last.attributes, part.attributes))
         last.insert += part.insert as string;
       else delta.push({ ...part });
     }

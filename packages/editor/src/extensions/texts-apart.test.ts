@@ -1,5 +1,5 @@
 // Two people who begin to type in the same empty line leave a text each in it, side by side.
-import { afterEach, beforeAll, expect, it } from "bun:test";
+import { afterEach, beforeAll, expect, it, spyOn } from "bun:test";
 
 import { Editor } from "@tiptap/core";
 import * as Y from "yjs";
@@ -176,3 +176,27 @@ it("a line of two texts made bold keeps what its writers type meanwhile", () => 
   sendAll();
   expect(them.getHTML()).not.toContain("<strong>");
 });
+
+it.each([false, true])(
+  "a line of two texts with a link, then marked, is there once (and a line comes in elsewhere: %p)",
+  (isMore) => {
+    const errors = spyOn(console, "error");
+    const { docs, editors, sendAll } = people([1, 2], [line(), line("end")]);
+    const [me, them] = editors as [Editor, Editor];
+    type(me, "mine");
+    type(them, "theirs");
+    sendAll();
+    const mark = (from: number, name: string, attrs?: object) =>
+      me.state.tr.addMark(from, 11, me.schema.marks[name]!.create(attrs));
+    me.view.dispatch(mark(4, "link", { href: "https://lydie.co" }));
+    // Begins before the link: the two texts have the marks in another order.
+    const tr = mark(3, "highlight");
+    if (isMore) tr.insert(tr.doc.content.size, me.schema.nodes.paragraph!.create());
+    me.view.dispatch(tr);
+    sendAll();
+    expect(opened(docs[0]!).firstChild!.textContent).toBe("minetheirs");
+    expect(them.state.doc.firstChild!.toJSON()).toEqual(me.state.doc.firstChild!.toJSON());
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
+  },
+);
