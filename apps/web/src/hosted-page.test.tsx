@@ -225,3 +225,23 @@ test("a collection's description shows for what the shared page says, not for it
   await page.until(opened(cleared));
   expect(shows()).toBe(false);
 }, 30_000);
+
+test("a collection's first rows are fetched before its page opens, as its view then asks for them", async () => {
+  const page = await openWindow();
+  const { prefetchDoc } = await import("@lydie/plugin-api");
+  const { database } = await page.backend.ops.database.create({ workspaceId: WS, title: "Seeds" });
+  await page.backend.ops.database.createRow({ databaseId: database.id, title: "Beans" });
+  let asked: unknown[] = [];
+  const live = page.backend.live.bind(page.backend);
+  page.backend.live = ((name, params) => {
+    if (name === "database.view") asked.push(params);
+    return live(name, params);
+  }) as typeof live;
+
+  await prefetchDoc(page.backend, database.id);
+  const ahead = asked;
+  asked = [];
+  await page.act(async () => page.host.app.openDoc(database.id));
+  await page.until(() => page.container.textContent!.includes("Beans"));
+  expect(ahead).toContainEqual(asked[0]);
+}, 30_000);

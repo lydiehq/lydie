@@ -2,7 +2,7 @@
 // reads, so they hold their results when the view mounts and the page paints whole in one frame.
 // Nothing is kept here: a query that loses its last subscriber keeps running for the backend's
 // linger (10 s), which is the window a press has to follow in.
-import { pageRowViewParams } from "@lydie/contract/collection";
+import { FIRST_WINDOW, pageRowViewParams } from "@lydie/contract/collection";
 import { collaborationLoaded, loadCollaboration } from "@lydie/editor";
 import { useEffect, useRef } from "react";
 
@@ -42,6 +42,21 @@ function collection(backend: Backend, id: string, doc: { id: string }): Waiting 
       settled(warm(backend, "doc.get", { id })),
       params ? settled(warm(backend, "database.view", params)) : undefined,
     ]);
+  };
+  const waiting = settled(definition);
+  return waiting ? waiting.then(next) : next();
+}
+
+// The page as a collection: what it is, then the first rows of its first view. A view with changes of
+// this device's own, or another one picked in the tab, asks for its rows when it opens.
+function ownRows(backend: Backend, id: string): Waiting {
+  const definition = warm(backend, "database.get", { id });
+  const next = (): Waiting => {
+    const view = definition.getSnapshot().data[0]?.views[0];
+    if (view?.type !== "table" && view?.type !== "list") return;
+    // As `DatabaseScreen` asks for them.
+    const params = { databaseId: id, me: "local", viewId: view.id, window: FIRST_WINDOW };
+    return settled(warm(backend, "database.view", params));
   };
   const waiting = settled(definition);
   return waiting ? waiting.then(next) : next();
@@ -91,7 +106,7 @@ function collaborative(backend: Backend, id: string, collab: CollabApi): Waiting
 const noop = () => {};
 
 // Starts what the document view and its slots read for `id`: the body, the page's own row (icon,
-// cover, properties), its collection and its row there, its links, the pages it embeds and the
+// cover, properties), its collection and its row there, its own rows when it is a collection, its links, the pages it embeds and the
 // pages above it; with `collab` (a hosted window's `app.services.collab`) the collaborative body
 // too. Returns nothing when all of it is already here, else a promise for when it is
 // (the doc view's `ViewDef.preload`). View windows linger only 1 s, so a slow click after a hover
@@ -100,7 +115,7 @@ export function prefetchDoc(backend: Backend, id: string, collab?: CollabApi | n
   return all([
     collab ? collaborative(backend, id, collab) : undefined,
     settled(warm(backend, "doc.get", { id, includeBody: true })),
-    settled(warm(backend, "database.get", { id })),
+    ownRows(backend, id),
     embedded(backend, id),
     backend.info.mode === "synced" ? settled(warm(backend, "doc.access", { id })) : undefined,
     ownRow(backend, id),
