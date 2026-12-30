@@ -2,7 +2,7 @@
 // (inbox:write), which can add to the inbox and nothing else, so the clipper works without Lydie
 // open and cannot read the workspace. The token comes from connecting with OAuth
 // (`connections.ts`), or from a clipper key (Settings → Agents & API, `encodeClipperKey`).
-import { LYDIE_VERSION, LYDIE_VERSION_HEADER } from "@lydie/contract";
+import { cutText, LYDIE_VERSION, LYDIE_VERSION_HEADER } from "@lydie/contract";
 import type { ClipperConnection, inboxCapture } from "@lydie/contract";
 import type { z } from "zod";
 
@@ -33,7 +33,7 @@ export function normaliseApiUrl(url: string): string {
 const TITLE_MAX = 255;
 
 export function captureTitle(clip: Clip): string {
-  return (clip.title.trim() || clip.url).slice(0, TITLE_MAX);
+  return cutText(clip.title.trim() || clip.url, TITLE_MAX);
 }
 
 // The capture's input (`inbox.capture`): always a titled page, so the inbox gets a row.

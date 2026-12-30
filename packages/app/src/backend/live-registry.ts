@@ -1,4 +1,4 @@
-import type { LiveHandle, LiveState } from "@lydie/plugin-api";
+import type { LiveHandle, LiveState } from "@lydie/plugin-api/core";
 
 // A running query: `start` begins delivering states and returns a stop function. `now` skips the
 // registry's batching: an optimistic patch is made in an input's handler and must paint in that

@@ -1,7 +1,7 @@
 # AGENTS.md - Lydie client (public repo)
 
 The open-source Lydie client: a writing app that works on a folder of Markdown files (local mode) or
-against a hosted workspace. Web and Electron from one React app, and a phone app on the same core.
+against a hosted workspace. Web and Electron from one React app, and an iOS app (SwiftUI) on the same core.
 Licence: AGPL-3.0; the packages marked MIT below are MIT.
 
 ## Packages
@@ -12,14 +12,18 @@ Licence: AGPL-3.0; the packages marked MIT below are MIT.
 | `@lydie/runtime`                 | Runs operations in-process over ports (`Db`, `Blob`, `Search`, `Events`, `Clock`, `Actor`).                | contract                                                                   |
 | `@lydie/store`                   | Local SQLite schema and domain queries through the PowerSync client SDK. The only package that writes SQL. | contract, runtime                                                          |
 | `@lydie/markdown` (MIT)          | Lydie Markdown ⇄ ProseMirror, splice-preserving save, three-way merge. Runs headless.                      | nothing internal                                                           |
-| `@lydie/editor` (MIT)            | TipTap 3 extensions matching the `@lydie/markdown` schema.                                                 | markdown                                                                   |
-| `@lydie/plume` (MIT)             | Rich-text engine for native text views: ProseMirror state, a text model and a view protocol. No DOM.       | nothing internal (markdown in tests)                                       |
+| `@lydie/editor` (MIT)            | TipTap 3 extensions matching the `@lydie/markdown` schema.                                                 | markdown, plume, plume-web, plume-lydie                                    |
+| `@lydie/plume` (MIT)             | Rich-text engine for native text views: ProseMirror state, a text model and a view protocol. No DOM.       | nothing internal                                                           |
+| `@lydie/plume-web` (MIT)         | Plume's preset inside prosemirror-view: the web runs the keymap, commands and input rules the phone runs.  | plume                                                                      |
+| `@lydie/plume-yjs` (MIT)         | Binds a Yjs fragment to a Plume session in y-prosemirror's layout, without a view.                         | plume                                                                      |
+| `@lydie/plume-lydie` (MIT)       | Lydie's blocks, keys, commands and input rules as a Plume definition (data), for every surface.            | plume (markdown, plume-web, plume-yjs in tests)                            |
 | `@lydie/ui` (MIT)                | Design system: react-aria-components + Tailwind 4.                                                         | nothing internal                                                           |
 | `@lydie/platform`                | Interface for folders, windows, menu actions, updater, secure storage, services. Types, small helpers.     | nothing internal                                                           |
 | `@lydie/plugin-api` (MIT)        | The public plugin surface.                                                                                 | contract, platform, ui, editor                                             |
 | `@lydie/app`                     | Plugin host: layout, routing, loader, command palette. No features of its own.                             | everything above                                                           |
 | `@lydie/bridge-fs`               | File bridge: folder ⇄ database. Node, and the browser (`/browser`).                                        | store, markdown, contract, runtime                                         |
 | `@lydie/sync`                    | Cloud sync peer.                                                                                           | contract, runtime, store, sdk                                              |
+| `@lydie/host`                    | What a native app needs above the core: its workspace, account, images, capture. No UI, no platform.       | contract, runtime, store, sync, markdown, plume* (editor in tests)         |
 | `@lydie/sdk` (MIT)               | Generated TypeScript client for the hosted API.                                                            | contract                                                                   |
 | `@lydie/connectors-sdk` (MIT)    | The `Connector` interface, the render kit (site Markdown, safe HTML) and the connector contract suite.     | contract, markdown                                                         |
 | `@lydie/connectors`              | The built-in connectors (GitHub, WordPress, webhook), their registry and fakes of their destinations.      | connectors-sdk, markdown, editor                                           |
@@ -29,7 +33,8 @@ Licence: AGPL-3.0; the packages marked MIT below are MIT.
 | `plugins/*`                      | Built-in features.                                                                                         | `@lydie/plugin-api` only                                                   |
 | `apps/web`, `apps/desktop`       | Thin shells implementing `@lydie/platform`.                                                                | every package above except cli (mcp-local: desktop only), plus `plugins/*` |
 | `apps/clipper`                   | Web clipper browser extension: saves a page to an inbox (`inbox.capture`), cloud or folder.                | contract, markdown, editor, ui                                             |
-| `apps/mobile`                    | The phone app: native screens (Expo, React Native) over the shared core; the editor in a WebView.          | contract, runtime, store, markdown, sync, sdk, platform, editor            |
+| `apps/ios`                       | The iPhone app: SwiftUI over the shared core in JavaScriptCore, and PlumeKit for the text.                 | contract, runtime, store, markdown, sync, host, plume*                     |
+| `apps/android`                   | The Android app: Compose over the same core in Hermes. It reads pages and cannot edit their text yet.      | as `apps/ios`                                                              |
 
 The "May depend on" column is enforced by `scripts/check-boundaries.ts` (`bun run check:boundaries`),
 which is authoritative: change the table there first, then here.
@@ -46,7 +51,8 @@ which is authoritative: change the table there first, then here.
 
 ```bash
 bun install
-bun run check          # lint, format:check, typecheck, test, check:boundaries, check:private
+bun run check          # lint:types, format:check, typecheck, test, check:boundaries, check:private,
+                       # check:generated
 bun run format         # bun fmt; config is [fmt] in bunfig.toml (format:check to verify)
 bun run typecheck      # bun check in every package (use `bun check --no-script` at this root)
 bun run test           # bun test ./scripts, then every package's `test` script
@@ -55,6 +61,12 @@ bun run dev:web        # web app on http://localhost:3000
 bun run dev:desktop    # Electron app
 bun run bench          # seeds 10k notes, a 5k-row database and a 2k-block document; runs the store
                        # budgets and prints one line per measurement (median, p95, budget, ok/OVER)
+bun run design         # the native apps' colours, sizes, page icons and covers, from the web's theme and
+                       # artwork (design:check: whether they are up to date)
+bun run screens        # the screens' Swift, Kotlin, JSON Schema, recordings and parity table, from the
+                       # contracts (packages/contract/src/screens/README.md); screens:fuzz plays them at random
+bun --filter=@lydie/host run speed   # what a person does, timed over the core against what a phone needs
+bun scripts/checks/commit-complete.ts <path>...   # before a commit by path: what it would leave behind
 bun run bench:markdown # @lydie/markdown parse/save timings (seed document, help vault if downloaded)
 bun run seed --out <file.sqlite>   # the same seeded database, for manual testing
 bun run seed:demo --out <folder>   # a realistic workspace (someone's notes, journal, projects,
@@ -72,8 +84,9 @@ bun e2e/dashboards-shots.ts        # in apps/web, with `bun run dev` running: se
 version used locally (`BUN_VERSION`; bump it with Bun). No secrets.
 
 - `checks`: `bun install --frozen-lockfile`, then format:check, typecheck, test,
-  check:boundaries, check:private (no tracked file names the hosted core or a real home folder;
-  `scripts/check-private.ts`) and check:generated (`generate --check` in `@lydie/sdk`),
+  check:boundaries, design:check, check:private (no tracked file names the hosted core or a real home folder;
+  `scripts/check-private.ts`) and check:generated (`generate --check` in `@lydie/sdk`, and the
+  screens' types),
   then lint and the lint rule tests (see "Lint").
   A pull request runs only the tests its change can reach (`scripts/test-affected.ts`: the
   packages it touches and everything depending on them; a change outside the packages runs all);
@@ -82,21 +95,34 @@ version used locally (`BUN_VERSION`; bump it with Bun). No secrets.
   are allowed by path in `.gitleaks.toml`.
 - Speed: the Linux jobs turn `fsync()` into a no-op (`eatmydata`; the runner is thrown away), the
   Windows jobs keep Defender's real-time scanning out of the workspace.
-- `web-e2e`: `apps/web` `test:e2e`, `test:e2e:links` and `test:e2e:try` in Chromium. `apps/clipper` `test:e2e` (the
+- `web-e2e`: `apps/web` `test:e2e`, `test:e2e:links`, `test:e2e:screens` and `test:e2e:try` in Chromium. `apps/clipper` `test:e2e` (the
   extension loaded in Chromium). The databases suites (performance
   budgets) and `test:e2e:settings` (needs a hosted core) are not run.
 - `windows-tests`: the same tests as `checks` on Windows (`.gitattributes` gives every checkout
   LF, whatever `core.autocrlf` says).
-- `desktop-e2e`: `apps/desktop` `test:e2e` against the built Electron app on macOS, Linux (under
+- `desktop-e2e`: `apps/desktop` `test:e2e` against the built Electron app on Linux (under
   `xvfb-run`, with AppArmor's user-namespace restriction lifted for Chromium's sandbox) and
-  Windows. macOS runs on pull requests only: GitHub often has no macOS runner for a while, and a
-  push to `main` would be marked failed for want of one. Suites that cannot run on an OS skip themselves there with `describe.skipIf` and a
-  comment (`swipe.e2e.ts`: macOS only).
+  Windows; macOS is in `macos.yml`. Suites that cannot run on an OS skip themselves there with `describe.skipIf` and an
+  entry in `scripts/checks/ledger.ts` (`swipe.e2e.ts`: macOS only).
+
+`.github/workflows/engines.yml` runs beside it, for the iOS app and the engines: `rust` (the port with its
+library built and required), `planted-bugs` (the slow gate, a job for each set), `recordings-browser` (Chromium and WebKit; also the web app's own editor, `packages/editor/e2e`),
+`conformance` (the core on both stores, the screens, `scripts/`), `android` (the Android app and its suites on the JVM), `comments` and `corpus`.
+
+`.github/workflows/macos.yml` has what needs a Mac: `desktop-e2e` on macOS and `swift` (the screens' Swift, the hosted
+engine in JavaScriptCore, the iOS app's logic). It runs at night, by hand (`gh workflow run macos.yml --ref <branch>`:
+do that for a change to macOS or Swift code) and, the desktop suite only, in every release. Never for a pull request:
+GitHub often has no macOS runner for a while, and a job that gets none turns the run red.
+
+`nightly.yml` runs at night or when asked
+(`gh workflow run nightly.yml --ref <branch> -f minutes=2`), never for a pull request: it fuzzes the engines and the
+core for an hour with a new seed, simulates sync, holds the core to its speed budgets, mutates the Rust ports and
+tries the libraries' newer releases. A failure's log has its seed and its artifact the smallest case.
 
 ## Tests
 
 - Bun's test runner: import from `bun:test` (`mock`, `spyOn` instead of `vi.*`). Unit tests are
-  co-located as `*.test.ts(x)`. Packages without tests use `"test": "bun test --pass-with-no-tests"`.
+  co-located as `*.test.ts(x)`. A package without tests has no `test` script.
 - DOM tests: the package's `bunfig.toml` sets `[test] preload = ["./test/setup.ts"]`, which calls
   `GlobalRegistrator.register()` from `@happy-dom/global-registrator`. Rendering to a string
   (`react-dom/server`) needs no DOM.
@@ -107,8 +133,8 @@ version used locally (`BUN_VERSION`; bump it with Bun). No secrets.
   `filter({ hasText })`) or a small poll helper (`apps/desktop/e2e/poll.ts`).
   - Desktop: `playwright-core`'s `_electron.launch()` against the built app (`out/`); `test:e2e`
     builds first.
-  - Web (convention, not set up yet): `playwright`'s `chromium.launch()`; the suite starts
-    `vite preview` on a free port in `beforeAll` and stops it in `afterAll`. Browsers come from
+  - Web: `playwright`'s `chromium.launch()`; the suite starts `vite preview` on a free port in
+    `beforeAll` and stops it in `afterAll` (`apps/web/AGENTS.md`, "Tests"). Browsers come from
     `bunx playwright install chromium`.
 
 ### When a test earns its place
@@ -161,6 +187,20 @@ Windows most of all.
 - A test that failed on CI and passed on a rerun is a bug: fix it or delete it, the same day.
   Never add `retry`.
 
+## Checks
+
+- **Silence is not success.** A test never skips, returns early or exits 0 because something is missing:
+  it fails and says what to install. What cannot run on a machine is in `scripts/checks/ledger.ts` with its reason;
+  `checks.test.ts` fails on a skip, or a suite no workflow runs, that is not there. A runner that finds no
+  cases fails, and there are never fewer recordings than `floors.json` says.
+- **A recording is a specification.** A changed expectation is reviewed apart from the code that needs it,
+  and its commit says why the old one was wrong.
+- Never record everything again to make code pass. Look at which recordings differ first, and account for each.
+- What is generated is recorded twice, and must be the same both times. The record scripts check it.
+- A check counts once it has been seen to fail, on a planted bug or a mutant.
+- A flaky test is fixed or deleted. One switched off meanwhile is in `QUARANTINE` with a date, and the build
+  fails from that day on.
+
 ## State
 
 Make modes explicit. Plain unions and reducers, no state-machine library.
@@ -211,3 +251,27 @@ plugin); formatting is `[fmt]` there. No lint or format packages are installed.
 
 Open an issue describing the change before a large pull request. Plugins, connectors and importers are
 the preferred contribution surface. Disclose AI assistance in the pull request description.
+
+## Heavy commands, one at a time in each lane
+
+This machine has 8 cores and 16 GB. Several builds, simulators and test suites at once ran it out of
+memory and disk, and it restarted. Run anything heavy through `scripts/heavy.sh <command>`, which
+queues it behind the others: a build (`cargo`, `swift build`, `xcodebuild`, `build.sh`), a simulator
+or browser run, a fuzzer, or a whole package's tests. A typecheck or one test file is not heavy.
+
+There are two lanes, served first come, first served, one command in each: `ios` (anything under
+`apps/ios` or PlumeKit, `xcodebuild`, `simctl`, `swift build` and `swift test`, which share one build
+folder and one simulator) and `main` (everything else). The lane is guessed from the command and the
+folder; `HEAVY_LANE=ios` or `main` says it outright. A command is stopped after 60 minutes with all it
+started (`HEAVY_MAX_MIN` changes that): plan a run to fit, and split what does not. Never edit
+`scripts/heavy.sh` while commands wait in it.
+
+- Write the code first. Typecheck as you go. Run heavy checks once, when a piece is finished.
+- Run the tests for what you touched, not every package: `bun scripts/test-affected.ts <base>` finds
+  them.
+- A typecheck is light: `bun check` in a package takes under a second. Use it freely.
+- Swift: compile to see that it builds (`apps/ios/build.sh -compile`), without a simulator. One
+  simulator is shared by everyone; `apps/ios/verify.sh` builds once and replays the recordings on it.
+  Do not create simulators of your own.
+- Rust: `cargo check` while writing, one shared target folder, release builds only for a fuzz run.
+- No fuzz run longer than ten minutes here: long runs belong to the nightly workflow.

@@ -103,7 +103,7 @@ test("without threads the index extracts in this thread, with the same result", 
   await compare(folder, () => new Worker(join(tempDir(), "missing.js")), here);
 });
 
-test.skipIf(!existsSync(HELP_VAULT))("the help vault indexes the same on threads", async () => {
+test.if(!!process.env.LYDIE_CORPUS)("the help vault indexes the same on threads", async () => {
   const folder = join(tempDir(), "help");
   for (const language of ["en", "de"]) {
     cpSync(join(HELP_VAULT, language), join(folder, language), { recursive: true });

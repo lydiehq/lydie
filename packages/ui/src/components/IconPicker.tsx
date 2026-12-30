@@ -198,9 +198,12 @@ export function IconPicker({
 
   useEffect(() => {
     let live = true;
-    void loadEmoji().then((loaded) => {
-      if (live) setGroups(loaded);
-    });
+    void loadEmoji().then(
+      (loaded) => {
+        if (live) setGroups(loaded);
+      },
+      () => {},
+    );
     void loadIconSet(SET).then(
       (loaded) => {
         if (live) setIndex(loaded);

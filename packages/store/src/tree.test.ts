@@ -2,7 +2,7 @@
 import { afterEach, expect, test } from "bun:test";
 
 import { queries } from "./queries.ts";
-import { closeTestStores, openTestStore } from "./test-utils.ts";
+import { closeTestStores, nextLive, openTestStore } from "./test-utils.ts";
 
 afterEach(closeTestStores);
 
@@ -88,4 +88,60 @@ test("tree rows carry their space; hosted trees filter the top level by space", 
     "My page:-:u1",
   ]);
   expect(await store.db.getAll("SELECT * FROM ps_crud WHERE data LIKE '%teamspace%'")).toEqual([]);
+});
+
+test("firstChildren: a level cut off, one section of a person's sidebar at a time", async () => {
+  const { runtime, store } = await openTestStore();
+  const make = async (title: string, teamspaceId: string | null, ownerId: string | null) => {
+    const { id } = await runtime.ops.doc.create({ workspaceId: WS, title });
+    await store.db.execute(
+      "UPDATE documents SET teamspace_id = ?, private_owner_id = ? WHERE id = ?",
+      [teamspaceId, ownerId, id],
+    );
+    return id;
+  };
+  const team = await make("Team", "t1", null);
+  await make("Team 2", "t1", null);
+  await make("Mine", null, "me");
+  await make("Unsent", null, null);
+  await make("Theirs", null, "someone");
+  await make("Elsewhere", "t2", null);
+  for (const id of ["t1", "t2"])
+    await store.db.execute("INSERT INTO teamspaces (id, workspace_id, name) VALUES (?, ?, ?)", [
+      id,
+      WS,
+      id,
+    ]);
+  await store.db.execute(
+    "INSERT INTO teamspace_members (id, workspace_id, teamspace_id, user_id) VALUES ('m1', ?, 't1', 'me')",
+    [WS],
+  );
+  const titles = async (options: Parameters<typeof queries.firstChildren>[2]) =>
+    (await store.query(queries.firstChildren(WS, null, options))).map((e) => e.title);
+  expect(await titles({ limit: 9, space: { teamspaceId: "t1" } })).toEqual(["Team", "Team 2"]);
+  expect(await titles({ limit: 1, space: { teamspaceId: "t1" } })).toEqual(["Team"]);
+  expect(await titles({ limit: 9, space: { privateOf: "me" } })).toEqual(["Mine", "Unsent"]);
+  expect(await titles({ limit: 9, space: { sharedWith: "me" } })).toEqual(["Theirs", "Elsewhere"]);
+
+  // Its guard lets a new page of the level and a page in one that shows through.
+  const live = store.live(queries.firstChildren(WS, null, { limit: 1 }));
+  await nextLive(live, (rows) => rows.length === 1);
+  await runtime.ops.doc.create({ workspaceId: WS, title: "Inside", parentId: team });
+  await nextLive(live, (rows) => rows[0]?.childCount === 1);
+  await runtime.ops.doc.delete({ id: team });
+  await nextLive(live, (rows) => rows[0]?.title === "Team 2");
+  await live.close();
+});
+
+test("paths: each page with what is above it, nearest first", async () => {
+  const { runtime, store } = await openTestStore();
+  const { database } = await runtime.ops.database.create({ workspaceId: WS, title: "Projects" });
+  const row = await runtime.ops.database.createRow({ databaseId: database.id, title: "Website" });
+  const page = await runtime.ops.doc.create({ workspaceId: WS, title: "Copy", parentId: row.id });
+  const found = await store.query(queries.paths([page.id, database.id, "gone"]));
+  const lines = (id: string) =>
+    found.filter((e) => e.of === id).map((e) => `${e.up} ${e.title}${e.collection ? " *" : ""}`);
+  expect(lines(page.id)).toEqual(["0 Copy", "1 Website", "2 Projects *"]);
+  expect(lines(database.id)).toEqual(["0 Projects *"]);
+  expect(found).toHaveLength(4);
 });

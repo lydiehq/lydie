@@ -1,0 +1,64 @@
+{
+  "name": "provider-while-a-code-is-asked",
+  "about": "another way in while a code is asked for",
+  "screen": "signIn",
+  "open": "",
+  "context": {
+    "me": null,
+    "email": "",
+    "outdated": false
+  },
+  "server": {
+    "answers": [
+      {
+        "fails": {
+          "kind": "refused",
+          "message": "That email and password do not match."
+        }
+      },
+      {
+        "fails": {
+          "kind": "code-required"
+        }
+      },
+      {
+        "fails": {
+          "kind": "refused",
+          "message": "That code is not right. Check the app and try again."
+        }
+      },
+      "ok"
+    ]
+  },
+  "seed": [],
+  "steps": [
+    {
+      "do": "dispatch",
+      "action": {
+        "type": "signIn",
+        "email": "ada@example.com",
+        "password": "correct-horse-battery"
+      }
+    },
+    {
+      "do": "dispatch",
+      "action": {
+        "type": "signIn",
+        "email": "ada@example.com",
+        "password": "correct-horse-battery"
+      }
+    },
+    {
+      "do": "dispatch",
+      "action": {
+        "type": "useProvider",
+        "provider": "google"
+      }
+    }
+  ],
+  "ending": "rest",
+  "broke": {
+    "rule": "refuses",
+    "detail": "another way in while a code is asked for"
+  }
+}

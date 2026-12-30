@@ -14,6 +14,7 @@ import { createRuntime } from "@lydie/runtime";
 import type { Runtime } from "@lydie/runtime";
 import { createMemoryPorts } from "@lydie/runtime/memory";
 
+import { liveDefinition } from "./live-definition.ts";
 import { queries } from "./queries.ts";
 import { closeTestStores, nextLive, openTestStore, waitFor } from "./test-utils.ts";
 
@@ -1159,6 +1160,51 @@ describe("live views", () => {
       expect(after.filter((i) => i.kind === "row")).toHaveLength(0);
     } finally {
       await view.close();
+    }
+  });
+
+  it("read one row by its id, past the filters and as a template, in SQL and JavaScript", async () => {
+    const { store, runtime } = await openTestStore();
+    const { ops } = runtime;
+    const { database, properties } = await ops.database.create({ workspaceId: WS, title: "Tasks" });
+    const db = database.id;
+    const n = await ops.database.addProperty({ databaseId: db, name: "N", type: "number" });
+    const twice = await ops.database.addProperty({
+      databaseId: db,
+      name: "Twice",
+      type: "formula",
+      config: { expression: "N * 2" },
+    });
+    const add = (value: number) =>
+      ops.database.createRow({ databaseId: db, title: "Untitled", values: { [n.id]: value } });
+    await add(1);
+    const wanted = await add(2);
+    await ops.database.update({
+      id: db,
+      templateIds: [wanted.id],
+      filter: { type: "condition", propertyId: properties[0]!.id, op: "eq", value: "Other" },
+    });
+    for (const sort of [n, twice]) {
+      const result = await store.queryView({
+        databaseId: db,
+        rowId: wanted.id,
+        view: { config: { sorts: [{ propertyId: sort.id }] } },
+      });
+      expect(result.rows.map((r) => [r.id, r.computed[twice.id]])).toEqual([[wanted.id, 4]]);
+      expect(result.total).toBe(1);
+    }
+  });
+
+  it("follow a database's definition until it is turned back into a page", async () => {
+    const { store, runtime } = await openTestStore();
+    const { database } = await runtime.ops.database.create({ workspaceId: WS, title: "Tasks" });
+    const definition = liveDefinition(store, database.id);
+    try {
+      await nextLive(definition, (d) => d[0]?.views.length === 1);
+      await runtime.ops.database.delete({ id: database.id });
+      await nextLive(definition, (d) => d.length === 0);
+    } finally {
+      await definition.close();
     }
   });
 

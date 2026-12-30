@@ -3,7 +3,7 @@
 import type { ChildEntry } from "@lydie/contract";
 
 import type { TransactionOps } from "./backend.ts";
-import type { AppApi } from "./plugin.ts";
+import type { AppCore } from "./plugin-core.ts";
 
 export function pathSegments(path: string): string[] {
   return path
@@ -17,7 +17,7 @@ export function pathSegments(path: string): string[] {
 export type PathMatch = { id: string | null; missing: string[] };
 
 export async function resolvePath(
-  app: Pick<AppApi, "backend" | "workspace">,
+  app: Pick<AppCore, "backend" | "workspace">,
   path: string,
 ): Promise<PathMatch> {
   const segments = pathSegments(path);

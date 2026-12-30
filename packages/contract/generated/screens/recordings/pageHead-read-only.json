@@ -1,0 +1,413 @@
+{
+ "name": "read-only",
+ "about": "what someone may only read, and may edit later",
+ "screen": "pageHead",
+ "open": "00000000-0000-7000-8000-000000000040",
+ "context": {
+  "me": "u1",
+  "hosted": true,
+  "today": "2027-01-05",
+  "names": {
+   "u1": "Ada",
+   "u2": "Bo"
+  }
+ },
+ "seed": [
+  {
+   "operation": "sync",
+   "input": {
+    "table": "workspaces",
+    "id": "00000000-0000-7000-8000-000000000001",
+    "set": {
+     "name": "Acme",
+     "slug": "acme"
+    }
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "teamspaces",
+    "id": "t1",
+    "set": {
+     "workspace_id": "00000000-0000-7000-8000-000000000001",
+     "name": "General",
+     "visibility": "open",
+     "is_default": 1,
+     "created_at": "2027-01-01",
+     "updated_at": "2027-01-01"
+    }
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "teamspace_members",
+    "id": "t1-u1",
+    "set": {
+     "workspace_id": "00000000-0000-7000-8000-000000000001",
+     "teamspace_id": "t1",
+     "user_id": "u1",
+     "role": "member",
+     "created_at": "2027-01-01"
+    }
+   }
+  },
+  {
+   "operation": "database.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000010",
+    "title": "Tasks",
+    "titlePropertyId": "00000000-0000-7000-8000-000000000020"
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000021",
+    "name": "Status",
+    "type": "status",
+    "config": {
+     "options": [
+      {
+       "name": "Done",
+       "color": "green",
+       "group": "complete"
+      },
+      {
+       "name": "Todo",
+       "color": "red",
+       "group": "todo"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000022",
+    "name": "Due",
+    "type": "date",
+    "config": {
+     "range": true
+    }
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000023",
+    "name": "Points",
+    "type": "number",
+    "config": {}
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000025",
+    "name": "Paid",
+    "type": "checkbox",
+    "config": {}
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "documents",
+    "id": "00000000-0000-7000-8000-000000000010",
+    "set": {
+     "teamspace_id": "t1",
+     "private_owner_id": null,
+     "scope_id": "scope-00000000-0000-7000-8000-000000000010"
+    }
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "access_scope_members",
+    "id": "scope-00000000-0000-7000-8000-000000000010",
+    "set": {
+     "workspace_id": "00000000-0000-7000-8000-000000000001",
+     "scope_id": "scope-00000000-0000-7000-8000-000000000010",
+     "level": "view"
+    }
+   }
+  },
+  {
+   "operation": "database.createRow",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000040",
+    "title": "Paint",
+    "values": {
+     "00000000-0000-7000-8000-000000000021": "Todo",
+     "00000000-0000-7000-8000-000000000022": "2027-01-05",
+     "00000000-0000-7000-8000-000000000023": 1
+    }
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "documents",
+    "id": "00000000-0000-7000-8000-000000000040",
+    "set": {
+     "teamspace_id": "t1",
+     "private_owner_id": null,
+     "scope_id": "scope-00000000-0000-7000-8000-000000000040"
+    }
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "access_scope_members",
+    "id": "scope-00000000-0000-7000-8000-000000000040",
+    "set": {
+     "workspace_id": "00000000-0000-7000-8000-000000000001",
+     "scope_id": "scope-00000000-0000-7000-8000-000000000040",
+     "level": "view"
+    }
+   }
+  }
+ ],
+ "version": 1,
+ "start": {
+  "state": {
+   "phase": "ready",
+   "message": null,
+   "content": "text",
+   "canEdit": false,
+   "canAddInside": false,
+   "inside": "Tasks",
+   "title": "Paint",
+   "titleText": "Paint",
+   "placeholder": "Untitled",
+   "icon": null,
+   "cover": null,
+   "properties": [
+    {
+     "id": "00000000-0000-7000-8000-000000000021",
+     "name": "Status",
+     "type": "status",
+     "values": [
+      {
+       "key": "0",
+       "text": "Todo",
+       "color": "red",
+       "page": false
+      }
+     ],
+     "edit": "none",
+     "text": "",
+     "checked": false,
+     "button": null,
+     "enabled": false,
+     "busy": false,
+     "link": false
+    },
+    {
+     "id": "00000000-0000-7000-8000-000000000022",
+     "name": "Due",
+     "type": "date",
+     "values": [
+      {
+       "key": "0",
+       "text": "Jan 5, 2027",
+       "color": null,
+       "page": false
+      }
+     ],
+     "edit": "none",
+     "text": "",
+     "checked": false,
+     "button": null,
+     "enabled": false,
+     "busy": false,
+     "link": false
+    },
+    {
+     "id": "00000000-0000-7000-8000-000000000023",
+     "name": "Points",
+     "type": "number",
+     "values": [
+      {
+       "key": "0",
+       "text": "1",
+       "color": null,
+       "page": false
+      }
+     ],
+     "edit": "none",
+     "text": "",
+     "checked": false,
+     "button": null,
+     "enabled": false,
+     "busy": false,
+     "link": false
+    },
+    {
+     "id": "00000000-0000-7000-8000-000000000025",
+     "name": "Paid",
+     "type": "checkbox",
+     "values": [],
+     "edit": "toggle",
+     "text": "",
+     "checked": false,
+     "button": null,
+     "enabled": false,
+     "busy": false,
+     "link": false
+    }
+   ],
+   "more": null
+  },
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "pressProperty",
+    "property": "00000000-0000-7000-8000-000000000025"
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "typeTitle",
+    "text": "Mine"
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "newPageInside"
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "change",
+   "operation": "sync",
+   "input": {
+    "table": "access_scope_members",
+    "id": "scope-00000000-0000-7000-8000-000000000040",
+    "set": {
+     "workspace_id": "00000000-0000-7000-8000-000000000001",
+     "scope_id": "scope-00000000-0000-7000-8000-000000000040",
+     "level": "edit"
+    }
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "canEdit"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "canAddInside"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "properties",
+       "00000000-0000-7000-8000-000000000021",
+       "edit"
+      ],
+      "value": "open"
+     },
+     {
+      "op": "set",
+      "path": [
+       "properties",
+       "00000000-0000-7000-8000-000000000021",
+       "enabled"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "properties",
+       "00000000-0000-7000-8000-000000000022",
+       "edit"
+      ],
+      "value": "open"
+     },
+     {
+      "op": "set",
+      "path": [
+       "properties",
+       "00000000-0000-7000-8000-000000000022",
+       "enabled"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "properties",
+       "00000000-0000-7000-8000-000000000023",
+       "edit"
+      ],
+      "value": "type"
+     },
+     {
+      "op": "set",
+      "path": [
+       "properties",
+       "00000000-0000-7000-8000-000000000023",
+       "text"
+      ],
+      "value": "1"
+     },
+     {
+      "op": "set",
+      "path": [
+       "properties",
+       "00000000-0000-7000-8000-000000000023",
+       "enabled"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "properties",
+       "00000000-0000-7000-8000-000000000025",
+       "enabled"
+      ],
+      "value": true
+     }
+    ],
+    "effects": []
+   }
+  }
+ ]
+}

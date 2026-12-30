@@ -537,3 +537,51 @@ describe("rebuild rule with databases", () => {
     expect(await target(booksId, reverseId)).toBe(tasksId);
   });
 });
+
+test("rows that share a unique id get their own when the folder is opened, in their files too, once", async () => {
+  const folder = fixtureVault({});
+  const vault = await openTestVault(folder);
+  const { ops } = vault.runtime;
+  const { database } = await ops.database.create({
+    workspaceId: vault.workspaceId,
+    title: "Tasks",
+  });
+  const key = 'the "no"';
+  const number = await ops.database.addProperty({
+    databaseId: database.id,
+    name: "Number",
+    type: "uniqueId",
+    key,
+  });
+  const make = async (from: Vault, title: string) =>
+    (await from.runtime.ops.database.createRow({ databaseId: database.id, title })).id;
+  const rowIds = [await make(vault, "A"), await make(vault, "B"), await make(vault, "C")];
+  await ops.doc.delete({ id: rowIds[1]! });
+  // As versions before the repair numbered them.
+  await ops.database.setValues({
+    databaseId: database.id,
+    updates: rowIds.map((rowId) => ({ rowId, set: { [number.id]: 1 } })),
+    exact: true,
+  });
+  await vault.bridge.idle();
+  await vault.close();
+  const inFile = (title: string) =>
+    (parseYaml(read(folder, `Tasks/${title}.md`).split("---")[1]!) as Record<string, unknown>)[key];
+  expect([inFile("A"), inFile("C")]).toEqual([1, 1]);
+
+  const reopened = await openTestVault(folder);
+  await reopened.indexed;
+  await reopened.bridge.idle();
+  expect([inFile("A"), inFile("C")]).toEqual([1, 3]);
+  // The one in the trash has 2.
+  await make(reopened, "D");
+  await reopened.bridge.idle();
+  expect(inFile("D")).toBe(4);
+  await reopened.close();
+
+  const before = hashes(folder);
+  const again = await openTestVault(folder);
+  await again.indexed;
+  await again.bridge.idle();
+  expect(hashes(folder)).toEqual(before);
+});

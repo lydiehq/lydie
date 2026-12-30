@@ -14,6 +14,7 @@ import type {
   DatabaseView,
   DatabaseViewParams,
 } from "@lydie/plugin-api/databases";
+import { titleProperty, withSearch } from "@lydie/plugin-api/databases";
 import { EmptyState, StatusBanner } from "@lydie/plugin-api/ui";
 import { useEffect, useState } from "react";
 import type { ReactNode, RefObject } from "react";
@@ -23,7 +24,6 @@ import { CalendarView } from "./calendar/CalendarView.tsx";
 import { ChartView } from "./chart/ChartView.tsx";
 import { useViewContext, useViewOverlay, ViewProvider } from "./context.tsx";
 import { setExportTarget } from "./export-target.ts";
-import { withSearch } from "./filter-model.ts";
 import { FILTER_MENU, FilterUiProvider, isFilterKey, useFilterUi } from "./filter-ui.tsx";
 import { FoldedTitle } from "./FoldedTitle.tsx";
 import { ListView } from "./ListView.tsx";
@@ -33,7 +33,6 @@ import { PageSheetHost } from "./PageSheet.tsx";
 import { saveViewCsv } from "./table-export.ts";
 import { TableView } from "./table/TableView.tsx";
 import { Toolbar } from "./Toolbar.tsx";
-import { titleProperty } from "./view-model.ts";
 import { ViewChips } from "./ViewChips.tsx";
 import { ViewTabs } from "./ViewTabs.tsx";
 

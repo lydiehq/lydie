@@ -52,9 +52,9 @@ describe("literal autolink skipping", () => {
     expect(narrowed).toBeGreaterThan(500);
   });
 
-  // The Obsidian help vault, when downloaded (`bun run fetch-corpus`).
+  // `bun run test:corpus`, which fails without the vault (`bun run fetch-corpus`).
   const vault = join(import.meta.dir, "..", ".cache", "obsidian-help", "en");
-  it.skipIf(!existsSync(vault))("gives the same tree on the help vault", () => {
+  it.if(!!process.env.LYDIE_CORPUS)("gives the same tree on the help vault", () => {
     const walk = (dir: string, out: string[] = []): string[] => {
       for (const name of readdirSync(dir)) {
         const p = join(dir, name);

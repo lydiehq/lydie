@@ -1,0 +1,106 @@
+{
+  "about": "An undo brings text back in another order for the others (yjs#857).",
+  "fault": "the pages differ",
+  "room": {
+    "definition": "lydie",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "callout",
+          "content": [
+            {
+              "type": "heading",
+              "content": [
+                {
+                  "type": "mathInline",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "1"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "rawBlock"
+            },
+            {
+              "type": "mathBlock",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "HELLO漢字HELLO  aa😀￼"
+                }
+              ]
+            },
+            {
+              "type": "horizontalRule"
+            },
+            {
+              "type": "codeBlock",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "12`c**d**`\nüber.de\nword\n__b__anaïve👩‍👧(b.app)https://a.b/c_(d)ftp://x"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "embed"
+        },
+        {
+          "type": "rawBlock"
+        },
+        {
+          "type": "rawBlock"
+        }
+      ]
+    },
+    "kinds": ["native", "web"],
+    "turns": [
+      {
+        "who": 1,
+        "edit": "steps",
+        "seed": 773201001
+      },
+      {
+        "who": 0,
+        "op": {
+          "do": "intent",
+          "intent": {
+            "type": "key",
+            "key": "Mod-Alt-8"
+          }
+        }
+      },
+      {
+        "who": 1,
+        "edit": "undo",
+        "seed": 453404000
+      },
+      {
+        "from": 0,
+        "to": 1
+      },
+      {
+        "who": 1,
+        "edit": "steps",
+        "seed": 1379671737
+      },
+      {
+        "who": 1,
+        "edit": "steps",
+        "seed": 94101684
+      },
+      {
+        "who": 1,
+        "edit": "undo",
+        "seed": 1143187263
+      }
+    ]
+  }
+}

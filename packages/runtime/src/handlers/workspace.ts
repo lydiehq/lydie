@@ -39,7 +39,7 @@ export const workspaceHandlers: Handlers<Operations> = {
       (await ctx.tx.workspaces?.get(input.workspaceId))?.name ??
       exports.workspaceName?.(input.workspaceId) ??
       "Lydie";
-    const filename = exportFilename(name, new Date());
+    const filename = exportFilename(name, ctx.now ? new Date(ctx.now) : new Date());
     const progress = ctx.progress;
     const data = zipStream(
       exportWorkspace({ read: (fn) => fn(ctx.tx), blob: ctx.blob }, input.workspaceId, {

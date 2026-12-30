@@ -6,7 +6,7 @@ Licence: MIT.
 
 ## May depend on
 
-`@lydie/contract`. `client/scripts/check-boundaries.ts` is authoritative and runs in CI.
+`@lydie/contract`. `scripts/check-boundaries.ts` is authoritative and runs in CI.
 
 ## Rules
 

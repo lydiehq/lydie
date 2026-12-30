@@ -4,6 +4,7 @@ import type { Operations } from "@lydie/contract";
 import { touchesOverlap } from "../history.ts";
 import type { HistoryRead } from "../ports.ts";
 import type { Handlers } from "../runtime.ts";
+import { checkTaken, guardIn, writtenByOthers } from "../undo-guard.ts";
 import { unsupported } from "./doc.ts";
 
 type Skipped = {
@@ -45,6 +46,8 @@ export const historyHandlers: Handlers<Operations> = {
     const later = await history.list({ afterId: lowerBound(own[0]!.id) });
     const savepoint = ctx.tx.savepoint?.bind(ctx.tx) ?? unsupported("Savepoints");
 
+    const byOthers = await writtenByOthers(ctx.tx, own);
+
     const undoneIds: string[] = [];
     const skipped: Skipped[] = [];
     const blocked: string[] = [];
@@ -55,6 +58,10 @@ export const historyHandlers: Handlers<Operations> = {
     for (const entry of [...own].reverse()) {
       if (!entry.inverse) {
         skip(entry, "not_undoable", `${entry.operation} cannot be undone`);
+        continue;
+      }
+      if (byOthers.has(entry.id)) {
+        skip(entry, "conflict", "It was changed again since");
         continue;
       }
       // Undoing a create trashes the document with whatever is under it now: its live descendants
@@ -85,7 +92,10 @@ export const historyHandlers: Handlers<Operations> = {
       }
       try {
         await savepoint(async () => {
+          guardIn.get(ctx.tx)?.begin(entry.inverse!, entry.id);
           for (const step of entry.inverse!) {
+            guardIn.get(ctx.tx)?.expect(step);
+            await checkTaken(ctx.tx, entry.inverse!, step, ctx.actorRef, [], entry.id);
             await ctx.exec(step.op, step.input, {
               ...(step.rewrite ? { rewrite: step.rewrite } : {}),
               undo: true,
@@ -94,9 +104,11 @@ export const historyHandlers: Handlers<Operations> = {
         });
       } catch (error) {
         if (!isLydieError(error) || error.code === "internal") throw error;
-        skip(entry, "failed", error.message);
+        const { changedSince } = (error.details ?? {}) as { changedSince?: true };
+        skip(entry, changedSince ? "conflict" : "failed", error.message);
         continue;
       }
+      guardIn.get(ctx.tx)?.begin([]);
       await history.markUndone([entry.id], ctx.now);
       undoneIds.push(entry.id);
     }

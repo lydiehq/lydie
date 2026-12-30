@@ -1,0 +1,54 @@
+{
+  "about": "Found by the fuzzer, seed 2961229717.",
+  "case": {
+    "definition": "lydie",
+    "doc": {
+      "type": "doc",
+      "content": []
+    },
+    "open": {
+      "mac": true
+    },
+    "ops": [
+      {
+        "do": "intent",
+        "intent": {
+          "type": "paste",
+          "text": "m",
+          "html": "<meta charset=\"utf-8\"><b style=\"font-weight:normal;\" id=\"docs-internal-guid-1\"><p class=MsoListParagraph style='mso-list:l0 level3 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>3.<span>&nbsp; </span></span><![endif]> \t\n &#1114112;[ ]<o:p></o:p></p>\n<p class=MsoListParagraph style='mso-list:l0 level3 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>·<span>&nbsp; </span></span><![endif]>https://a.b/c&#xD83D;[X] <o:p></o:p></p>\n<p class=MsoListParagraph style='mso-list:l0 level2 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>o<span>&nbsp; </span></span><![endif]>&#1114112;﻿<o:p></o:p></p></b>\n<ul class=\"contains-task-list\"><li class=\"task-list-item\"><input type=\"checkbox\"> &amp&NBSP;</li></ul>"
+        }
+      },
+      {
+        "do": "intent",
+        "intent": {
+          "type": "paste",
+          "text": "m",
+          "html": "<meta charset=\"utf-8\"><b style=\"font-weight:normal;\" id=\"docs-internal-guid-1\"><p class=MsoListParagraph style='mso-list:l0 level3 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>3.<span>&nbsp; </span></span><![endif]> \t\n &#1114112;[ ]<o:p></o:p></p>\n<p class=MsoListParagraph style='mso-list:l0 level3 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>·<span>&nbsp; </span></span><![endif]>https://a.b/c&#xD83D;[X] <o:p></o:p></p>\n<p class=MsoListParagraph style='mso-list:l0 level2 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>o<span>&nbsp; </span></span><![endif]>&#1114112;﻿<o:p></o:p></p></b>\n<ul class=\"contains-task-list\"><li class=\"task-list-item\"><input type=\"checkbox\"> &amp&NBSP;</li></ul>"
+        }
+      },
+      {
+        "do": "deliver",
+        "to": "both"
+      },
+      {
+        "do": "peer",
+        "edit": "steps",
+        "seed": 2030508471
+      },
+      {
+        "do": "peer",
+        "edit": "undo",
+        "seed": 0
+      },
+      {
+        "do": "deliver",
+        "to": "both",
+        "scrambled": 499982867
+      }
+    ],
+    "shared": {
+      "client": 5,
+      "focused": true
+    }
+  }
+}

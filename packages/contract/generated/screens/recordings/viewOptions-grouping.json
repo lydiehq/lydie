@@ -1,0 +1,950 @@
+{
+ "name": "grouping",
+ "about": "groups by a property, their order, and by month",
+ "screen": "viewOptions",
+ "open": "{\"collection\":\"00000000-0000-7000-8000-000000000010\",\"view\":\"00000000-0000-7000-8000-000000000030\"}",
+ "seed": [
+  {
+   "operation": "database.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000010",
+    "title": "Tasks",
+    "titlePropertyId": "00000000-0000-7000-8000-000000000020",
+    "viewId": "00000000-0000-7000-8000-000000000030",
+    "viewType": "table"
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000021",
+    "name": "Status",
+    "type": "status",
+    "config": {
+     "options": [
+      {
+       "name": "Todo",
+       "color": "red",
+       "group": "todo"
+      },
+      {
+       "name": "Doing",
+       "color": "blue",
+       "group": "inProgress"
+      },
+      {
+       "name": "Done",
+       "color": "green",
+       "group": "complete"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000022",
+    "name": "Due",
+    "type": "date",
+    "config": {
+     "range": true
+    }
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000023",
+    "name": "Points",
+    "type": "number",
+    "config": {}
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000025",
+    "name": "Paid",
+    "type": "checkbox",
+    "config": {}
+   }
+  },
+  {
+   "operation": "database.createRow",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000040",
+    "title": "Paint",
+    "values": {
+     "00000000-0000-7000-8000-000000000021": "Todo",
+     "00000000-0000-7000-8000-000000000022": "2027-01-05",
+     "00000000-0000-7000-8000-000000000023": 1,
+     "00000000-0000-7000-8000-000000000025": true
+    }
+   }
+  },
+  {
+   "operation": "database.createRow",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000041",
+    "title": "Plan",
+    "values": {
+     "00000000-0000-7000-8000-000000000021": "Doing",
+     "00000000-0000-7000-8000-000000000022": "2027-01-04",
+     "00000000-0000-7000-8000-000000000023": 3
+    }
+   }
+  },
+  {
+   "operation": "database.createRow",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000042",
+    "title": "Buy",
+    "values": {
+     "00000000-0000-7000-8000-000000000021": "Todo",
+     "00000000-0000-7000-8000-000000000022": "2027-01-06/2027-01-08",
+     "00000000-0000-7000-8000-000000000023": 2
+    }
+   }
+  },
+  {
+   "operation": "database.createView",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000031",
+    "name": "Checklist",
+    "type": "list",
+    "config": {}
+   }
+  },
+  {
+   "operation": "database.createView",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000033",
+    "name": "Board",
+    "type": "board",
+    "config": {
+     "groupBy": {
+      "propertyId": "00000000-0000-7000-8000-000000000021"
+     }
+    }
+   }
+  }
+ ],
+ "context": {
+  "me": "u1",
+  "today": "2027-01-05",
+  "names": {
+   "u1": "Ada"
+  },
+  "canEdit": true,
+  "hosted": false
+ },
+ "version": 1,
+ "start": {
+  "state": {
+   "phase": "ready",
+   "message": null,
+   "title": "View options",
+   "canGoBack": false,
+   "page": {
+    "kind": "all",
+    "filters": [],
+    "canAddFilter": true,
+    "filterNote": null,
+    "sorts": [],
+    "properties": "Properties, 4 shown",
+    "grouping": "Group"
+   },
+   "edited": null
+  },
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "openGrouping"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "title"
+      ],
+      "value": "Group"
+     },
+     {
+      "op": "set",
+      "path": [
+       "canGoBack"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "page"
+      ],
+      "value": {
+       "kind": "grouping",
+       "heading": "Group by",
+       "nothing": {
+        "label": "Nothing",
+        "selected": true
+       },
+       "properties": [
+        {
+         "id": "00000000-0000-7000-8000-000000000021",
+         "name": "Status",
+         "type": "status",
+         "selected": false
+        },
+        {
+         "id": "00000000-0000-7000-8000-000000000022",
+         "name": "Due",
+         "type": "date",
+         "selected": false
+        },
+        {
+         "id": "00000000-0000-7000-8000-000000000023",
+         "name": "Points",
+         "type": "number",
+         "selected": false
+        },
+        {
+         "id": "00000000-0000-7000-8000-000000000025",
+         "name": "Paid",
+         "type": "checkbox",
+         "selected": false
+        }
+       ],
+       "buckets": [],
+       "directions": [],
+       "hidesEmpty": null,
+       "groupsHeading": "Groups",
+       "groups": []
+      }
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "groupBy",
+    "property": "00000000-0000-7000-8000-000000000021"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "nothing",
+       "selected"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "properties",
+       "00000000-0000-7000-8000-000000000021",
+       "selected"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "directions"
+      ],
+      "value": [
+       {
+        "id": "asc",
+        "label": "Ascending",
+        "selected": true
+       },
+       {
+        "id": "desc",
+        "label": "Descending",
+        "selected": false
+       }
+      ]
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "hidesEmpty"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "groups"
+      ],
+      "value": [
+       {
+        "id": "\"Todo\"",
+        "label": "Todo",
+        "type": null,
+        "shown": true,
+        "canToggle": true,
+        "canMoveUp": false,
+        "canMoveDown": true
+       },
+       {
+        "id": "\"Doing\"",
+        "label": "Doing",
+        "type": null,
+        "shown": true,
+        "canToggle": true,
+        "canMoveUp": true,
+        "canMoveDown": true
+       },
+       {
+        "id": "\"Done\"",
+        "label": "Done",
+        "type": null,
+        "shown": true,
+        "canToggle": true,
+        "canMoveUp": true,
+        "canMoveDown": false
+       },
+       {
+        "id": "null",
+        "label": "No Status",
+        "type": null,
+        "shown": false,
+        "canToggle": true,
+        "canMoveUp": false,
+        "canMoveDown": false
+       }
+      ]
+     },
+     {
+      "op": "set",
+      "path": [
+       "edited"
+      ],
+      "value": {
+       "canSave": true,
+       "saving": false
+      }
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "pickDirection",
+    "direction": "desc"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "directions",
+       "asc",
+       "selected"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "directions",
+       "desc",
+       "selected"
+      ],
+      "value": true
+     },
+     {
+      "op": "list",
+      "path": [
+       "page",
+       "groups"
+      ],
+      "ids": [
+       "\"Done\"",
+       "\"Doing\"",
+       "\"Todo\"",
+       "null"
+      ],
+      "added": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "groups",
+       "\"Done\"",
+       "canMoveUp"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "groups",
+       "\"Done\"",
+       "canMoveDown"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "groups",
+       "\"Todo\"",
+       "canMoveUp"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "groups",
+       "\"Todo\"",
+       "canMoveDown"
+      ],
+      "value": false
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "stepGroup",
+    "group": "\"Todo\"",
+    "by": "up"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "directions",
+       "desc",
+       "selected"
+      ],
+      "value": false
+     },
+     {
+      "op": "list",
+      "path": [
+       "page",
+       "groups"
+      ],
+      "ids": [
+       "\"Done\"",
+       "\"Todo\"",
+       "\"Doing\"",
+       "null"
+      ],
+      "added": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "groups",
+       "\"Todo\"",
+       "canMoveDown"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "groups",
+       "\"Doing\"",
+       "canMoveDown"
+      ],
+      "value": false
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "placeGroup",
+    "group": "\"Doing\"",
+    "before": "\"Done\""
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "list",
+      "path": [
+       "page",
+       "groups"
+      ],
+      "ids": [
+       "\"Doing\"",
+       "\"Done\"",
+       "\"Todo\"",
+       "null"
+      ],
+      "added": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "groups",
+       "\"Doing\"",
+       "canMoveUp"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "groups",
+       "\"Doing\"",
+       "canMoveDown"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "groups",
+       "\"Done\"",
+       "canMoveUp"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "groups",
+       "\"Todo\"",
+       "canMoveDown"
+      ],
+      "value": false
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "placeGroup",
+    "group": "\"Doing\"",
+    "before": "null"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "list",
+      "path": [
+       "page",
+       "groups"
+      ],
+      "ids": [
+       "\"Done\"",
+       "\"Todo\"",
+       "\"Doing\"",
+       "null"
+      ],
+      "added": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "groups",
+       "\"Done\"",
+       "canMoveUp"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "groups",
+       "\"Todo\"",
+       "canMoveDown"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "groups",
+       "\"Doing\"",
+       "canMoveUp"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "groups",
+       "\"Doing\"",
+       "canMoveDown"
+      ],
+      "value": false
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "placeGroup",
+    "group": "null",
+    "before": "\"Done\""
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "showGroup",
+    "group": "\"Done\"",
+    "shown": false
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "list",
+      "path": [
+       "page",
+       "groups"
+      ],
+      "ids": [
+       "\"Todo\"",
+       "\"Doing\"",
+       "\"Done\"",
+       "null"
+      ],
+      "added": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "groups",
+       "\"Todo\"",
+       "canMoveUp"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "groups",
+       "\"Done\"",
+       "shown"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "groups",
+       "\"Done\"",
+       "canMoveDown"
+      ],
+      "value": false
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "groupBy",
+    "property": "00000000-0000-7000-8000-000000000022"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "properties",
+       "00000000-0000-7000-8000-000000000021",
+       "selected"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "properties",
+       "00000000-0000-7000-8000-000000000022",
+       "selected"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "buckets"
+      ],
+      "value": [
+       {
+        "id": "day",
+        "label": "Day",
+        "selected": false
+       },
+       {
+        "id": "week",
+        "label": "Week",
+        "selected": false
+       },
+       {
+        "id": "month",
+        "label": "Month",
+        "selected": true
+       },
+       {
+        "id": "year",
+        "label": "Year",
+        "selected": false
+       }
+      ]
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "directions",
+       "asc",
+       "selected"
+      ],
+      "value": true
+     },
+     {
+      "op": "list",
+      "path": [
+       "page",
+       "groups"
+      ],
+      "ids": [
+       "\"2027-01\"",
+       "null"
+      ],
+      "added": [
+       {
+        "id": "\"2027-01\"",
+        "label": "2027-01",
+        "type": null,
+        "shown": true,
+        "canToggle": false,
+        "canMoveUp": false,
+        "canMoveDown": false
+       }
+      ]
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "groups",
+       "null",
+       "label"
+      ],
+      "value": "No Due"
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "pickBucket",
+    "bucket": "day"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "buckets",
+       "day",
+       "selected"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "buckets",
+       "month",
+       "selected"
+      ],
+      "value": false
+     },
+     {
+      "op": "list",
+      "path": [
+       "page",
+       "groups"
+      ],
+      "ids": [
+       "\"2027-01-04\"",
+       "\"2027-01-05\"",
+       "\"2027-01-06\"",
+       "null"
+      ],
+      "added": [
+       {
+        "id": "\"2027-01-04\"",
+        "label": "2027-01-04",
+        "type": null,
+        "shown": true,
+        "canToggle": true,
+        "canMoveUp": false,
+        "canMoveDown": true
+       },
+       {
+        "id": "\"2027-01-05\"",
+        "label": "2027-01-05",
+        "type": null,
+        "shown": true,
+        "canToggle": true,
+        "canMoveUp": true,
+        "canMoveDown": true
+       },
+       {
+        "id": "\"2027-01-06\"",
+        "label": "2027-01-06",
+        "type": null,
+        "shown": true,
+        "canToggle": true,
+        "canMoveUp": true,
+        "canMoveDown": false
+       }
+      ]
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "groupBy",
+    "property": null
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "nothing",
+       "selected"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "properties",
+       "00000000-0000-7000-8000-000000000022",
+       "selected"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "buckets"
+      ],
+      "value": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "directions"
+      ],
+      "value": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "hidesEmpty"
+      ],
+      "value": null
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "groups"
+      ],
+      "value": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "edited"
+      ],
+      "value": null
+     }
+    ],
+    "effects": []
+   }
+  }
+ ]
+}

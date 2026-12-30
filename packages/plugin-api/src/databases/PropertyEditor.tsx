@@ -11,6 +11,16 @@ import {
   statusGroupOf,
 } from "@lydie/contract";
 import type { Color, FilterNode, PropertyValue, RelatedRow, SelectOption } from "@lydie/contract";
+import type { PropertyLike } from "@lydie/contract/collection";
+import {
+  isUrlLike,
+  joinDate,
+  optionsOf,
+  parseDateValue,
+  parseNumberInput,
+  todayIso,
+  TYPE_LABELS,
+} from "@lydie/contract/collection";
 import {
   AttachmentRegular,
   Button,
@@ -36,16 +46,6 @@ import { useDatabase, useDatabaseView } from "./hooks.ts";
 import { useMembers } from "./members.ts";
 import { OptionSettings, ValueSettings } from "./OptionList.tsx";
 import { fileLabel, OptionPill, RelationChips } from "./PropertyValueView.tsx";
-import type { PropertyLike } from "./values.ts";
-import {
-  isUrlLike,
-  joinDate,
-  optionsOf,
-  parseDateValue,
-  parseNumberInput,
-  todayIso,
-  TYPE_LABELS,
-} from "./values.ts";
 
 export type EditorCloseReason = "commit" | "cancel" | "tab" | "shiftTab";
 

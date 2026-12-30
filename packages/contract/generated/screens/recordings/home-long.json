@@ -1,0 +1,509 @@
+{
+ "name": "long",
+ "about": "30 pages of a level, then a hundred more",
+ "screen": "home",
+ "open": "",
+ "context": {
+  "me": null,
+  "hosted": false,
+  "canSwitch": false,
+  "unread": null,
+  "sync": null
+ },
+ "kept": {
+  "expanded": [
+   "00000000-0000-7000-8000-000000000100"
+  ]
+ },
+ "seed": [
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000100",
+    "title": "Trip",
+    "parentId": null
+   }
+  },
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8001-00000000{nnnn}",
+    "title": "Day {n}",
+    "parentId": "00000000-0000-7000-8000-000000000100"
+   },
+   "repeat": 32
+  },
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000103",
+    "title": "Ideas",
+    "parentId": null
+   }
+  }
+ ],
+ "version": 1,
+ "start": {
+  "state": {
+   "phase": "ready",
+   "message": null,
+   "title": "Notes",
+   "notice": null,
+   "inbox": null,
+   "canSwitch": false,
+   "sections": [
+    {
+     "id": "documents",
+     "kind": "pages",
+     "title": null,
+     "collapsed": false,
+     "canAdd": false,
+     "canArrange": true,
+     "message": null,
+     "entries": [
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8000-000000000100",
+       "title": "Trip",
+       "icon": null,
+       "page": "page",
+       "depth": 0,
+       "expanded": true,
+       "menu": "a"
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8001-000000000001",
+       "title": "Day 1",
+       "icon": null,
+       "page": "page",
+       "depth": 1,
+       "expanded": null,
+       "menu": "a"
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8001-000000000002",
+       "title": "Day 2",
+       "icon": null,
+       "page": "page",
+       "depth": 1,
+       "expanded": null,
+       "menu": "a"
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8001-000000000003",
+       "title": "Day 3",
+       "icon": null,
+       "page": "page",
+       "depth": 1,
+       "expanded": null,
+       "menu": "a"
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8001-000000000004",
+       "title": "Day 4",
+       "icon": null,
+       "page": "page",
+       "depth": 1,
+       "expanded": null,
+       "menu": "a"
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8001-000000000005",
+       "title": "Day 5",
+       "icon": null,
+       "page": "page",
+       "depth": 1,
+       "expanded": null,
+       "menu": "a"
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8001-000000000006",
+       "title": "Day 6",
+       "icon": null,
+       "page": "page",
+       "depth": 1,
+       "expanded": null,
+       "menu": "a"
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8001-000000000007",
+       "title": "Day 7",
+       "icon": null,
+       "page": "page",
+       "depth": 1,
+       "expanded": null,
+       "menu": "a"
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8001-000000000008",
+       "title": "Day 8",
+       "icon": null,
+       "page": "page",
+       "depth": 1,
+       "expanded": null,
+       "menu": "a"
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8001-000000000009",
+       "title": "Day 9",
+       "icon": null,
+       "page": "page",
+       "depth": 1,
+       "expanded": null,
+       "menu": "a"
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8001-000000000010",
+       "title": "Day 10",
+       "icon": null,
+       "page": "page",
+       "depth": 1,
+       "expanded": null,
+       "menu": "a"
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8001-000000000011",
+       "title": "Day 11",
+       "icon": null,
+       "page": "page",
+       "depth": 1,
+       "expanded": null,
+       "menu": "a"
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8001-000000000012",
+       "title": "Day 12",
+       "icon": null,
+       "page": "page",
+       "depth": 1,
+       "expanded": null,
+       "menu": "a"
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8001-000000000013",
+       "title": "Day 13",
+       "icon": null,
+       "page": "page",
+       "depth": 1,
+       "expanded": null,
+       "menu": "a"
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8001-000000000014",
+       "title": "Day 14",
+       "icon": null,
+       "page": "page",
+       "depth": 1,
+       "expanded": null,
+       "menu": "a"
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8001-000000000015",
+       "title": "Day 15",
+       "icon": null,
+       "page": "page",
+       "depth": 1,
+       "expanded": null,
+       "menu": "a"
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8001-000000000016",
+       "title": "Day 16",
+       "icon": null,
+       "page": "page",
+       "depth": 1,
+       "expanded": null,
+       "menu": "a"
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8001-000000000017",
+       "title": "Day 17",
+       "icon": null,
+       "page": "page",
+       "depth": 1,
+       "expanded": null,
+       "menu": "a"
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8001-000000000018",
+       "title": "Day 18",
+       "icon": null,
+       "page": "page",
+       "depth": 1,
+       "expanded": null,
+       "menu": "a"
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8001-000000000019",
+       "title": "Day 19",
+       "icon": null,
+       "page": "page",
+       "depth": 1,
+       "expanded": null,
+       "menu": "a"
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8001-000000000020",
+       "title": "Day 20",
+       "icon": null,
+       "page": "page",
+       "depth": 1,
+       "expanded": null,
+       "menu": "a"
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8001-000000000021",
+       "title": "Day 21",
+       "icon": null,
+       "page": "page",
+       "depth": 1,
+       "expanded": null,
+       "menu": "a"
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8001-000000000022",
+       "title": "Day 22",
+       "icon": null,
+       "page": "page",
+       "depth": 1,
+       "expanded": null,
+       "menu": "a"
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8001-000000000023",
+       "title": "Day 23",
+       "icon": null,
+       "page": "page",
+       "depth": 1,
+       "expanded": null,
+       "menu": "a"
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8001-000000000024",
+       "title": "Day 24",
+       "icon": null,
+       "page": "page",
+       "depth": 1,
+       "expanded": null,
+       "menu": "a"
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8001-000000000025",
+       "title": "Day 25",
+       "icon": null,
+       "page": "page",
+       "depth": 1,
+       "expanded": null,
+       "menu": "a"
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8001-000000000026",
+       "title": "Day 26",
+       "icon": null,
+       "page": "page",
+       "depth": 1,
+       "expanded": null,
+       "menu": "a"
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8001-000000000027",
+       "title": "Day 27",
+       "icon": null,
+       "page": "page",
+       "depth": 1,
+       "expanded": null,
+       "menu": "a"
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8001-000000000028",
+       "title": "Day 28",
+       "icon": null,
+       "page": "page",
+       "depth": 1,
+       "expanded": null,
+       "menu": "a"
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8001-000000000029",
+       "title": "Day 29",
+       "icon": null,
+       "page": "page",
+       "depth": 1,
+       "expanded": null,
+       "menu": "a"
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8001-000000000030",
+       "title": "Day 30",
+       "icon": null,
+       "page": "page",
+       "depth": 1,
+       "expanded": null,
+       "menu": "a"
+      },
+      {
+       "kind": "more",
+       "id": "more:00000000-0000-7000-8000-000000000100",
+       "depth": 1
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8000-000000000103",
+       "title": "Ideas",
+       "icon": null,
+       "page": "page",
+       "depth": 0,
+       "expanded": null,
+       "menu": "a"
+      }
+     ]
+    }
+   ],
+   "menus": [
+    {
+     "id": "a",
+     "actions": [
+      {
+       "id": "open",
+       "title": "Open"
+      },
+      {
+       "id": "new-inside",
+       "title": "New page inside"
+      },
+      {
+       "id": "rename",
+       "title": "Rename"
+      },
+      {
+       "id": "favorite",
+       "title": "Add to favorites"
+      },
+      {
+       "id": "move",
+       "title": "Move to…"
+      },
+      {
+       "id": "trash",
+       "title": "Move to trash"
+      }
+     ]
+    }
+   ]
+  },
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "showMore",
+    "entry": "more:00000000-0000-7000-8000-000000000100"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "list",
+      "path": [
+       "sections",
+       "documents",
+       "entries"
+      ],
+      "ids": [
+       "00000000-0000-7000-8000-000000000100",
+       "00000000-0000-7000-8001-000000000001",
+       "00000000-0000-7000-8001-000000000002",
+       "00000000-0000-7000-8001-000000000003",
+       "00000000-0000-7000-8001-000000000004",
+       "00000000-0000-7000-8001-000000000005",
+       "00000000-0000-7000-8001-000000000006",
+       "00000000-0000-7000-8001-000000000007",
+       "00000000-0000-7000-8001-000000000008",
+       "00000000-0000-7000-8001-000000000009",
+       "00000000-0000-7000-8001-000000000010",
+       "00000000-0000-7000-8001-000000000011",
+       "00000000-0000-7000-8001-000000000012",
+       "00000000-0000-7000-8001-000000000013",
+       "00000000-0000-7000-8001-000000000014",
+       "00000000-0000-7000-8001-000000000015",
+       "00000000-0000-7000-8001-000000000016",
+       "00000000-0000-7000-8001-000000000017",
+       "00000000-0000-7000-8001-000000000018",
+       "00000000-0000-7000-8001-000000000019",
+       "00000000-0000-7000-8001-000000000020",
+       "00000000-0000-7000-8001-000000000021",
+       "00000000-0000-7000-8001-000000000022",
+       "00000000-0000-7000-8001-000000000023",
+       "00000000-0000-7000-8001-000000000024",
+       "00000000-0000-7000-8001-000000000025",
+       "00000000-0000-7000-8001-000000000026",
+       "00000000-0000-7000-8001-000000000027",
+       "00000000-0000-7000-8001-000000000028",
+       "00000000-0000-7000-8001-000000000029",
+       "00000000-0000-7000-8001-000000000030",
+       "00000000-0000-7000-8001-000000000031",
+       "00000000-0000-7000-8001-000000000032",
+       "00000000-0000-7000-8000-000000000103"
+      ],
+      "added": [
+       {
+        "kind": "page",
+        "id": "00000000-0000-7000-8001-000000000031",
+        "title": "Day 31",
+        "icon": null,
+        "page": "page",
+        "depth": 1,
+        "expanded": null,
+        "menu": "a"
+       },
+       {
+        "kind": "page",
+        "id": "00000000-0000-7000-8001-000000000032",
+        "title": "Day 32",
+        "icon": null,
+        "page": "page",
+        "depth": 1,
+        "expanded": null,
+        "menu": "a"
+       }
+      ]
+     }
+    ],
+    "effects": []
+   }
+  }
+ ]
+}

@@ -1,6 +1,6 @@
 import { Extension } from "@tiptap/core";
 import type { Editor, EditorEvents, Range } from "@tiptap/core";
-import { PluginKey, TextSelection } from "@tiptap/pm/state";
+import { PluginKey } from "@tiptap/pm/state";
 import Suggestion from "@tiptap/suggestion";
 
 import type { SuggestionRender } from "./slash-commands";
@@ -86,30 +86,6 @@ export function trackPosition(editor: Editor, pos: number, assoc: 1 | -1 = 1) {
   };
 }
 
-// Creates the page, then inserts the link at `pos`, mapped through whatever happened meanwhile.
-// The caret follows the link only if it had not moved.
-export async function insertSubPageLink(
-  editor: Editor,
-  createSubPage: CreateSubPage,
-  title: string,
-  pos: number,
-) {
-  const tracked = trackPosition(editor, pos);
-  try {
-    const created = await createSubPage(title);
-    const at = tracked.get();
-    if (!created || at === null || editor.isDestroyed) return;
-    const { selection } = editor.state;
-    const caretThere = selection.empty && selection.from === at;
-    const link = editor.schema.nodeFromJSON(linkContent(created));
-    const tr = editor.state.tr.insert(at, [link, editor.schema.text(" ")]);
-    if (caretThere) tr.setSelection(TextSelection.create(tr.doc, at + link.nodeSize + 1));
-    editor.view.dispatch(tr);
-  } finally {
-    tracked.stop();
-  }
-}
-
 export const WikiLinkSuggestions = Extension.create<WikiLinkSuggestionOptions>({
   name: "wikiLinkSuggestion",
 
@@ -181,8 +157,7 @@ export const WikiLinkSuggestions = Extension.create<WikiLinkSuggestionOptions>({
               insertLink(editor, range, props);
               return;
             }
-            editor.chain().focus().deleteRange(range).run();
-            void insertSubPageLink(editor, createSubPage, props.target, range.from).catch(() => {});
+            editor.chain().focus().deleteRange(range).insertSubPage(props.target).run();
           },
           ...(pageRender ? { render: pageRender } : {}),
         }),

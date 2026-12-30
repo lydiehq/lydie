@@ -1,0 +1,70 @@
+{
+  "about": "A slice of an atom with content that is open at its end and fits nowhere: ProseMirror never returns.",
+  "schema": {
+    "nodes": {
+      "doc": {
+        "content": "p+"
+      },
+      "p": {
+        "content": "text*"
+      },
+      "card": {
+        "atom": true,
+        "content": "p+"
+      },
+      "text": {}
+    }
+  },
+  "input": {
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "p"
+        }
+      ]
+    },
+    "ops": [
+      {
+        "op": "trReplace",
+        "from": 1,
+        "to": 1,
+        "slice": {
+          "content": [
+            {
+              "type": "card"
+            }
+          ],
+          "openStart": 0,
+          "openEnd": 1
+        }
+      },
+      {
+        "op": "json"
+      }
+    ]
+  },
+  "expected": [
+    {
+      "error": {
+        "error": "Error"
+      },
+      "steps": [],
+      "maps": [],
+      "doc": "same",
+      "shared": "same"
+    },
+    {
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "p"
+          }
+        ]
+      },
+      "text": "doc(p)",
+      "size": 2
+    }
+  ]
+}

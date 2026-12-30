@@ -365,7 +365,7 @@ function gitRunner(ctx: ConnectorContext<Settings>, cwd: string): Git {
     GIT_AUTHOR_EMAIL: authorOf(ctx).email,
     GIT_COMMITTER_NAME: LYDIE_AUTHOR.name,
     GIT_COMMITTER_EMAIL: LYDIE_AUTHOR.email,
-    GIT_CONFIG_COUNT: "4",
+    GIT_CONFIG_COUNT: "5",
     GIT_CONFIG_KEY_0: "core.hooksPath",
     GIT_CONFIG_VALUE_0: "/dev/null",
     GIT_CONFIG_KEY_1: "http.extraHeader",
@@ -378,6 +378,10 @@ function gitRunner(ctx: ConnectorContext<Settings>, cwd: string): Git {
     GIT_CONFIG_VALUE_2: "false",
     GIT_CONFIG_KEY_3: "gc.auto",
     GIT_CONFIG_VALUE_3: "0",
+    // A symbolic link is checked out as a file that holds its target: followed, one to
+    // /proc/self/environ would bring this machine's secrets into a document.
+    GIT_CONFIG_KEY_4: "core.symlinks",
+    GIT_CONFIG_VALUE_4: "false",
   };
   return async (args, options = {}) => {
     const { code, stdout, stderr } = await spawnGit(args, cwd, env, ctx.signal);
@@ -690,7 +694,9 @@ export const githubConnector: Connector<Settings, Config> = {
     }
 
     const checkedOut = [preset(config).contentDir, preset(config).assetsDir];
+    const isOutside = (path: string) => path.startsWith("/") || path.split("/").includes("..");
     const read = async (path: string): Promise<Uint8Array | null> => {
+      if (isOutside(path)) return null;
       try {
         return new Uint8Array(await readFile(join(dir, path)));
       } catch {
@@ -730,7 +736,7 @@ export const githubConnector: Connector<Settings, Config> = {
         ...item.files,
       ];
       for (const file of files) {
-        if (file.path.split("/").includes("..") || file.path.startsWith("/")) {
+        if (isOutside(file.path)) {
           throw new ConnectorError("invalid", `Refusing to write ${file.path}`);
         }
         await mkdir(dirname(join(dir, file.path)), { recursive: true });
@@ -763,12 +769,15 @@ export const githubConnector: Connector<Settings, Config> = {
         const listed = await git([
           "ls-files",
           "-z",
+          "--stage",
           "--",
           config.nested ? contentDir : `:(glob)${contentDir}/*`,
         ]);
         const out: RemoteState[] = [];
-        for (const path of listed.split("\0")) {
-          if (!path.endsWith(`.${config.extension}`)) continue;
+        for (const entry of listed.split("\0")) {
+          // `<mode> <object> <stage>\t<path>`; 120000 is a symbolic link.
+          const path = entry.slice(entry.indexOf("\t") + 1);
+          if (entry.startsWith("120000 ") || !path.endsWith(`.${config.extension}`)) continue;
           const state = await remoteState(path);
           if (state) out.push(state);
         }
@@ -777,11 +786,14 @@ export const githubConnector: Connector<Settings, Config> = {
 
       async publish(items) {
         const results: PublishResult[] = [];
+        // A renamed document (new slug) leaves its old file behind otherwise. Before anything is
+        // written: another document of this run may take the name.
         for (const item of items) {
-          // A renamed document (new slug) leaves its old file behind otherwise.
           if (item.externalId && item.externalId !== item.rendered.key) {
             await git(["rm", "-q", "--sparse", "--ignore-unmatch", "--", item.externalId]);
           }
+        }
+        for (const item of items) {
           const paths = await writeFiles(item);
           await git(["add", "--sparse", "--", ...paths]);
           results.push({

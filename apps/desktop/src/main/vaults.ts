@@ -20,6 +20,7 @@ import type { ServiceContract, ServiceHandlers, Unsubscribe } from "@lydie/platf
 import type { Exports } from "@lydie/runtime";
 import { z } from "zod";
 
+import { inTime } from "./in-time.ts";
 import type { ServiceCaller, ServiceImplementation, ServiceRegistry } from "./services.ts";
 import { Slots } from "./slots.ts";
 
@@ -54,6 +55,8 @@ export type VaultManagerOptions = {
   // `@lydie/bridge-fs/extract-worker` (`?modulePath` in index.ts). Without it, extraction runs in
   // the main process.
   extractWorker?: ExtractWorker;
+  // How long an agent on a folder may take to stop as the folder closes. Default 5 s.
+  agentCloseMs?: number;
 };
 
 export class VaultManager {
@@ -141,7 +144,15 @@ export class VaultManager {
       },
       events: { port: { publish() {} }, subscribe: (listener) => vault.subscribe(listener) },
     });
-    const mcp = (await this.options.mcp?.(vault)) ?? null;
+    let mcp: VaultHost["mcp"];
+    try {
+      mcp = (await this.options.mcp?.(vault)) ?? null;
+    } catch (error) {
+      // Left open, it would write to the folder beside the vault the next try opens.
+      await backend.close().catch(this.onError);
+      await vault.close().catch(this.onError);
+      throw error;
+    }
     return {
       folder,
       vault,
@@ -154,14 +165,23 @@ export class VaultManager {
   }
 
   private async closeHost(folder: string, host: VaultHost): Promise<void> {
-    try {
-      await this.options.onClose?.(folder);
-      host.vaultHandlers.close();
-      await host.mcp?.close();
-      await host.backend.close();
-      await host.vault.close();
-    } catch (error) {
-      this.onError(error);
+    const stopped = (agent: unknown) =>
+      inTime(Promise.resolve(agent), this.options.agentCloseMs ?? 5_000, "Stopping an agent");
+    const steps = [
+      // An agent that never stops must not keep the folder's last writes from being made.
+      () => stopped(this.options.onClose?.(folder)),
+      () => host.vaultHandlers.close(),
+      () => stopped(host.mcp?.close()),
+      () => host.backend.close(),
+      () => host.vault.close(),
+    ];
+    // Each whatever the one before it did: the last writes the files that wait.
+    for (const step of steps) {
+      try {
+        await step();
+      } catch (error) {
+        this.onError(error);
+      }
     }
   }
 }

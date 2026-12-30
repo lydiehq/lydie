@@ -1,0 +1,105 @@
+{
+  "name": "gone-when-unread",
+  "about": "the same in the editor of a property",
+  "screen": "editProperty",
+  "open": "{\"page\":\"00000000-0000-7000-8000-000000000040\",\"property\":\"00000000-0000-7000-8000-000000000021\"}",
+  "context": {
+    "me": null,
+    "hosted": false,
+    "today": "2027-01-05",
+    "names": {
+      "local": "Me"
+    }
+  },
+  "seed": [
+    {
+      "operation": "database.create",
+      "input": {
+        "workspaceId": "00000000-0000-7000-8000-000000000001",
+        "id": "00000000-0000-7000-8000-000000000010",
+        "title": "Tasks",
+        "titlePropertyId": "00000000-0000-7000-8000-000000000020"
+      }
+    },
+    {
+      "operation": "database.addProperty",
+      "input": {
+        "databaseId": "00000000-0000-7000-8000-000000000010",
+        "id": "00000000-0000-7000-8000-000000000021",
+        "name": "Status",
+        "type": "status",
+        "config": {
+          "options": [
+            {
+              "name": "Done",
+              "color": "green",
+              "group": "complete"
+            },
+            {
+              "name": "Todo",
+              "color": "red",
+              "group": "todo"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "operation": "database.addProperty",
+      "input": {
+        "databaseId": "00000000-0000-7000-8000-000000000010",
+        "id": "00000000-0000-7000-8000-000000000022",
+        "name": "Due",
+        "type": "date",
+        "config": {
+          "range": true
+        }
+      }
+    },
+    {
+      "operation": "database.addProperty",
+      "input": {
+        "databaseId": "00000000-0000-7000-8000-000000000010",
+        "id": "00000000-0000-7000-8000-000000000023",
+        "name": "Points",
+        "type": "number",
+        "config": {}
+      }
+    },
+    {
+      "operation": "database.addProperty",
+      "input": {
+        "databaseId": "00000000-0000-7000-8000-000000000010",
+        "id": "00000000-0000-7000-8000-000000000025",
+        "name": "Paid",
+        "type": "checkbox",
+        "config": {}
+      }
+    },
+    {
+      "operation": "database.createRow",
+      "input": {
+        "databaseId": "00000000-0000-7000-8000-000000000010",
+        "id": "00000000-0000-7000-8000-000000000040",
+        "title": "Paint",
+        "values": {
+          "00000000-0000-7000-8000-000000000021": "Todo",
+          "00000000-0000-7000-8000-000000000022": "2027-01-05",
+          "00000000-0000-7000-8000-000000000023": 1
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "do": "fail",
+      "what": "pages",
+      "message": "Broken"
+    }
+  ],
+  "ending": "rest",
+  "broke": {
+    "rule": "says failures",
+    "detail": "the same in the editor of a property"
+  }
+}

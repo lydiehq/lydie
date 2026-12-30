@@ -20,7 +20,13 @@
 // - Grouping explodes list values (a row with two tags is in both groups). Groups are ordered like
 //   sorts with "no value" last; select/status show every option (unless hideEmpty); dates group
 //   by bucket (default month; weeks start on Monday).
-import { engineSummarizes, parseExpression, parseUniqueId, summaryValue } from "@lydie/contract";
+import {
+  engineSummarizes,
+  ownValue,
+  parseExpression,
+  parseUniqueId,
+  summaryValue,
+} from "@lydie/contract";
 import type {
   DatabaseConfig,
   DatabaseProperty,
@@ -124,7 +130,7 @@ export function cellValue(row: RowDoc, p: PropertyLike): unknown {
     case "button":
       return null;
   }
-  const raw = row.properties[p.key];
+  const raw = ownValue(row.properties, p.key);
   if (raw === undefined || raw === null) return null;
   if (LIST.has(p.type)) {
     const items = Array.isArray(raw) ? raw : [raw];
@@ -424,7 +430,7 @@ export function rowScope(row: RowDoc, ctx: ViewContext): Scope {
     today: ctx.today,
     note(name) {
       const p = byKey.get(name);
-      if (!p) return (row.properties[name] ?? null) as Value;
+      if (!p) return (ownValue(row.properties, name) ?? null) as Value;
       return noteValue(row, p, ctx);
     },
     file(name) {
@@ -521,6 +527,8 @@ export function matchCondition(
   const v = readValue(row, p, ctx);
   const targets = scalarsOf(value).map((s) => resolveScalar(s, ctx));
   const first = targets[0];
+  // A checkbox is on or off, also where nobody has touched it.
+  if (p.type === "checkbox" && (op === "isEmpty" || op === "isNotEmpty")) return op !== "isEmpty";
   if (op === "isEmpty") return empty(v);
   if (op === "isNotEmpty") return !empty(v);
   if (op === "neq") return !matchCondition(row, p, "eq", value, ctx);
@@ -723,7 +731,9 @@ export function groupKeys(row: RowDoc, g: GroupBy, p: PropertyLike, ctx: ViewCon
     ];
     return keys.length > 0 ? keys : [null];
   }
-  if (DATES.has(p.type) && typeof v === "string") return [bucketOf(v, g.dateBucket ?? "month")];
+  // What is not a date is in no period.
+  if (DATES.has(p.type))
+    return [typeof v === "string" ? bucketOf(v, g.dateBucket ?? "month") : null];
   if (typeof v === "number") return [String(v)];
   if (typeof v === "object") return [JSON.stringify(v)];
   return [String(v as string | boolean)];
@@ -773,6 +783,10 @@ export function allGroupKeys(g: GroupBy, p: PropertyLike, present: Iterable<Grou
     .map((x) => x.k);
 }
 
+// Rows stored before there were templates say nothing of them, and the server gives them as stored.
+export const templatesOf = (config: { templateIds?: readonly string[] }): readonly string[] =>
+  config.templateIds ?? [];
+
 // `database.templateIds`: row templates, left out of every view (rows, counts, groups) (LYD-209).
 // `aggregates`: compute the view's summaries (`config.summaries`) too.
 export type ViewSpec = {
@@ -797,7 +811,7 @@ function summaryInput(row: RowDoc, p: PropertyLike): unknown {
     case "button":
       return null;
     default:
-      return row.properties[p.key] ?? null;
+      return ownValue(row.properties, p.key) ?? null;
   }
 }
 

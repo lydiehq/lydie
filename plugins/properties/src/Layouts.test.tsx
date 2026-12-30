@@ -4,10 +4,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { BackendProvider, HostProvider } from "@lydie/plugin-api";
 import type { Backend, HostBridge, LiveState } from "@lydie/plugin-api";
+import { placeProperties } from "@lydie/plugin-api/databases";
 import type { DatabaseProperty, PageLayouts, PropertyType } from "@lydie/plugin-api/databases";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 
-import { placeProperties, withPlacement } from "./Layouts.tsx";
+import { withPlacement } from "./Layouts.tsx";
 import { PropertiesPanel } from "./PropertiesPanel.tsx";
 
 afterEach(cleanup);

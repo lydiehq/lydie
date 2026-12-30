@@ -7,11 +7,13 @@ import { serializeBody } from "./serialize";
 
 export { schema } from "./schema";
 export type { MarkName, NodeName } from "./schema";
-export { parse } from "./parse";
+export { parse, parseInPieces } from "./parse";
 export { reparse } from "./reparse";
 export type { Fallback, Hints, ParseResult, Span } from "./parse";
 export { save } from "./save";
 export type { SaveInput, SaveResult } from "./save";
+export { applyChanges, saveChanges } from "./save-changes";
+export type { BlockReplacement, SaveChangesInput } from "./save-changes";
 export { reconcile } from "./reconcile";
 export type { ReconcileInput, ReconcileResult, ReplaceStepJSON } from "./reconcile";
 export { merge3 } from "./merge";

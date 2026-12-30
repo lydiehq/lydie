@@ -1,0 +1,32 @@
+{
+  "expect": "a passing fault is told",
+  "seed": 110002735,
+  "devices": [
+    {
+      "user": "ada",
+      "skew": 0
+    },
+    {
+      "user": "ben",
+      "skew": 0
+    }
+  ],
+  "steps": [
+    {
+      "after": 0,
+      "device": 0,
+      "act": {
+        "do": "create",
+        "under": null,
+        "isPrivate": false
+      }
+    },
+    {
+      "after": 51,
+      "device": 0,
+      "act": {
+        "do": "suspend"
+      }
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "about": "Two people type in one empty line, and one of them goes on typing.",
+  "fault": "a character is cut in two",
+  "room": {
+    "definition": "standard",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph"
+        }
+      ]
+    },
+    "kinds": ["native", "plume"],
+    "turns": [
+      {
+        "who": 0,
+        "op": {
+          "do": "type",
+          "text": "😀"
+        }
+      },
+      {
+        "who": 1,
+        "op": {
+          "do": "type",
+          "text": "x"
+        }
+      },
+      {
+        "from": 1,
+        "to": 0
+      },
+      {
+        "who": 0,
+        "op": {
+          "do": "type",
+          "text": "y"
+        }
+      }
+    ]
+  }
+}

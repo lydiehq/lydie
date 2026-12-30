@@ -25,10 +25,8 @@ import { createApiCaller } from "@lydie/sdk";
 import {
   accountService,
   createSignedOutUsers,
-  deleteIndexedDbYjsPersistence,
   forgetSignedOutUsers,
   hostedDatabaseName,
-  indexedDbYjsDirty,
 } from "@lydie/sync";
 import type {
   AccountServiceContract,
@@ -38,6 +36,7 @@ import type {
   WindowScopeInfo,
   Wire,
 } from "@lydie/sync";
+import { deleteIndexedDbYjsPersistence, indexedDbYjsDirty } from "@lydie/sync/browser";
 
 import { handoffPlans } from "./handoff-plans.ts";
 import { localKv } from "./hosted.ts";
@@ -338,23 +337,31 @@ export async function desktopCollab(
   backend: Backend,
   user: { id: string; name: string },
 ): Promise<Collab> {
-  const { colourFor, createCollab, createIndexedDbYjsPersistence, forgetUnreadableWhenSynced } =
-    await import("./hosted-lazy.ts");
+  const {
+    colourFor,
+    createCollab,
+    createIndexedDbYjsPersistence,
+    forgetUnreadableWhenSynced,
+    pageLifecycle,
+    pushPendingWhenSynced,
+  } = await import("./hosted-lazy.ts");
   const collab = createCollab({
     token: async () => unwrap(await client.request("collabToken", null)),
     persistence: createIndexedDbYjsPersistence(hostedDatabaseName(user.id)),
     user: { name: user.name, color: colourFor(user.id) },
     gate: (docId, signal) => whenServerHas(backend, docId, signal),
+    lifecycle: pageLifecycle,
   });
-  forgetUnreadableWhenSynced(
-    collab,
-    {
-      get: () => backend.status.get().sync === "synced",
-      subscribe: (listener) =>
-        backend.status.subscribe(() => listener(backend.status.get().sync === "synced")),
-    },
-    async (docId) => Boolean((await backend.query("doc.access", { id: docId }))[0]?.level),
-  );
+  const synced = {
+    get: () => backend.status.get().sync === "synced",
+    subscribe: (listener: (synced: boolean) => void) =>
+      backend.status.subscribe(() => listener(backend.status.get().sync === "synced")),
+  };
+  forgetUnreadableWhenSynced(collab, synced, async (docIds) => {
+    const rows = await backend.query("doc.accessOf", { ids: docIds });
+    return new Set(rows.filter(({ level }) => level).map(({ documentId }) => documentId));
+  });
+  pushPendingWhenSynced(collab, synced);
   return collab;
 }
 

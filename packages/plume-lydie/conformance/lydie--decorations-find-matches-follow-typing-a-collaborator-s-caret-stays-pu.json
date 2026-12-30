@@ -1,0 +1,384 @@
+{
+  "name": "decorations: find matches follow typing, a collaborator's caret stays put",
+  "schema": "lydie",
+  "preset": {},
+  "doc": {
+    "type": "doc",
+    "content": [
+      { "type": "paragraph", "content": [{ "type": "text", "text": "a cat and a hat" }] },
+      { "type": "paragraph", "content": [{ "type": "text", "text": "another a" }] }
+    ]
+  },
+  "start": {
+    "blocks": [
+      {
+        "key": "k1",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "a cat and a hat",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      },
+      {
+        "key": "k2",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "another a",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      }
+    ],
+    "selection": {
+      "anchor": { "block": "k1", "offset": 0 },
+      "head": { "block": "k1", "offset": 0 }
+    },
+    "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+    "composing": null
+  },
+  "steps": [
+    {
+      "do": "decorate",
+      "group": "find",
+      "decorations": [
+        { "id": "m0", "type": "match", "from": 1, "to": 2 },
+        { "id": "m1", "type": "match", "from": 4, "to": 5 },
+        { "id": "m2", "type": "match", "from": 7, "to": 8 },
+        { "id": "m3", "type": "match", "from": 11, "to": 12 },
+        { "id": "m4", "type": "match", "from": 14, "to": 15 },
+        { "id": "m5", "type": "match", "from": 18, "to": 19 },
+        { "id": "m6", "type": "match", "from": 26, "to": 27 }
+      ],
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "a cat and a hat",
+            "runs": [],
+            "atoms": [],
+            "code": false,
+            "decorations": [
+              { "id": "m0", "group": "find", "type": "match", "attrs": {}, "from": 0, "to": 1 },
+              { "id": "m1", "group": "find", "type": "match", "attrs": {}, "from": 3, "to": 4 },
+              { "id": "m2", "group": "find", "type": "match", "attrs": {}, "from": 6, "to": 7 },
+              { "id": "m3", "group": "find", "type": "match", "attrs": {}, "from": 10, "to": 11 },
+              { "id": "m4", "group": "find", "type": "match", "attrs": {}, "from": 13, "to": 14 }
+            ]
+          },
+          {
+            "key": "k2",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "another a",
+            "runs": [],
+            "atoms": [],
+            "code": false,
+            "decorations": [
+              { "id": "m5", "group": "find", "type": "match", "attrs": {}, "from": 0, "to": 1 },
+              { "id": "m6", "group": "find", "type": "match", "attrs": {}, "from": 8, "to": 9 }
+            ]
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 0 },
+          "head": { "block": "k1", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k1", "offset": 0 },
+        "head": { "block": "k1", "offset": 0 }
+      },
+      "expect": {
+        "blocks": ["k1", "k2"],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 0 },
+          "head": { "block": "k1", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "type",
+      "text": "x",
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "xa cat and a hat",
+            "runs": [],
+            "atoms": [],
+            "code": false,
+            "decorations": [
+              { "id": "m0", "group": "find", "type": "match", "attrs": {}, "from": 1, "to": 2 },
+              { "id": "m1", "group": "find", "type": "match", "attrs": {}, "from": 4, "to": 5 },
+              { "id": "m2", "group": "find", "type": "match", "attrs": {}, "from": 7, "to": 8 },
+              { "id": "m3", "group": "find", "type": "match", "attrs": {}, "from": 11, "to": 12 },
+              { "id": "m4", "group": "find", "type": "match", "attrs": {}, "from": 14, "to": 15 }
+            ]
+          },
+          "k2"
+        ],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 1 },
+          "head": { "block": "k1", "offset": 1 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "decorate",
+      "group": "presence",
+      "decorations": [
+        { "id": "p", "type": "caret", "from": 6, "to": 6, "attrs": { "name": "Ana" } }
+      ],
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "xa cat and a hat",
+            "runs": [],
+            "atoms": [],
+            "code": false,
+            "decorations": [
+              { "id": "m0", "group": "find", "type": "match", "attrs": {}, "from": 1, "to": 2 },
+              { "id": "m1", "group": "find", "type": "match", "attrs": {}, "from": 4, "to": 5 },
+              {
+                "id": "p",
+                "group": "presence",
+                "type": "caret",
+                "attrs": { "name": "Ana" },
+                "from": 5,
+                "to": 5
+              },
+              { "id": "m2", "group": "find", "type": "match", "attrs": {}, "from": 7, "to": 8 },
+              { "id": "m3", "group": "find", "type": "match", "attrs": {}, "from": 11, "to": 12 },
+              { "id": "m4", "group": "find", "type": "match", "attrs": {}, "from": 14, "to": 15 }
+            ]
+          },
+          "k2"
+        ],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 1 },
+          "head": { "block": "k1", "offset": 1 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k1", "offset": 3 },
+        "head": { "block": "k1", "offset": 3 }
+      },
+      "expect": {
+        "blocks": ["k1", "k2"],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 3 },
+          "head": { "block": "k1", "offset": 3 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "type",
+      "text": "yz",
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "xa yzcat and a hat",
+            "runs": [],
+            "atoms": [],
+            "code": false,
+            "decorations": [
+              { "id": "m0", "group": "find", "type": "match", "attrs": {}, "from": 1, "to": 2 },
+              { "id": "m1", "group": "find", "type": "match", "attrs": {}, "from": 6, "to": 7 },
+              {
+                "id": "p",
+                "group": "presence",
+                "type": "caret",
+                "attrs": { "name": "Ana" },
+                "from": 7,
+                "to": 7
+              },
+              { "id": "m2", "group": "find", "type": "match", "attrs": {}, "from": 9, "to": 10 },
+              { "id": "m3", "group": "find", "type": "match", "attrs": {}, "from": 13, "to": 14 },
+              { "id": "m4", "group": "find", "type": "match", "attrs": {}, "from": 16, "to": 17 }
+            ]
+          },
+          "k2"
+        ],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 5 },
+          "head": { "block": "k1", "offset": 5 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k2", "offset": 0 },
+        "head": { "block": "k2", "offset": 3 }
+      },
+      "expect": {
+        "blocks": ["k1", "k2"],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 0 },
+          "head": { "block": "k2", "offset": 3 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "delete", "direction": "backward", "unit": "character" },
+      "expect": {
+        "blocks": [
+          "k1",
+          {
+            "key": "k2",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "ther a",
+            "runs": [],
+            "atoms": [],
+            "code": false,
+            "decorations": [
+              { "id": "m6", "group": "find", "type": "match", "attrs": {}, "from": 5, "to": 6 }
+            ]
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 0 },
+          "head": { "block": "k2", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "decorate",
+      "group": "find",
+      "decorations": [],
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "xa yzcat and a hat",
+            "runs": [],
+            "atoms": [],
+            "code": false,
+            "decorations": [
+              {
+                "id": "p",
+                "group": "presence",
+                "type": "caret",
+                "attrs": { "name": "Ana" },
+                "from": 7,
+                "to": 7
+              }
+            ]
+          },
+          {
+            "key": "k2",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "ther a",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 0 },
+          "head": { "block": "k2", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    }
+  ]
+}

@@ -11,7 +11,7 @@
 //   write   handleEvents(): for every document an operation touched, make the file match the
 //           database (create, write, rename/move with link rewriting, trash, restore, purge).
 //   merge   open documents (S2): external edits are reconciled with the editor's state.
-import { fromFileValue, isLydieError, isUuid, toFileValue } from "@lydie/contract";
+import { fromFileValue, isLydieError, isUuid, ownValue, toFileValue } from "@lydie/contract";
 import type {
   Actor,
   Attachment,
@@ -43,7 +43,7 @@ import type { DocWithBody, FileIndexEntry, Store } from "@lydie/store";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 
 import { dominantEol, extractBody, fitBody, mergeFrontmatter, readContent } from "./content.ts";
-import type { FileContent } from "./content.ts";
+import type { FileContent, StartExtractPool } from "./content.ts";
 import {
   BASE_EXT,
   baseDefinitionOf,
@@ -53,7 +53,6 @@ import {
   obsidianTypes,
   sameDefinition,
 } from "./databases.ts";
-import type { StartExtractPool } from "./extract-pool.ts";
 import { exists, isDirectory, readFileState } from "./files.ts";
 import type { FileRead, VaultFiles } from "./files.ts";
 import { hashOf } from "./hash.ts";
@@ -992,7 +991,7 @@ export class Bridge {
   }
 
   private canonicalOrder<T extends { key: string }>(folder: string, children: T[]): T[] {
-    const listed = this.meta.files.order[folder] ?? [];
+    const listed = ownValue(this.meta.files.order, folder) ?? [];
     const byName = new Map(children.map((c) => [baseName(c.key), c]));
     const out: T[] = [];
     for (const name of listed) {
@@ -1108,7 +1107,8 @@ export class Bridge {
       pair(best, obs, false);
     }
     for (const obs of [...remaining]) {
-      const id = idFor?.(obs.key) ?? this.meta.files.ids[obs.key] ?? obs.read?.content.id ?? null;
+      const id =
+        idFor?.(obs.key) ?? ownValue(this.meta.files.ids, obs.key) ?? obs.read?.content.id ?? null;
       const entry = id ? gone.get(id) : undefined;
       if (entry) pair(entry, obs, true);
     }
@@ -1727,7 +1727,7 @@ export class Bridge {
     for (const p of linked) {
       if (!Object.hasOwn(content.frontmatter, p.key)) continue;
       const written = content.frontmatter[p.key];
-      const had = known?.[p.key];
+      const had = ownValue(known, p.key);
       if (had !== undefined && had !== null && sameFileValue(written, this.fileValue(p, had))) {
         out[p.key] = had;
         continue;
@@ -2036,7 +2036,7 @@ export class Bridge {
     for (const { obs } of plan.created) {
       if (!obs.read) continue;
       hashes.add(obs.read.hash);
-      const id = this.meta.files.ids[obs.key] ?? obs.read.content.id;
+      const id = ownValue(this.meta.files.ids, obs.key) ?? obs.read.content.id;
       if (id) ids.add(id);
       else if (obs.read.fileId) fileIds.add(obs.read.fileId);
     }
@@ -2117,6 +2117,15 @@ export class Bridge {
     return this.runtime.execute(id, input as never, { actor: BRIDGE_ACTOR, history: false });
   }
 
+  // What the folder makes of a change of this app's own. It is no change by anyone else.
+  private tidy(id: OperationId, input: Record<string, unknown>): Promise<unknown> {
+    return this.runtime.execute(id, input as never, {
+      actor: BRIDGE_ACTOR,
+      history: false,
+      tidies: true,
+    });
+  }
+
   // An operation changed the document and its file is not written yet (or its write failed).
   private isPending(id: string): boolean {
     return this.pending.has(id) || this.unwritten.has(id);
@@ -2133,6 +2142,8 @@ export class Bridge {
     ids: readonly string[],
     run: (exec: Exec, check: (ids: readonly string[]) => void) => Promise<void>,
     written: ReadonlyMap<string, number> = new Map(),
+    // Only what the folder made of this app's own change (`ExecuteOptions.tidies`).
+    tidies = false,
   ): Promise<boolean> {
     const check = (changing: readonly string[]) => {
       const ahead = (id: string) =>
@@ -2153,7 +2164,7 @@ export class Bridge {
             return byId[group]![name]!(input);
           }, check);
         },
-        { actor: BRIDGE_ACTOR, history: false },
+        { actor: BRIDGE_ACTOR, history: false, tidies },
       );
       return true;
     } catch (error) {
@@ -2731,7 +2742,7 @@ export class Bridge {
     // The file name is the title: when the title could not be used as is (characters files cannot
     // hold, a name taken), the title follows the name so a rebuild gives the same title.
     const name = baseName(entry.key);
-    if (titleOf(name) !== doc.title) await this.exec("doc.rename", { id, title: titleOf(name) });
+    if (titleOf(name) !== doc.title) await this.tidy("doc.rename", { id, title: titleOf(name) });
     if (created && isDatabase) {
       await this.files.mkdir(entry.key);
       entry.dir = true;
@@ -2772,7 +2783,7 @@ export class Bridge {
           lca: w.source,
         });
         // A document with a file has a body, if only an empty one (as a rebuild would read it).
-        if (w.emptyBody) await this.exec("doc.updateBody", { id: w.entry.id, markdown: "" });
+        if (w.emptyBody) await this.tidy("doc.updateBody", { id: w.entry.id, markdown: "" });
         this.noteId(w.entry);
         this.persistLater(w.entry);
       } catch (error) {
@@ -2973,6 +2984,7 @@ export class Bridge {
               );
             },
             this.writing ?? undefined,
+            from !== null,
           );
           if (!ran) {
             entry.hash = agreed.hash ?? (agreed.lca === null ? "" : await hashOf(agreed.lca));
@@ -3393,7 +3405,7 @@ export class Bridge {
     path: string,
     options?: { followLast?: boolean },
   ): Promise<string | null> {
-    if (!isPlainRelativePath(path)) return null;
+    if (!isPlainRelativePath(path, this.files.platform)) return null;
     return (await this.files.contains(path, options)) ? path : null;
   }
 

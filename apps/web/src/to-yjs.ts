@@ -1,9 +1,16 @@
 // A stored Markdown body as the editor's Yjs document (field "default"), for the hand-off: the
 // server receives bodies as collaborative documents, exactly as the editor would have written them.
+import { createPace } from "@lydie/contract";
 import { getLydieSchema } from "@lydie/editor";
-import { parse } from "@lydie/markdown";
+import { parse, parseInPieces } from "@lydie/markdown";
 import { prosemirrorJSONToYDoc } from "@tiptap/y-tiptap";
 import * as Y from "yjs";
+
+// `markdownToYjs` without holding the window up while a long body is read, which is most of the work.
+export async function markdownToYjsInPieces(markdown: string): Promise<Uint8Array> {
+  await parseInPieces(markdown, createPace());
+  return markdownToYjs(markdown);
+}
 
 export function markdownToYjs(markdown: string): Uint8Array {
   const schema = getLydieSchema();

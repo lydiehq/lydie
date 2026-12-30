@@ -2,7 +2,7 @@
 // Feeds are small and regular; this reads elements by their qualified name ("letterboxd:filmTitle"),
 // CDATA and the XML entities, which is all a connector needs.
 import { decodeEntities, XML_ENTITIES } from "../entities.ts";
-import type { AppApi } from "../plugin.ts";
+import type { AppCore } from "../plugin-core.ts";
 import type { SourceContext, SourceDef } from "./types.ts";
 
 export type FeedEntry = {
@@ -262,13 +262,13 @@ export function markdownText(text: string): string {
 }
 
 // Whether `source` can run in this window: one that needs the shell's fetch only where it has one.
-export function sourceAvailable(app: Pick<AppApi, "net">, source: SourceDef): boolean {
+export function sourceAvailable(app: Pick<AppCore, "net">, source: SourceDef): boolean {
   return !source.needsNet || Boolean(app.net);
 }
 
 // The context a source's pull or search runs with in this window.
 export function sourceContext(
-  app: Pick<AppApi, "net">,
+  app: Pick<AppCore, "net">,
   source: SourceDef,
   signal?: AbortSignal,
 ): SourceContext {
@@ -276,7 +276,7 @@ export function sourceContext(
     source.needsNet && app.net
       ? (url) => app.net!.getText(url)
       : async (url) => {
-          const res = await fetch(url, { signal: signal ?? null, credentials: "omit" });
+          const res = await fetch(url, { ...(signal ? { signal } : {}), credentials: "omit" });
           return {
             status: res.status,
             contentType: res.headers.get("content-type"),

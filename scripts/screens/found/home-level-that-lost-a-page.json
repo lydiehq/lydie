@@ -1,0 +1,68 @@
+{
+  "name": "level-that-lost-a-page",
+  "about": "a page put into another still shows where it was",
+  "screen": "home",
+  "open": "",
+  "context": {
+    "me": null,
+    "hosted": false,
+    "canSwitch": false,
+    "unread": null,
+    "sync": null
+  },
+  "seed": [
+    {
+      "operation": "doc.create",
+      "input": {
+        "workspaceId": "00000000-0000-7000-8000-000000000001",
+        "id": "00000000-0000-7000-8000-000000000100",
+        "title": "Trip",
+        "parentId": null
+      }
+    },
+    {
+      "operation": "doc.create",
+      "input": {
+        "workspaceId": "00000000-0000-7000-8000-000000000001",
+        "id": "00000000-0000-7000-8000-000000000101",
+        "title": "Packing",
+        "parentId": "00000000-0000-7000-8000-000000000100"
+      }
+    },
+    {
+      "operation": "doc.create",
+      "input": {
+        "workspaceId": "00000000-0000-7000-8000-000000000001",
+        "id": "00000000-0000-7000-8000-000000000103",
+        "title": "Ideas",
+        "parentId": null
+      }
+    }
+  ],
+  "steps": [
+    {
+      "do": "change",
+      "operation": "doc.create",
+      "input": {
+        "id": "00000000-0000-7000-b000-0000000003ec",
+        "parentId": "00000000-0000-7000-8000-000000000100",
+        "title": "New",
+        "workspaceId": "00000000-0000-7000-8000-000000000001"
+      }
+    },
+    {
+      "do": "dispatch",
+      "action": {
+        "type": "dropPage",
+        "page": "00000000-0000-7000-8000-000000000100",
+        "section": "documents",
+        "parent": "00000000-0000-7000-8000-000000000103"
+      }
+    }
+  ],
+  "ending": "rest",
+  "broke": {
+    "rule": "restless",
+    "detail": "a page put into another still shows where it was"
+  }
+}

@@ -1,0 +1,320 @@
+{
+  "name": "autocorrections: a word before the caret, in an item, a heading and a quote",
+  "schema": "lydie",
+  "preset": {},
+  "doc": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "bulletList",
+        "content": [
+          {
+            "type": "listItem",
+            "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "teh cat" }] }]
+          }
+        ]
+      },
+      {
+        "type": "heading",
+        "attrs": { "level": 1 },
+        "content": [{ "type": "text", "text": "teh dog" }]
+      },
+      {
+        "type": "blockquote",
+        "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "say teh" }] }]
+      }
+    ]
+  },
+  "start": {
+    "blocks": [
+      {
+        "key": "k3",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [
+          { "key": "k1", "type": "bulletList", "attrs": {}, "style": { "indent": 1 } },
+          {
+            "key": "k2",
+            "type": "listItem",
+            "attrs": {},
+            "style": { "marker": { "kind": "bullet" } }
+          }
+        ],
+        "lead": 0,
+        "kind": "text",
+        "text": "teh cat",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      },
+      {
+        "key": "k4",
+        "type": "heading",
+        "attrs": { "level": 1 },
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "teh dog",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      },
+      {
+        "key": "k6",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [
+          { "key": "k5", "type": "blockquote", "attrs": {}, "style": { "bar": true } }
+        ],
+        "lead": 0,
+        "kind": "text",
+        "text": "say teh",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      }
+    ],
+    "selection": {
+      "anchor": { "block": "k3", "offset": 0 },
+      "head": { "block": "k3", "offset": 0 }
+    },
+    "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+    "composing": null
+  },
+  "steps": [
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k3", "offset": 3 },
+        "head": { "block": "k3", "offset": 3 }
+      },
+      "expect": {
+        "blocks": [
+          "k3",
+          "k4",
+          "k6",
+          {
+            "key": "k7",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k3", "offset": 3 },
+          "head": { "block": "k3", "offset": 3 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "replace",
+      "from": { "block": "k3", "offset": 0 },
+      "to": { "block": "k3", "offset": 3 },
+      "text": "the",
+      "selection": {
+        "anchor": { "block": "k3", "offset": 3 },
+        "head": { "block": "k3", "offset": 3 }
+      },
+      "expect": {
+        "blocks": [
+          {
+            "key": "k3",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              { "key": "k1", "type": "bulletList", "attrs": {}, "style": { "indent": 1 } },
+              {
+                "key": "k2",
+                "type": "listItem",
+                "attrs": {},
+                "style": { "marker": { "kind": "bullet" } }
+              }
+            ],
+            "lead": 0,
+            "kind": "text",
+            "text": "the cat",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k4",
+          "k6",
+          "k7"
+        ],
+        "selection": {
+          "anchor": { "block": "k3", "offset": 3 },
+          "head": { "block": "k3", "offset": 3 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k4", "offset": 7 },
+        "head": { "block": "k4", "offset": 7 }
+      },
+      "expect": {
+        "blocks": ["k3", "k4", "k6", "k7"],
+        "selection": {
+          "anchor": { "block": "k4", "offset": 7 },
+          "head": { "block": "k4", "offset": 7 }
+        },
+        "format": { "marks": [], "block": { "type": "heading", "attrs": { "level": 1 } } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "replace",
+      "from": { "block": "k4", "offset": 0 },
+      "to": { "block": "k4", "offset": 3 },
+      "text": "The",
+      "selection": {
+        "anchor": { "block": "k4", "offset": 7 },
+        "head": { "block": "k4", "offset": 7 }
+      },
+      "expect": {
+        "blocks": [
+          "k3",
+          {
+            "key": "k4",
+            "type": "heading",
+            "attrs": { "level": 1 },
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "The dog",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k6",
+          "k7"
+        ],
+        "selection": {
+          "anchor": { "block": "k4", "offset": 7 },
+          "head": { "block": "k4", "offset": 7 }
+        },
+        "format": { "marks": [], "block": { "type": "heading", "attrs": { "level": 1 } } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k6", "offset": 7 },
+        "head": { "block": "k6", "offset": 7 }
+      },
+      "expect": {
+        "blocks": ["k3", "k4", "k6", "k7"],
+        "selection": {
+          "anchor": { "block": "k6", "offset": 7 },
+          "head": { "block": "k6", "offset": 7 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "replace",
+      "from": { "block": "k6", "offset": 4 },
+      "to": { "block": "k6", "offset": 7 },
+      "text": "the",
+      "selection": {
+        "anchor": { "block": "k6", "offset": 7 },
+        "head": { "block": "k6", "offset": 7 }
+      },
+      "expect": {
+        "blocks": [
+          "k3",
+          "k4",
+          {
+            "key": "k6",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              { "key": "k5", "type": "blockquote", "attrs": {}, "style": { "bar": true } }
+            ],
+            "lead": 0,
+            "kind": "text",
+            "text": "say the",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k7"
+        ],
+        "selection": {
+          "anchor": { "block": "k6", "offset": 7 },
+          "head": { "block": "k6", "offset": 7 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "type",
+      "text": " x",
+      "expect": {
+        "blocks": [
+          "k3",
+          "k4",
+          {
+            "key": "k6",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              { "key": "k5", "type": "blockquote", "attrs": {}, "style": { "bar": true } }
+            ],
+            "lead": 0,
+            "kind": "text",
+            "text": "say the x",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k7"
+        ],
+        "selection": {
+          "anchor": { "block": "k6", "offset": 9 },
+          "head": { "block": "k6", "offset": 9 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    }
+  ]
+}

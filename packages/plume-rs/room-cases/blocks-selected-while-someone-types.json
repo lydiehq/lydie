@@ -1,0 +1,108 @@
+{
+  "about": "Two blocks selected on a phone while someone else types in another line, and then in one of them: Backspace takes both whole.",
+  "fault": "a selection of blocks or cells becomes one of text",
+  "room": {
+    "definition": "hosted",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "A"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "B"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "C"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "D"
+            }
+          ]
+        }
+      ]
+    },
+    "kinds": ["native", "native"],
+    "turns": [
+      {
+        "who": 0,
+        "op": {
+          "do": "select",
+          "anchor": [1, 0],
+          "head": [2, 0],
+          "blocks": true
+        }
+      },
+      {
+        "who": 1,
+        "op": {
+          "do": "select",
+          "anchor": [3, 1],
+          "head": [3, 1]
+        }
+      },
+      {
+        "who": 1,
+        "op": {
+          "do": "type",
+          "text": "x"
+        }
+      },
+      {
+        "from": 1,
+        "to": 0
+      },
+      {
+        "who": 1,
+        "op": {
+          "do": "select",
+          "anchor": [1, 1],
+          "head": [1, 1]
+        }
+      },
+      {
+        "who": 1,
+        "op": {
+          "do": "type",
+          "text": "y"
+        }
+      },
+      {
+        "from": 1,
+        "to": 0
+      },
+      {
+        "who": 0,
+        "op": {
+          "do": "intent",
+          "intent": {
+            "type": "key",
+            "key": "Backspace"
+          }
+        }
+      }
+    ]
+  }
+}

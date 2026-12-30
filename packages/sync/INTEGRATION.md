@@ -15,12 +15,12 @@ import { createRuntime } from "@lydie/runtime";
 import { openWebStore } from "@lydie/store/web";
 import {
   createHostedBackendParts,
-  createIndexedDbYjsPersistence,
   createScopePreference,
   createSession,
   hostedDatabaseName,
   SignInRequiredError,
 } from "@lydie/sync";
+import { pageLifecycle, xhrPut } from "@lydie/sync/browser";
 
 const API_URL = import.meta.env.VITE_LYDIE_API_URL ?? "http://localhost:4100";
 const session = createSession({
@@ -55,6 +55,9 @@ if (choice.scope.kind === "hosted") {
     blob,
     // Offline body edits in the same database (or createIndexedDbYjsPersistence(name)).
     yjs: (_user, store) => store.yjs,
+    // What is typed is stored when the page is hidden or goes; uploads say how far they are.
+    lifecycle: pageLifecycle,
+    put: xhrPut,
   });
   const backend = createLocalBackend({
     store: hosted.store,
@@ -118,7 +121,7 @@ Wired in `apps/desktop/src/main/hosted.ts` and `apps/web/src/desktop.ts`:
 - The account service (`accountService` here) gives the renderer sign-in, workspaces, any hosted API
   request, collab tokens and the sync status stream.
 - The renderer runs collab: `createCollab({ token: () => account.collabToken, persistence:
-createIndexedDbYjsPersistence(hostedDatabaseName(userId)), gate })`, with the gate waiting for the
+createIndexedDbYjsPersistence(hostedDatabaseName(userId)), gate, lifecycle: pageLifecycle })`, with the gate waiting for the
   `doc.access` live query of the remote backend.
 
 ## What the UI shows

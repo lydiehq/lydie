@@ -2,10 +2,10 @@ import { IMAGE_ALIGNS } from "@lydie/markdown/image-size";
 // What the block handle's menu offers for the block at a position: turn it into another kind,
 // align an image, duplicate it, move it, delete it (Notion's ⋮⋮ menu). Every action works on the block it was
 // opened for, wherever the selection is.
+import { copyOf } from "@lydie/plume";
 import type { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 
-import { copyOf } from "../extensions/copy-of";
 import { embedSource } from "../extensions/embed";
 import type { EmbedAttrs } from "../extensions/embed";
 import { imageAlignOf, setImageAlign } from "../extensions/image-align";

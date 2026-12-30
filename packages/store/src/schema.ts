@@ -78,7 +78,7 @@ export function createSchema(mode: StoreMode = "local") {
         role: column.text,
         created_at: column.text,
       },
-      { ...shared, indexes: { teamspace: ["teamspace_id"] } },
+      { ...shared, indexes: { teamspace: ["teamspace_id"], user: ["user_id", "teamspace_id"] } },
     ),
     // The signed-in user's access level per scope; documents.scope_id joins to it.
     access_scope_members: new Table(
@@ -139,9 +139,21 @@ export function createSchema(mode: StoreMode = "local") {
       },
       {
         ...shared,
-        // No index on deleted_at: SQLite would prefer it for every "deleted_at IS NULL" filter
-        // over the tree index. The trash view scans the workspace instead.
-        indexes: { tree: ["workspace_id", "parent_id", "sort_key"], parent: ["parent_id"] },
+        // No index that starts with deleted_at: SQLite would prefer it for every "deleted_at IS NULL"
+        // filter over the tree index. What follows the sort key is what a level is filtered by, and
+        // what follows the parent is for counting children: read from the index, not from each
+        // row's JSON.
+        indexes: {
+          tree: [
+            "workspace_id",
+            "parent_id",
+            "sort_key",
+            "deleted_at",
+            "teamspace_id",
+            "private_owner_id",
+          ],
+          parent: ["parent_id", "deleted_at"],
+        },
       },
     ),
     links: new Table(
@@ -166,7 +178,8 @@ export function createSchema(mode: StoreMode = "local") {
         ...shared,
         indexes: {
           source: ["source_id"],
-          target: ["target_id"],
+          // With the page a link is on, so that the pages that link to one are read from the index.
+          target: ["target_id", "source_id"],
           key: ["workspace_id", "target_key"],
         },
       },
@@ -220,7 +233,13 @@ export function createSchema(mode: StoreMode = "local") {
         created_by: column.text,
         updated_by: column.text,
       },
-      { ...shared, indexes: { document: ["document_id", "created_at"] } },
+      {
+        ...shared,
+        indexes: {
+          document: ["document_id", "created_at"],
+          workspace: ["workspace_id", "created_at"],
+        },
+      },
     ),
 
     // The person's favorite documents, listed by id (version 7: the order added). The core keeps
@@ -260,7 +279,10 @@ export function createSchema(mode: StoreMode = "local") {
         created_by: column.text,
         updated_by: column.text,
       },
-      { ...shared, indexes: { database: ["database_id", "sort_key"] } },
+      {
+        ...shared,
+        indexes: { database: ["database_id", "sort_key"], type: ["workspace_id", "type"] },
+      },
     ),
     database_views: new Table(
       {

@@ -1,0 +1,11 @@
+{"name":"database.renameView: refused","mode":"local","seed":"workspace","steps":[
+{"do":"execute","operation":"database.renameView","input":{"id":"00000000-0000-7000-8000-000000000252","name":"x"},"expect":{"error":{"code":"not_found","message":"Database view 00000000-0000-7000-8000-000000000252 not found"}}},
+{"do":"execute","operation":"database.renameView","input":{"id":"00000000-0000-7000-8000-000000000107","name":"Kanban"},"as":{"scopes":["docs:read"]},"expect":{"error":{"code":"forbidden","message":"database.renameView requires docs:write"}}},
+{"do":"execute","operation":"database.renameView","input":{"name":"Kanban"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.renameView","input":{"id":null,"name":"Kanban"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.renameView","input":{"id":7,"name":"Kanban"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.renameView","input":{"id":"00000000-0000-7000-8000-000000000107"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.renameView","input":{"id":"00000000-0000-7000-8000-000000000107","name":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.renameView","input":{"id":"00000000-0000-7000-8000-000000000107","name":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.renameView","input":{"id":"00000000-0000-7000-8000-ffffffffffff","name":"Kanban"},"expect":{"error":{"code":"not_found","message":"Database view 00000000-0000-7000-8000-ffffffffffff not found"}}}
+]}

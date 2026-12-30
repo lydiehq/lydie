@@ -8,8 +8,22 @@ export * from "./fill.ts";
 export * from "./geometry.ts";
 export * from "./keys.ts";
 export * from "./machine.ts";
-export * from "./parse.ts";
 export { useStoreSelector } from "./react.ts";
 export * from "./selection.ts";
 export * from "./store.ts";
-export * from "./virtual.ts";
+export {
+  columnsInView as visibleColumns,
+  indexAt,
+  matchName,
+  MAX_WINDOW,
+  PAGE,
+  parseBooleanText,
+  parseDateRangeText,
+  parseDateText,
+  parseNumberText,
+  prefixSums,
+  splitList,
+  visibleRange,
+  windowFor,
+} from "@lydie/contract/collection";
+export type { Range } from "@lydie/contract/collection";

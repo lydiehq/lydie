@@ -1,0 +1,47 @@
+{
+  "expect": "text waits for a restart",
+  "seed": 700039,
+  "devices": [
+    {
+      "user": "ada",
+      "skew": 0
+    }
+  ],
+  "steps": [
+    {
+      "after": 0,
+      "device": 0,
+      "act": {
+        "do": "create",
+        "under": null,
+        "isPrivate": false
+      }
+    },
+    {
+      "after": 1000,
+      "device": 0,
+      "act": {
+        "do": "type",
+        "page": 0,
+        "at": 0.999,
+        "onNewLine": true
+      }
+    },
+    {
+      "after": 542,
+      "device": 0,
+      "act": {
+        "do": "disk full",
+        "times": 1
+      }
+    },
+    {
+      "after": 0,
+      "device": 0,
+      "act": {
+        "do": "close",
+        "page": 0
+      }
+    }
+  ]
+}

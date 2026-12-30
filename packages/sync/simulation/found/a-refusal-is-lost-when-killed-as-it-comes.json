@@ -1,0 +1,84 @@
+{
+  "expect": "a refusal is not told once",
+  "seed": 7448112,
+  "devices": [
+    {
+      "user": "ada",
+      "skew": 0
+    },
+    {
+      "user": "ben",
+      "skew": 19004
+    },
+    {
+      "user": "cleo",
+      "skew": 0,
+      "phone": true
+    }
+  ],
+  "steps": [
+    {
+      "after": 0,
+      "device": 2,
+      "act": {
+        "do": "create",
+        "under": null,
+        "isPrivate": false
+      }
+    },
+    {
+      "after": 4044,
+      "device": 2,
+      "act": {
+        "do": "offline"
+      }
+    },
+    {
+      "after": 3,
+      "device": 2,
+      "act": {
+        "do": "make collection",
+        "page": 0
+      }
+    },
+    {
+      "after": 0,
+      "device": 1,
+      "act": {
+        "do": "trash",
+        "page": 0
+      }
+    },
+    {
+      "after": 22,
+      "device": 2,
+      "act": {
+        "do": "slow disk",
+        "ms": 40
+      }
+    },
+    {
+      "after": 403,
+      "device": 2,
+      "act": {
+        "do": "attach",
+        "page": 0,
+        "type": "application/x-msdownload"
+      }
+    },
+    {
+      "after": 458,
+      "device": 2,
+      "act": {
+        "do": "online"
+      }
+    },
+    {
+      "after": 1596,
+      "device": 2,
+      "act": {
+        "do": "kill"
+      }
+    }
+  ]
+}

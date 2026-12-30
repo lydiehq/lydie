@@ -1,0 +1,334 @@
+{
+ "name": "option",
+ "about": "one option, found, made, taken off and refused",
+ "screen": "editProperty",
+ "open": "{\"page\":\"00000000-0000-7000-8000-000000000040\",\"property\":\"00000000-0000-7000-8000-000000000021\"}",
+ "context": {
+  "me": null,
+  "hosted": false,
+  "today": "2027-01-05",
+  "names": {
+   "local": "Me"
+  }
+ },
+ "seed": [
+  {
+   "operation": "database.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000010",
+    "title": "Tasks",
+    "titlePropertyId": "00000000-0000-7000-8000-000000000020"
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000021",
+    "name": "Status",
+    "type": "status",
+    "config": {
+     "options": [
+      {
+       "name": "Done",
+       "color": "green",
+       "group": "complete"
+      },
+      {
+       "name": "Todo",
+       "color": "red",
+       "group": "todo"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000022",
+    "name": "Due",
+    "type": "date",
+    "config": {
+     "range": true
+    }
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000023",
+    "name": "Points",
+    "type": "number",
+    "config": {}
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000025",
+    "name": "Paid",
+    "type": "checkbox",
+    "config": {}
+   }
+  },
+  {
+   "operation": "database.createRow",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000040",
+    "title": "Paint",
+    "values": {
+     "00000000-0000-7000-8000-000000000021": "Todo",
+     "00000000-0000-7000-8000-000000000022": "2027-01-05",
+     "00000000-0000-7000-8000-000000000023": 1
+    }
+   }
+  }
+ ],
+ "version": 1,
+ "start": {
+  "state": {
+   "phase": "ready",
+   "message": null,
+   "title": "Status",
+   "editor": {
+    "kind": "choices",
+    "placeholder": "Search or create",
+    "choices": [
+     {
+      "id": "Todo",
+      "label": "Todo",
+      "color": "red",
+      "selected": true,
+      "heading": "To do"
+     },
+     {
+      "id": "Done",
+      "label": "Done",
+      "color": "green",
+      "selected": false,
+      "heading": "Complete"
+     }
+    ],
+    "create": null,
+    "note": null,
+    "other": null
+   }
+  },
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "search",
+    "text": "do "
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "editor",
+       "create"
+      ],
+      "value": "Create “do”"
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "search",
+    "text": "done"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "list",
+      "path": [
+       "editor",
+       "choices"
+      ],
+      "ids": [
+       "Done"
+      ],
+      "added": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "editor",
+       "create"
+      ],
+      "value": null
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "pickChoice",
+    "choice": "Done"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "editor",
+       "choices",
+       "Done",
+       "selected"
+      ],
+      "value": true
+     }
+    ],
+    "effects": [
+     {
+      "type": "close"
+     }
+    ]
+   }
+  },
+  {
+   "do": "fail",
+   "what": "writes",
+   "message": "The disk is full",
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "pickChoice",
+    "choice": "Done"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "toast",
+      "style": "error",
+      "message": "Could not change Status",
+      "detail": "The disk is full",
+      "undo": null,
+      "durationMs": 6000,
+      "key": "error Could not change Status"
+     }
+    ]
+   }
+  },
+  {
+   "do": "release",
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "search",
+    "text": "Waiting"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "editor",
+       "choices"
+      ],
+      "value": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "editor",
+       "create"
+      ],
+      "value": "Create “Waiting”"
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "createChoice"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "editor",
+       "choices"
+      ],
+      "value": [
+       {
+        "id": "Waiting",
+        "label": "Waiting",
+        "color": "orange",
+        "selected": true,
+        "heading": "To do"
+       }
+      ]
+     },
+     {
+      "op": "set",
+      "path": [
+       "editor",
+       "create"
+      ],
+      "value": null
+     }
+    ],
+    "effects": [
+     {
+      "type": "close"
+     }
+    ]
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "pickChoice",
+    "choice": "Waiting"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "editor",
+       "choices",
+       "Waiting",
+       "selected"
+      ],
+      "value": false
+     }
+    ],
+    "effects": [
+     {
+      "type": "close"
+     }
+    ]
+   }
+  }
+ ]
+}

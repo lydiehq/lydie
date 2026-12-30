@@ -28,7 +28,8 @@ function collapseBeforeNativeMove(view: EditorView, event: KeyboardEvent) {
 }
 
 export type KeyboardShortcutsOptions = {
-  // Opens the host's link editor. v1 set an empty link mark to signal its popover; v2 calls back.
+  // Opens the host's link editor (the `openLinkEditor` command; Mod-k is the preset's `editLink`,
+  // plume.ts). v1 set an empty link mark to signal its popover; v2 calls back.
   onOpenLink: ((editor: Editor) => void) | null;
 };
 
@@ -56,22 +57,6 @@ export const KeyboardShortcuts = Extension.create<KeyboardShortcutsOptions>({
           this.options.onOpenLink(editor);
           return true;
         },
-    };
-  },
-
-  addKeyboardShortcuts() {
-    return {
-      "Mod-k": () => {
-        // Without a link editor, leave the selection alone and let Mod-k bubble.
-        if (!this.options.onOpenLink) return false;
-        const { from, to } = this.editor.state.selection;
-        if (this.editor.isActive("link") && from === to) {
-          return this.editor.chain().extendMarkRange("link").openLinkEditor().run();
-        }
-        if (from !== to) return this.editor.commands.openLinkEditor();
-        // Let it bubble so the host's command palette can use Mod-k.
-        return false;
-      },
     };
   },
 

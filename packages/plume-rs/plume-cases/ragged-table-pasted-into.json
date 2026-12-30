@@ -1,0 +1,72 @@
+{
+  "about": "Cells copied from rows of two lengths: JavaScript throws, and so does this.",
+  "case": {
+    "definition": "hosted",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "table",
+          "content": [
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableCell",
+                  "content": [
+                    {
+                      "type": "paragraph"
+                    }
+                  ]
+                },
+                {
+                  "type": "tableCell",
+                  "content": [
+                    {
+                      "type": "paragraph"
+                    }
+                  ]
+                },
+                {
+                  "type": "tableHeader",
+                  "content": [
+                    {
+                      "type": "paragraph"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableHeader",
+                  "content": [
+                    {
+                      "type": "paragraph"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "open": {
+      "mac": true
+    },
+    "ops": [
+      {
+        "do": "type",
+        "text": "a"
+      },
+      {
+        "do": "copyPaste",
+        "anchor": [23, 0],
+        "head": [0, 0]
+      }
+    ]
+  }
+}

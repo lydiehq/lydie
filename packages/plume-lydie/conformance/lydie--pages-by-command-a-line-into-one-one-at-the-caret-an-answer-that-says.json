@@ -1,0 +1,290 @@
+{
+  "name": "pages by command: a line into one, one at the caret, an answer that says no",
+  "schema": "lydie",
+  "preset": {},
+  "doc": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": { "level": 1 },
+        "content": [{ "type": "text", "text": "Plans" }]
+      },
+      { "type": "paragraph", "content": [{ "type": "text", "text": "see  here" }] }
+    ]
+  },
+  "start": {
+    "blocks": [
+      {
+        "key": "k1",
+        "type": "heading",
+        "attrs": { "level": 1 },
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "Plans",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      },
+      {
+        "key": "k2",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "see  here",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      }
+    ],
+    "selection": {
+      "anchor": { "block": "k1", "offset": 0 },
+      "head": { "block": "k1", "offset": 0 }
+    },
+    "format": { "marks": [], "block": { "type": "heading", "attrs": { "level": 1 } } },
+    "composing": null
+  },
+  "steps": [
+    {
+      "do": "intent",
+      "intent": { "type": "command", "name": "turnIntoPage" },
+      "expect": {
+        "blocks": ["k1", "k2"],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 0 },
+          "head": { "block": "k1", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "heading", "attrs": { "level": 1 } } },
+        "handled": true,
+        "requests": [
+          {
+            "type": "host",
+            "name": "createSubPage",
+            "id": "page1",
+            "payload": { "title": "Plans" }
+          }
+        ],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "command", "name": "turnIntoPage" },
+      "expect": {
+        "blocks": ["k1", "k2"],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 0 },
+          "head": { "block": "k1", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "heading", "attrs": { "level": 1 } } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k2", "offset": 4 },
+        "head": { "block": "k2", "offset": 4 }
+      },
+      "expect": {
+        "blocks": ["k1", "k2"],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 4 },
+          "head": { "block": "k2", "offset": 4 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "command", "name": "insertSubPage", "args": { "title": "New" } },
+      "expect": {
+        "blocks": ["k1", "k2"],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 4 },
+          "head": { "block": "k2", "offset": 4 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [
+          { "type": "host", "name": "createSubPage", "id": "page2", "payload": { "title": "New" } }
+        ],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "command", "name": "insertSubPage", "args": "Third" },
+      "expect": {
+        "blocks": ["k1", "k2"],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 4 },
+          "head": { "block": "k2", "offset": 4 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [
+          {
+            "type": "host",
+            "name": "createSubPage",
+            "id": "page3",
+            "payload": { "title": "Third" }
+          }
+        ],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": {
+        "type": "command",
+        "name": "respond",
+        "args": {
+          "id": "page2",
+          "value": {
+            "type": "wikiLink",
+            "attrs": { "target": "New", "heading": null, "blockId": null, "alias": null }
+          }
+        }
+      },
+      "expect": {
+        "blocks": [
+          "k1",
+          {
+            "key": "k2",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "see ￼  here",
+            "runs": [],
+            "atoms": [
+              {
+                "at": 4,
+                "type": "wikiLink",
+                "attrs": { "target": "New", "heading": null, "blockId": null, "alias": null },
+                "view": { "kind": "pill", "text": "New", "tone": "link" },
+                "label": "Link to New"
+              }
+            ],
+            "code": false
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 6 },
+          "head": { "block": "k2", "offset": 6 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": {
+        "type": "command",
+        "name": "respond",
+        "args": {
+          "id": "page1",
+          "value": {
+            "type": "wikiLink",
+            "attrs": { "target": "Plans", "heading": null, "blockId": null, "alias": null }
+          }
+        }
+      },
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "￼",
+            "runs": [],
+            "atoms": [
+              {
+                "at": 0,
+                "type": "wikiLink",
+                "attrs": { "target": "Plans", "heading": null, "blockId": null, "alias": null },
+                "view": { "kind": "pill", "text": "Plans", "tone": "link" },
+                "label": "Link to Plans"
+              }
+            ],
+            "code": false
+          },
+          "k2"
+        ],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 6 },
+          "head": { "block": "k2", "offset": 6 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "command", "name": "respond", "args": { "id": "page3", "value": null } },
+      "expect": {
+        "blocks": ["k1", "k2"],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 6 },
+          "head": { "block": "k2", "offset": 6 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": {
+        "type": "command",
+        "name": "respond",
+        "args": {
+          "id": "page3",
+          "value": {
+            "type": "wikiLink",
+            "attrs": { "target": "late", "heading": null, "blockId": null, "alias": null }
+          }
+        }
+      },
+      "expect": {
+        "blocks": ["k1", "k2"],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 6 },
+          "head": { "block": "k2", "offset": 6 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": false,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+{"name":"history.undoSession","mode":"hosted","seed":"workspace","steps":[
+{"do":"execute","operation":"history.undoSession","input":{"sessionId":"none"},"expect":{"output":{"undoneIds":[],"skipped":[]}}},
+{"do":"undo","expect":{"output":false}},
+{"do":"redo","expect":{"output":false}}
+]}

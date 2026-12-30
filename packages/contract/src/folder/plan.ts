@@ -1,3 +1,11 @@
+import { stringify } from "yaml";
+
+import { attachmentForPage } from "../attachment-names.ts";
+import { toBase } from "../database/base-file.ts";
+import type { DatabaseDefinition, DatabaseProperty } from "../database/entities.ts";
+import { toFileValue } from "../database/values.ts";
+import type { Attachment, Document, Properties } from "../entities.ts";
+import { normalizeId } from "../ids.ts";
 // The folder format (plan §1, "export guarantee"): a workspace as a folder of Markdown files that
 // Lydie's local mode and Obsidian open as a vault. The file bridge (@lydie/bridge-fs) keeps such a
 // folder in step with a database; this module lays a whole workspace out at once, for exports and
@@ -15,14 +23,7 @@
 // Pure: no I/O. Bodies and bytes are read by the caller, one at a time, while it writes.
 // It loads `yaml`, so it is reached through the `@lydie/contract/files` entry point; the names and
 // helpers that do not need it are in `./format.ts`.
-import { stringify } from "yaml";
-
-import { attachmentForPage } from "../attachment-names.ts";
-import { toBase } from "../database/base-file.ts";
-import type { DatabaseDefinition, DatabaseProperty } from "../database/entities.ts";
-import { toFileValue } from "../database/values.ts";
-import type { Attachment, Document, Properties } from "../entities.ts";
-import { normalizeId } from "../ids.ts";
+import { ownValue } from "../own-value.ts";
 import {
   attachmentIdIn,
   baseDefinitionOf,
@@ -32,7 +33,9 @@ import {
   META_DIR,
 } from "./format.ts";
 import type { AttachmentRecord } from "./format.ts";
-import { compareNames, fileNameFor, uniqueName } from "./names.ts";
+import { compareNames, fileNameFor } from "./names.ts";
+import { takenNames } from "./taken-names.ts";
+import type { TakenNames } from "./taken-names.ts";
 
 export type FolderSnapshot = {
   workspaceId: string;
@@ -134,13 +137,12 @@ export function planFolder(snapshot: FolderSnapshot): FolderPlan {
   const placeList = (
     list: readonly Document[],
     folder: string,
-    taken: string[],
+    taken: TakenNames,
     after: readonly string[] = [],
   ) => {
     const names: string[] = [];
     for (const doc of list) {
-      const name = uniqueName(fileNameFor(doc.title), taken);
-      taken.push(name);
+      const name = taken.claim(fileNameFor(doc.title));
       names.push(name);
       keys.set(doc.id, join(folder, name));
     }
@@ -149,11 +151,11 @@ export function planFolder(snapshot: FolderSnapshot): FolderPlan {
     if (names.some((n, i) => n !== byName[i])) order[folder] = names;
     for (const doc of list) {
       tree.push(doc.id);
-      placeList(children.get(doc.id) ?? [], keys.get(doc.id)!, []);
+      placeList(children.get(doc.id) ?? [], keys.get(doc.id)!, takenNames());
     }
   };
   // The bridge never indexes the attachments folder: keep top-level documents out of it.
-  const topTaken = [attachmentsFolder];
+  const topTaken = takenNames([attachmentsFolder]);
   const roots = children.get(null) ?? [];
   const sections = snapshot.sections;
   if (sections) {
@@ -167,8 +169,7 @@ export function planFolder(snapshot: FolderSnapshot): FolderPlan {
     for (const section of sections.list) {
       const members = roots.filter((doc) => sectionOf(doc) === section.id);
       if (!members.length) continue;
-      const name = uniqueName(fileNameFor(section.name), topTaken);
-      topTaken.push(name);
+      const name = topTaken.claim(fileNameFor(section.name));
       folders.push({ name, members });
     }
     placeList(
@@ -177,7 +178,7 @@ export function planFolder(snapshot: FolderSnapshot): FolderPlan {
       topTaken,
       folders.map((f) => f.name),
     );
-    for (const { name, members } of folders) placeList(members, name, []);
+    for (const { name, members } of folders) placeList(members, name, takenNames());
   } else {
     placeList(roots, "", topTaken);
   }
@@ -186,7 +187,7 @@ export function planFolder(snapshot: FolderSnapshot): FolderPlan {
   const attachmentPaths = new Map<string, string>();
   const bytesPaths = new Map<string, string>();
   const attachmentEntries: FolderEntry[] = [];
-  const takenFiles: string[] = [];
+  const takenFiles = takenNames();
   for (const a of [...snapshot.attachments]
     .filter((a) => !a.deletedAt)
     .sort((x, y) => (x.createdAt < y.createdAt ? -1 : x.createdAt > y.createdAt ? 1 : 0))) {
@@ -195,11 +196,7 @@ export function planFolder(snapshot: FolderSnapshot): FolderPlan {
       const dot = a.filename.lastIndexOf(".");
       const stem = fileNameFor(dot > 0 ? a.filename.slice(0, dot) : a.filename);
       const ext = dot > 0 ? a.filename.slice(dot).replace(/[^.\w-]/g, "") : "";
-      let name = `${stem}${ext}`;
-      const lower = new Set(takenFiles.map((n) => n.toLowerCase()));
-      for (let i = 1; lower.has(name.toLowerCase()); i++) name = `${stem} ${i}${ext}`;
-      takenFiles.push(name);
-      path = `${attachmentsFolder}/${name}`;
+      path = `${attachmentsFolder}/${takenFiles.claim(stem, ext)}`;
       bytesPaths.set(a.sha256, path);
       attachmentEntries.push({ kind: "attachment", path, attachment: a });
     }
@@ -224,30 +221,30 @@ export function planFolder(snapshot: FolderSnapshot): FolderPlan {
   for (const id of tree) {
     const doc = docs.get(id)!;
     const key = keys.get(id)!;
-    const linked = doc.parentId
-      ? databases.get(doc.parentId)?.properties.filter((p) => !p.deletedAt)
-      : undefined;
-    const properties: Properties = { ...doc.properties };
-    for (const p of linked ?? []) {
-      if (p.type !== "relation" && p.type !== "files") continue;
-      const value = properties[p.key];
-      if (value === undefined || value === null) continue;
-      properties[p.key] = toFileValue(p, value, { linkFor });
-    }
     const isDatabase = databases.has(id);
     // Documents carry their id in the file, as documents Lydie creates do (plan §3). A database
     // has a note only sometimes, so its id goes to the sidecar; so does the id of a document that
     // uses `id` as a property of its own.
-    const writeId = !isDatabase && !Object.hasOwn(properties, "id");
+    const writeId = !isDatabase && !Object.hasOwn(doc.properties, "id");
     if (!writeId) ids[key] = id;
-    const frontmatter = writeId ? { id, ...properties } : properties;
-    const head = Object.keys(frontmatter).length ? frontmatterBlock(frontmatter) : "";
+    const hasHead = writeId || Object.keys(doc.properties).length > 0;
     entries.push({
       kind: "note",
       path: `${key}.md`,
       documentId: id,
-      head,
-      optional: isDatabase && head === "",
+      // Written when it is read, a note at a time: the YAML of every page at once is seconds of work.
+      get head() {
+        if (!hasHead) return "";
+        const properties: Properties = { ...doc.properties };
+        for (const p of (doc.parentId && databases.get(doc.parentId)?.properties) || []) {
+          if (p.deletedAt || (p.type !== "relation" && p.type !== "files")) continue;
+          const value = ownValue(properties, p.key);
+          if (value === undefined || value === null) continue;
+          properties[p.key] = toFileValue(p, value, { linkFor });
+        }
+        return frontmatterBlock(writeId ? { id, ...properties } : properties);
+      },
+      optional: isDatabase && !hasHead,
     });
     if (isDatabase && !(children.get(id)?.length ?? 0)) entries.push({ kind: "folder", path: key });
   }

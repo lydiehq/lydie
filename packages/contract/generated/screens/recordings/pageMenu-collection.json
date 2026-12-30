@@ -1,0 +1,107 @@
+{
+ "name": "collection",
+ "about": "a page made in a collection is a row of the view open there",
+ "screen": "pageMenu",
+ "open": "00000000-0000-7000-8000-000000000103",
+ "context": {
+  "me": null,
+  "hosted": false,
+  "webUrl": null
+ },
+ "seed": [
+  {
+   "operation": "database.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000103",
+    "title": "Tasks"
+   }
+  },
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000100",
+    "title": "Trip",
+    "parentId": null
+   }
+  }
+ ],
+ "version": 1,
+ "start": {
+  "state": {
+   "phase": "ready",
+   "message": null,
+   "title": "Tasks",
+   "section": null,
+   "above": [],
+   "favorite": false,
+   "actions": [
+    {
+     "id": "open",
+     "title": "Open"
+    },
+    {
+     "id": "new-inside",
+     "title": "New page inside"
+    },
+    {
+     "id": "rename",
+     "title": "Rename"
+    },
+    {
+     "id": "favorite",
+     "title": "Add to favorites"
+    },
+    {
+     "id": "move",
+     "title": "Move to…"
+    },
+    {
+     "id": "trash",
+     "title": "Move to trash"
+    }
+   ]
+  },
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "choose",
+    "action": "new-inside"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "openPage",
+      "page": "00000000-0000-7000-a000-000000000001",
+      "isNew": true
+     }
+    ]
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "choose",
+    "action": "trash"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "confirm",
+      "ask": "1",
+      "message": "Move “Tasks” to the trash?",
+      "detail": "You can restore it from the trash.",
+      "confirm": "Move to trash",
+      "destructive": true
+     }
+    ]
+   }
+  }
+ ]
+}

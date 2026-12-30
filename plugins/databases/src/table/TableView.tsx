@@ -9,21 +9,34 @@
 // one operation or one transaction: one undo step.
 import { Portal, useApp, useBackend, useOps, useTab } from "@lydie/plugin-api";
 import {
+  allColumns,
+  dataWindow,
   EditorPopover,
+  FIRST_WINDOW,
   isEditableType,
   isEmptyValue,
+  movedColumns,
+  PENDING_SHAPE,
+  placeholderItems,
   PropertyEditor,
   relatedRows,
   rowValue,
+  shapeOf,
+  tableItems,
   useDatabaseView,
   useMembers,
+  visibleColumns,
+  withColumn,
 } from "@lydie/plugin-api/databases";
 import type {
+  Column,
   DatabaseProperty,
   EditorCloseReason,
   GroupKey,
   PropertyValue,
+  TableItem,
   ViewRow,
+  ViewShape,
 } from "@lydie/plugin-api/databases";
 import {
   clipboardMatrix,
@@ -79,19 +92,6 @@ import type { MenuRow } from "../row-menu.tsx";
 import { PLACEHOLDERS } from "../skeleton.tsx";
 import { tableFromRows } from "../table-import.ts";
 import { writeTable } from "../table-write.ts";
-import {
-  allColumns,
-  dataWindow,
-  FIRST_WINDOW,
-  movedColumns,
-  PENDING_SHAPE,
-  placeholderItems,
-  shapeOf,
-  tableItems,
-  visibleColumns,
-  withColumn,
-} from "../view-model.ts";
-import type { Column, TableItem, ViewShape } from "../view-model.ts";
 import { BulkBar } from "./BulkBar.tsx";
 import { cellText, fillLine, needsRelationLookup, parseCell } from "./cell-values.ts";
 import type { Resolvers } from "./cell-values.ts";
@@ -913,10 +913,12 @@ export function TableView({ flow = false }: { flow?: boolean }) {
     const rect = rectOf(selection);
     const loaded: (ViewRow | undefined)[] = [];
     for (let r = rect.top; r <= rect.bottom; r++) loaded.push(rowAt(r));
+    const clear = () => (cut ? clearRange(selection) : undefined);
     if (loaded.every(Boolean)) {
       const matrix = matrixOf(rect, loaded);
       event.clipboardData.setData("text/plain", toTsv(matrix));
       event.clipboardData.setData("text/html", toHtmlTable(matrix));
+      void clear()?.catch(failed);
     } else {
       void rowsBetween(rect.top, rect.bottom)
         .then((rows) => {
@@ -928,9 +930,10 @@ export function TableView({ flow = false }: { flow?: boolean }) {
             }),
           ]);
         })
+        // Not before: the browser can refuse the clipboard, and the cells would be nowhere.
+        .then(clear)
         .catch(failed);
     }
-    if (cut) void clearRange(selection).catch(failed);
   };
 
   const onPaste = (event: ClipboardEvent<HTMLDivElement>) => {

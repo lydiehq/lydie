@@ -1,0 +1,282 @@
+{
+ "name": "relation",
+ "about": "pages of another collection, those its filter offers first",
+ "screen": "editProperty",
+ "open": "{\"page\":\"00000000-0000-7000-8000-000000000040\",\"property\":\"00000000-0000-7000-8000-000000000106\"}",
+ "context": {
+  "me": null,
+  "hosted": false,
+  "today": "2027-01-05",
+  "names": {
+   "local": "Me"
+  }
+ },
+ "seed": [
+  {
+   "operation": "database.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000104",
+    "title": "Projects"
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000104",
+    "id": "00000000-0000-7000-8000-000000000105",
+    "name": "Active",
+    "type": "checkbox"
+   }
+  },
+  {
+   "operation": "database.createRow",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000104",
+    "id": "00000000-0000-7000-8000-000000000102",
+    "title": "House",
+    "values": {
+     "00000000-0000-7000-8000-000000000105": true
+    }
+   }
+  },
+  {
+   "operation": "database.createRow",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000104",
+    "id": "00000000-0000-7000-8000-000000000103",
+    "title": "Boat"
+   }
+  },
+  {
+   "operation": "database.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000010",
+    "title": "Tasks",
+    "titlePropertyId": "00000000-0000-7000-8000-000000000020"
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000021",
+    "name": "Status",
+    "type": "status",
+    "config": {
+     "options": [
+      {
+       "name": "Done",
+       "color": "green",
+       "group": "complete"
+      },
+      {
+       "name": "Todo",
+       "color": "red",
+       "group": "todo"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000022",
+    "name": "Due",
+    "type": "date",
+    "config": {
+     "range": true
+    }
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000023",
+    "name": "Points",
+    "type": "number",
+    "config": {}
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000025",
+    "name": "Paid",
+    "type": "checkbox",
+    "config": {}
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000106",
+    "name": "Project",
+    "type": "relation",
+    "config": {
+     "relation": {
+      "databaseId": "00000000-0000-7000-8000-000000000104",
+      "limit": "one",
+      "filter": {
+       "type": "condition",
+       "propertyId": "00000000-0000-7000-8000-000000000105",
+       "op": "eq",
+       "value": true
+      }
+     }
+    }
+   }
+  },
+  {
+   "operation": "database.createRow",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000040",
+    "title": "Paint",
+    "values": {
+     "00000000-0000-7000-8000-000000000021": "Todo",
+     "00000000-0000-7000-8000-000000000022": "2027-01-05",
+     "00000000-0000-7000-8000-000000000023": 1
+    }
+   }
+  }
+ ],
+ "version": 1,
+ "start": {
+  "state": {
+   "phase": "ready",
+   "message": null,
+   "title": "Project",
+   "editor": {
+    "kind": "choices",
+    "placeholder": "Search pages",
+    "choices": [
+     {
+      "id": "00000000-0000-7000-8000-000000000102",
+      "label": "House",
+      "selected": false,
+      "color": null,
+      "heading": null
+     }
+    ],
+    "create": null,
+    "note": null,
+    "other": "Show all pages"
+   }
+  },
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "toggleOther"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "list",
+      "path": [
+       "editor",
+       "choices"
+      ],
+      "ids": [
+       "00000000-0000-7000-8000-000000000102",
+       "00000000-0000-7000-8000-000000000103"
+      ],
+      "added": [
+       {
+        "id": "00000000-0000-7000-8000-000000000103",
+        "label": "Boat",
+        "selected": false,
+        "color": null,
+        "heading": null
+       }
+      ]
+     },
+     {
+      "op": "set",
+      "path": [
+       "editor",
+       "other"
+      ],
+      "value": "Show only the pages offered"
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "pickChoice",
+    "choice": "00000000-0000-7000-8000-000000000103"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "list",
+      "path": [
+       "editor",
+       "choices"
+      ],
+      "ids": [
+       "00000000-0000-7000-8000-000000000103",
+       "00000000-0000-7000-8000-000000000102"
+      ],
+      "added": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "editor",
+       "choices",
+       "00000000-0000-7000-8000-000000000103",
+       "selected"
+      ],
+      "value": true
+     }
+    ],
+    "effects": [
+     {
+      "type": "close"
+     }
+    ]
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "search",
+    "text": "zebra"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "editor",
+       "choices"
+      ],
+      "value": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "editor",
+       "note"
+      ],
+      "value": "No pages found"
+     }
+    ],
+    "effects": []
+   }
+  }
+ ]
+}

@@ -10,7 +10,7 @@ import type {
   VaultApi,
   VersionHistoryState,
 } from "@lydie/plugin-api/hosted";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { FilesAndLinksPage } from "./FilesAndLinks.tsx";
 
@@ -72,8 +72,12 @@ test("asks before using the folder's git on this device", async () => {
   expect(screen.getByRole("button", { name: /Keep versions with/ }).textContent).toContain(
     "Snapshots",
   );
+  // "Use git" is enabled once the folder's settings have loaded, which can be after the
+  // question shows: that comes from the version history, which answers at once.
+  const useGit = screen.getByRole("button", { name: "Use git" });
+  await waitFor(() => expect(useGit.hasAttribute("disabled")).toBe(false));
   await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Use git" }));
+    fireEvent.click(useGit);
   });
   expect(patches).toEqual([{ versionHistory: "git" }]);
   expect(screen.queryByText(/Use git on this device/)).toBeNull();

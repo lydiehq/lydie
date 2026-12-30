@@ -24,9 +24,90 @@ Licence: AGPL-3.0-only.
 - Every mutation declared `undo: "inverse"` records, with `ctx.inverse(op, input)`, operations that
   restore exactly what it changed (the previous value, not a recomputation). `undo.test.ts` has one
   round-trip scenario per such operation and fails when one is missing.
+- An undo takes back its own change or is refused (`src/undo-guard.ts`); it never replaces what was written
+  since. The transaction notes each place that is written (`src/places.ts`: a title, a cell, one setting) and
+  the journal what was left there. An undo is looked at where it writes: a place has to hold what was left, and
+  one the change did not write is refused, so an operation needs nothing of its own for this. **A value** (a title, a place, a cell, a setting) must be the one the change left, whoever wrote the
+  newer one: the same person in another window counts too. **Something made or trashed** has no value to
+  compare, so whoever wrote there since counts, also where one has written over it oneself: the same person, in
+  any window or session, is never someone else, nor is a later step of the same operation. Another person is.
+  So is an agent, also one's own: its work is not
+  thrown away unasked. So is what a folder brings in from another program.
+  Not a write by anyone: a comment's anchor that follows its passage (`thread.setAnchor` keeps the author), a
+  definition saved as it was, and the numbers a new ID property gives out, which the server may give otherwise
+  (its clock and its rows are not the device's; no fingerprint may depend on either).
+  A property that is taken away again (`columns`) has to hold what it held when it was made, usually nothing:
+  one's own values have been undone by then. ID properties are left out, and so is a store without `column`.
+  An entry without such notes, from an app before them, can only be undone with its session, and is refused
+  when someone else was the last to write to a row it writes (`writtenByOthers`).
+  A step with a name (`ExecuteOptions.step`) is undone out of its turn, so it may not be one that makes or
+  restores something, it is never joined to another, and what was done since in what it takes away counts.
+  An uploaded undo says that it is one (`undo` in its input), so the server sets off no automations for it.
+  A host that only puts in order what was just written (a title its files cannot have, an empty text) passes
+  `tidies: true`: the row keeps its author, and the undo still knows the value. A write by the system without
+  it counts as someone else's.
 - New port members are optional (`?`), with a fallback or an `internal` "not supported by this backend"
   error, so the core's Postgres ports keep compiling.
 - Tests: `bun test` (`bun --filter=@lydie/runtime run test`).
+- `conformance/` holds what every operation does as recordings any other store or core can replay, and
+  the fuzzer (`conformance/README.md`). After a change to a handler that is meant, run
+  `bun run conformance` and read the diff. A new operation needs an entry in `operations.ts`; a new
+  refusal needs a step that meets it.
+
+## A new host
+
+What the core needs of the place it runs in, all of it. The iOS app is the example: `apps/ios/js` over
+`Sources/LydieCore`. In this order, each with what says that it is right:
+
+1. **The globals** (`host/globals.d.ts`): timers, `console`, `crypto`, `fetch`, `WebSocket`, text and base64
+   coders, `URL`, `AbortController` and the like, each with the members the core uses. A bare engine has none
+   of them, and may lack `Intl` (Hermes and QuickJS lack parts of it), which the core uses for the order of
+   names and for numbers and days in English. The libraries ask for a little more: PowerSync and Yjs
+   say `console.log`, `info` and `debug` too, and `lib0` keeps the `crypto` it finds as it loads, so the globals
+   are there before the core is.
+   _Right when_ `conformance/host` passes. `runHostSuite(globalThis, server)` answers what failed; `server` is
+   the address that `bun conformance/host/server.ts` prints, and without it the network's cases are left out.
+   Bun is the reference (`bun test conformance/host`), and that address is a page for a browser.
+2. **The database**: SQLite with FTS5 and PowerSync's extension, as a `DBAdapter` of `@powersync/common`
+   (`execute`, `executeBatch`, `executeRaw`, a write lock and read locks, `tablesUpdated` after a commit).
+   `createStore` makes `Db`, `Search` and the version store of it, so a host writes no port of those.
+   _Right when_ the 240 recordings of `conformance/recordings` replay (`replay`, `apps/ios/js/conformance.ts`).
+3. **Files and secrets**: `Blob` (`put`, `get`, `delete`, `has`, `list`, by SHA-256), `NativeSecrets` for the
+   session, and the folders for databases and photos.
+4. **What `@lydie/host` asks for**, each a type there: `NativePush`, `SharedFolder`, a web sign-in and Apple's,
+   the sync client's `AbstractRemote` over `fetch`. `packages/host/AGENTS.md` has what to call when the app
+   starts, leaves, comes back and signs out.
+5. **The screens**: `serveScreen` posts State, patches and Effects as JSON and takes Actions.
+   _Right when_ the recordings in `packages/contract/generated/screens/recordings` replay on the real views.
+6. **The editor**: Plume's engine in a context of its own. A page in the cloud needs `Replica`
+   (`packages/sync/src/pages/relay.ts`), one on the device `openLocalText` (`@lydie/host/editor/local-text`).
+   _Right when_ the recordings in `packages/plume-lydie/conformance` replay on the native view.
+
+`Clock`, `Ids`, `Events`, `Versions` and `Exports` have defaults or come from the store and the server; a host
+gives them only to change them. A host that is a page passes `pageLifecycle` and `xhrPut`
+(`@lydie/sync/browser`); one that hears of the background itself calls `Collab.flush` and `Collab.wake`.
+
+What the core assumes is held by the type checker: `tsconfig.portable.json` in each package of it checks the
+source with ES2022, `host/globals.d.ts` and no platform's types, as part of `typecheck`. A new global, or a new
+member of one, is added to that file with a case in `conformance/host`, and to every host. The files that may
+name a platform are listed in `PORTABLE_CORE` (`scripts/check-boundaries.ts`).
+
+### What the core costs a host
+
+`apps/ios/js/core.ts` as the phone gets it, December 2026: 1,442 KB, 437 KB gzipped. By package: contract 321 (its screens
+135, the texts of operations and schemas about 38), PowerSync 184, runtime 168, store 117, yaml 100, zod 96, Markdown's
+parser about 180 with our package, Yjs 59, sync 53, host 41. Connectors, publishing and the hand-off are not in it. Such
+a script has no second file to load later, so `await import` saves a host nothing: what it never runs has to be left out as
+it is built, or be given to the core by the app.
+
+## Kotlin host: what differs
+
+`apps/android` is it: the core in Hermes on a thread of its own, over the scripts of `apps/ios/js`. Its `README.md` has why Hermes, what it
+has of `Intl` and what was measured; its `AGENTS.md` where it does otherwise than the iPhone's host. What the core has to know:
+
+- Hermes takes async generators, and a new `let` for each turn of a loop, only when told as a script is compiled (`apps/android/hermes.ts`).
+- `Intl` is Android's own ICU, by its version: nothing it makes may be stored to be compared across devices. There is no `Segmenter`.
+- Hermes for Linux writes numbers without their format, so one case of `conformance/host` is known to fail there.
 
 ## Public API
 
@@ -52,7 +133,8 @@ runtime.execute(id, input, options?: ExecuteOptions)
 runtime.as(actor, scopes?, { sessionId?, scope?, ... }?)  // e.g. an MCP session; own undo scope
 runtime.transaction(label, async (ops) => { ... }, options?)  // one DB transaction, one undo step
 runtime.history: {
-  undo(scope?), redo(scope?): Promise<boolean>;     // run inverses as ordinary operations
+  undo(scope?, step?), redo(scope?): Promise<boolean>;  // run inverses as ordinary operations; `step`: the one
+                                                    // executed with that `step`, whatever was done since
   canUndo(scope?), canRedo(scope?), state(scope?): { canUndo, canRedo, undoLabel, redoLabel };
   subscribe(listener: (scope) => void); clear(scope?); record(step) /* internal */
 }
@@ -470,6 +552,43 @@ hosted core (which runs these handlers).
   `secrets`: those values become `"[redacted]"`); the upload queue keeps them, since the server
   replays it, and the server redacts before it writes its own log. Test: `secrets.test.ts`. `doc.updateBody` with a whole large body journals the edit it
   amounts to, plus `expectedVersion` (LYD-244).
+
+## What undo carries
+
+Undo runs inverses as ordinary operations, which are uploaded: what one needs has to be in its input, where a
+server that does not know the field leaves it out.
+
+- `exact` (`database.update`, `updateProperty`, `changePropertyType`, `setValues`) and `restore`
+  (`database.setDefinition`) put earlier settings back without checking or completing them, also on a
+  collection that is a page again or in the trash (`anyDatabase`). A key in use is still refused.
+- `linkTargets` (`doc.updateBody`, `doc.setProperties`, a row of `setValues.updates`): where links in the text
+  that comes back lead, when a title no longer says so. `links` (`doc.rename`): which links the title
+  lets go and catches. `backUnder` (`doc.delete`): the parent in the trash a restored page came from.
+- `convert: false` on `changePropertyType` keeps every value, so nothing is numbered.
+
+## Undo over someone else's change (`undo-guard.ts`)
+
+An undo puts a value back only over the one its own change left. The first step of each journal inverse has
+`left`: who made the change and a fingerprint of what each step will overwrite. `history.undo`/`redo` and
+`history.undoSession` compare before they run it: where another value is there the step is refused
+(`conflict`, "… was changed again since") and dropped. Making and trashing overwrite no value, so what counts is
+whether someone else was the last to write there since. A step without `left` (an older journal) runs as before.
+
+- An undone operation is logged with `undo: { found }` beside its own fields: a fingerprint of what it
+  overwrote on the device. With `replay` (the hosted core) another value is a `conflict`. An older core ignores
+  it, and an older app does not send it. Not for text, which documents merge.
+- An inverse names only what changed (`database.update`, `updateView`), so that undo leaves the other settings.
+- A new operation used as an inverse needs a case in `present` (it writes a value) or `TAKEN` (it takes away or
+  brings back). The two-person fuzzer (`conformance/fuzz/interleave.ts`) finds one that is missing.
+- What reads the version history cannot run in `runtime.transaction`: it is refused there at once.
+
+## Links of relations (`relation-links.ts`)
+
+A relation's value is a link while its property is a relation of the collection the page is in. A handler that
+changes that calls `watchRelations` before and what it returns after; `doc.move` and `doc.restore` call
+`relinkMoved`. The undo fuzzer checks after every step that the two agree. `links.fromMany` and
+`links.danglingFrom` are optional ports: without the first a schema change reads the links of each row on its own,
+without the second a rename's undo leaves the links it caught and `doc.restore` wakes none.
 
 ## Schema rewrites (LYD-246)
 

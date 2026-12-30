@@ -2,12 +2,14 @@ import { HocuspocusProvider, HocuspocusProviderWebsocket } from "@hocuspocus/pro
 import { Awareness } from "y-protocols/awareness";
 import * as Y from "yjs";
 
-import { backoffDelay } from "../backoff.ts";
+import { AbortedError, backoffDelay, sleep } from "../backoff.ts";
 import type { BackoffOptions } from "../backoff.ts";
+import { requireSecure } from "../connector.ts";
 import { isApiError, messageOf } from "../http.ts";
 import type { ApiClient } from "../http.ts";
 import { createObservable, jsonEqual } from "../types.ts";
-import type { Observable } from "../types.ts";
+import type { AppLifecycle, Observable } from "../types.ts";
+import { yjsListener } from "../yjs-listener.ts";
 import type { YjsPersistence } from "./persistence.ts";
 
 // Close code (and close reasons) the collab server uses when access is revoked or the document is
@@ -39,9 +41,15 @@ export type CollabDocState = {
   level: string | null;
   // Local changes the server has not acknowledged.
   unsyncedChanges: number;
+  // This device has changes the server never took, also from before a restart. On a document that
+  // became read-only it will not take them.
+  unsent: boolean;
   // Why it is unavailable ("forbidden", "deleted", "not_found") or the last connection problem.
   reason: string | null;
   lastSyncedAt: string | null;
+  // Unavailable while it had local changes the server never took. The copy on this device is kept
+  // for them, and tried again when the document is next opened or pushed, until `discard`.
+  keptUnsent: boolean;
 };
 
 export type CollabUser = { name: string; color: string };
@@ -56,6 +64,11 @@ export type CollabDocument = {
   readonly state: Observable<CollabDocState>;
   // Resolves when the local copy is in `ydoc` (bind the editor after this, or show a spinner).
   readonly loaded: Promise<void>;
+  // Whether the body is here: this device had a copy, or the server's has arrived. Before that
+  // `ydoc` is empty although the page may not be.
+  hasBody(): boolean;
+  // Resolves when the body is here, or will not come (unavailable, released).
+  readonly body: Promise<void>;
   // Resolves when the server has every local change (status "synced"); rejects when the document
   // becomes unavailable or the timeout passes.
   whenSynced(timeoutMs?: number): Promise<void>;
@@ -103,6 +116,8 @@ export type CollabOptions = {
   // retries until it is true again (signed in again), and then every document reconnects. Without
   // it, a document keeps retrying with backoff.
   signedIn?: Observable<boolean>;
+  // A web page: `pageLifecycle` (browser.ts), or the last half second of typing is lost with the tab.
+  lifecycle?: AppLifecycle;
 };
 
 export type Collab = {
@@ -114,18 +129,40 @@ export type Collab = {
   // resolves it before then: callers bound the wait.
   warm(docId: string, holdMs?: number): void | Promise<void>;
   readonly status: Observable<CollabPoolStatus>;
+  // The document of a page that is open and has its body, to read; does not open it.
+  peek(docId: string): Y.Doc | null;
   setUser(user: CollabUser): void;
   // Connects every document with unacknowledged local edits (from earlier sessions too) until the
   // server has them. Resolves with what was pushed and what is still pending.
   pushPending(timeoutMs?: number): Promise<{ pushed: string[]; pending: string[] }>;
-  // Forgets the stored copy of each document `readable` says this user may no longer read (sync
-  // removed it, or the access to it), unless it is open here or holds edits the server has not
-  // acknowledged (those find out when they connect). Resolves with the documents forgotten.
-  forgetUnreadable(readable: (docId: string) => Promise<boolean>): Promise<string[]>;
+  // Called when the last handle of a document is released with changes the server has not taken (not
+  // for those `pushPending` opened itself). Returns what stops it.
+  onLeftUnsent(listener: (docId: string) => void): () => void;
+  // Forgets the stored copy of each document that `readable` leaves out of those it is asked about:
+  // this user may no longer read it (sync removed it, or the access to it). Not one that is open here
+  // or holds edits the server has not acknowledged (those find out when they connect). Resolves with
+  // the documents forgotten.
+  forgetUnreadable(
+    readable: (docIds: readonly string[]) => Promise<ReadonlySet<string>>,
+  ): Promise<string[]>;
+  // Forgets the copy kept for a document's unsent changes (`keptUnsent`).
+  discard(docId: string): Promise<void>;
+  // Writes what still waits in memory to the device now. `lifecycle` does this by itself; an app without
+  // one calls it when it goes to the background.
+  flush(): Promise<void>;
+  // Connects again at once, after the app was suspended: the socket may have died without saying
+  // so, and a retry may be sitting out its delay.
+  wake(): void;
   close(): Promise<void>;
 };
 
 type Token = { url: string; token: string; expiresAt: number };
+
+// Taking the mark "unsent" off waits for this long without typing: it was put back at the next letter.
+const SENT_MARK_MS = 2_000;
+
+// How long `close` keeps trying to write text that is nowhere else.
+const CLOSE_GRACE_MS = 5_000;
 
 // Origin of updates applied from local persistence: they are not new edits.
 const FROM_DISK = Symbol("lydie.collab.disk");
@@ -147,6 +184,8 @@ type Entry = {
   loaded: Promise<void>;
   // The body is here: this device had a copy, or the server's has arrived. `gotBody` says so;
   // `stopWaiting` resolves `body` without it (the entry is going away).
+  // What was stored is in `ydoc`. Before that, nothing may take its place.
+  isRead: boolean;
   hasBody: boolean;
   body: Promise<void>;
   gotBody: () => void;
@@ -155,8 +194,24 @@ type Entry = {
   appended: number;
   // Updates not written yet, and the timer that writes them.
   unwritten: Uint8Array[];
+  // A write failed. The stored copy lacks it, and what builds on it cannot be read without it, so
+  // the next write is the whole state.
+  behind: boolean;
+  // The stored copy was cleared on purpose: a write that fails late must not bring it back.
+  dropped: boolean;
+  // Writes that failed since the last one that did not.
+  failedWrites: number;
   flushTimer: ReturnType<typeof setTimeout> | null;
+  // The same page, closed just now, has written what it had to, and so has the one before that: it may
+  // have said that all was sent, and what is typed here must be marked after it.
+  before: Promise<void>;
+  // Takes the mark off the stored copy once nothing was typed for a while.
+  sentTimer: ReturnType<typeof setTimeout> | null;
   dirty: boolean;
+  // The stored copy says it is dirty; null when that is not known, as after a write that failed.
+  marked: boolean | null;
+  // The last handle was `pushPending`'s.
+  isPush: boolean;
   tokenRetries: number;
   retryTimer: ReturnType<typeof setTimeout> | null;
   // Past its gate, but the socket could not be had because the session had ended: attached when
@@ -165,7 +220,26 @@ type Entry = {
   offUpdate: () => void;
   // Aborted when the entry is disposed (stops waiting for the gate).
   abort: AbortController;
+  // Set as it is disposed. `tried`: its last write was tried; `done`: the write is there, or was given
+  // up. `writes` is false for one that was still being read, which has nothing to write.
+  gone: { tried: Promise<void>; done: Promise<void>; writes: boolean } | null;
 };
+
+// What of the deleted a page that is open forgets: not its lines, nor what is in one. What someone typed in a line
+// before they had it deleted arrives in that, and the editor that wrote the line again carries it over.
+const isForgotten = ({ content, parent }: Y.Item) =>
+  !(content instanceof Y.ContentType) && !(parent as Y.AbstractType<unknown>)._item?.deleted;
+
+class Socket extends HocuspocusProviderWebsocket {
+  // Takes the connection for dead, as the socket does itself after half a minute of silence, and
+  // connects again.
+  replace() {
+    if (this.status === "connected") {
+      this.emit("close", { event: { code: 4408, reason: "resumed" } });
+    }
+    void this.connect();
+  }
+}
 
 export function createCollab(options: CollabOptions): Collab {
   const compactEvery = options.compactEvery ?? 200;
@@ -178,12 +252,15 @@ export function createCollab(options: CollabOptions): Collab {
   // Documents `warm` holds open, each until its timer lets it go.
   const warmed = new Map<string, { doc: CollabDocument; timer: ReturnType<typeof setTimeout> }>();
   let user = options.user ?? null;
-  let socket: HocuspocusProviderWebsocket | null = null;
+  let socket: Socket | null = null;
   let socketUrl = options.url ?? null;
   let connection: CollabConnection = "idle";
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
   let closed = false;
   let closing: Promise<void> | null = null;
+  // Aborted by `close`: ends the waits between the last writes of documents that are going.
+  const leaving = new AbortController();
+  const unsentListeners = new Set<(docId: string) => void>();
 
   // A document's state object stays the same until it changes, so comparing references is enough.
   const status = createObservable<CollabPoolStatus>(
@@ -213,7 +290,10 @@ export function createCollab(options: CollabOptions): Collab {
       options.token ??
       (() => {
         if (!options.api) throw new Error("createCollab needs `api` or `token`");
-        return options.api.get<CollabToken>("/v1/collab/token");
+        const { api } = options;
+        return api
+          .get<CollabToken>("/v1/collab/token")
+          .then((made) => ({ ...made, url: requireSecure(made.url, api) }));
       });
     fetching ??= fetchToken()
       .then((t) => {
@@ -233,7 +313,7 @@ export function createCollab(options: CollabOptions): Collab {
   let socketAttempt = 0;
   // The backoff between token attempts; `close` ends it early.
   let socketWait: { timer: ReturnType<typeof setTimeout>; wake: () => void } | null = null;
-  let socketReady: Promise<HocuspocusProviderWebsocket> | null = null;
+  let socketReady: Promise<Socket> | null = null;
 
   function setConnection(next: CollabConnection) {
     if (connection === next) return;
@@ -242,11 +322,12 @@ export function createCollab(options: CollabOptions): Collab {
     publish();
   }
 
-  function ensureSocket(): Promise<HocuspocusProviderWebsocket> {
+  function ensureSocket(): Promise<Socket> {
     if (socket) {
       if (idleTimer) clearTimeout(idleTimer);
       idleTimer = null;
-      if (socket.status === "disconnected" && !socket.shouldConnect) void socket.connect();
+      // The idle connection was closed, or is closing: until that is confirmed it says "connected".
+      if (!socket.shouldConnect) socket.replace();
       return Promise.resolve(socket);
     }
     socketReady ??= (async () => {
@@ -277,7 +358,7 @@ export function createCollab(options: CollabOptions): Collab {
       }
       if (closed) throw new Error("Collab is closed");
       socketAttempt = 0;
-      const created = new HocuspocusProviderWebsocket({
+      const created = new Socket({
         url: socketUrl,
         delay: options.reconnect?.delayMs ?? 1000,
         minDelay: options.reconnect?.delayMs ?? 1000,
@@ -287,6 +368,9 @@ export function createCollab(options: CollabOptions): Collab {
         ...(options.WebSocketPolyfill ? { WebSocketPolyfill: options.WebSocketPolyfill } : {}),
         onStatus: ({ status: s }) => {
           if (connection === "auth-expired" || closed) return;
+          // The provider only watches a connection that has said something: one that dies as it opens
+          // would be taken for connected for good.
+          if (s === "connected") created.lastMessageReceived = Date.now();
           setConnection(
             s === "connected"
               ? "connected"
@@ -324,7 +408,12 @@ export function createCollab(options: CollabOptions): Collab {
   function refresh(entry: Entry, patch: Partial<CollabDocState> = {}, notify = true) {
     // A closing entry keeps the state it had.
     if (entry.lifecycle === "closing") return;
-    const current = { ...entry.state.get(), ...patch, status: displayStatus(entry) };
+    const current = {
+      ...entry.state.get(),
+      ...patch,
+      status: displayStatus(entry),
+      unsent: entry.dirty,
+    };
     if (entry.lifecycle === "open") {
       current.unsyncedChanges = entry.provider?.unsyncedChanges ?? current.unsyncedChanges;
     }
@@ -342,34 +431,82 @@ export function createCollab(options: CollabOptions): Collab {
   // Typing makes an update per keystroke and each write is a database transaction, so updates
   // are written merged: at most every `flushMs`, and at once before the document closes, before
   // `whenSynced` resolves, and when the page is hidden or goes away.
-  function flush(entry: Entry) {
+  // `whileTyping`: the stored copy may go on saying "unsent" of text that was just sent.
+  function flush(entry: Entry, whileTyping = false) {
     if (entry.flushTimer) clearTimeout(entry.flushTimer);
     entry.flushTimer = null;
-    if (entry.unwritten.length === 0) return;
+    const leavesMark = whileTyping && entry.sentTimer !== null;
+    if (!leavesMark) stopSentTimer(entry);
+    const isMarkRight = leavesMark || entry.dirty === entry.marked;
+    if (entry.unwritten.length === 0 && !entry.behind && isMarkRight) return;
     const updates = entry.unwritten.splice(0);
     persist(entry, async () => {
       entry.appended++;
-      if (entry.appended >= compactEvery) {
-        entry.appended = 0;
-        // The whole state, which holds these updates (and any still unwritten).
-        await options.persistence.replace(entry.id, Y.encodeStateAsUpdate(entry.ydoc));
-      } else {
-        await options.persistence.append(
-          entry.id,
-          updates.length === 1 ? updates[0]! : Y.mergeUpdates(updates),
-        );
+      try {
+        // The stored mark may be gone: another window sent all of its own, or the page was purged and the
+        // server gave it back. So it is written again, but after the text, which must not wait for it.
+        const isBelieved = entry.dirty && entry.marked === true;
+        if (!isBelieved && (!leavesMark || entry.dirty)) await mark(entry);
+        if (entry.behind && !entry.isRead) {
+          // `ydoc` lacks what is stored, which may have been sent to nobody: that must stay.
+          await options.persistence.append(entry.id, Y.encodeStateAsUpdate(entry.ydoc));
+          entry.behind = false;
+        } else if (entry.behind || entry.appended >= compactEvery) {
+          // The whole state, which holds these updates (and any still unwritten).
+          await options.persistence.replace(entry.id, Y.encodeStateAsUpdate(entry.ydoc));
+          entry.appended = 0;
+          entry.behind = false;
+        } else if (updates.length > 0) {
+          await options.persistence.append(
+            entry.id,
+            updates.length === 1 ? updates[0]! : Y.mergeUpdates(updates),
+          );
+        }
+        if (isBelieved && entry.dirty) {
+          entry.marked = null;
+          await mark(entry);
+        }
+        entry.failedWrites = 0;
+      } catch {
+        writeFailed(entry);
       }
     });
+  }
+
+  // Unmarked, the text would lie here and never be sent.
+  async function mark(entry: Entry) {
+    const { dirty } = entry;
+    if (dirty === entry.marked || entry.dropped) return;
+    entry.marked = null;
+    await options.persistence.setDirty(entry.id, dirty);
+    entry.marked = dirty;
+  }
+
+  function stopSentTimer(entry: Entry) {
+    if (entry.sentTimer) clearTimeout(entry.sentTimer);
+    entry.sentTimer = null;
+  }
+
+  // Something that Yjs told of was not dealt with: the whole text is written once more, with its mark.
+  function writeAnew(entry: Entry) {
+    entry.marked = null;
+    entry.behind = true;
+    entry.flushTimer ??= setTimeout(() => flush(entry), flushMs);
+  }
+
+  // `isText`: what is stored lacks something, and not only the mark that it was sent.
+  function writeFailed(entry: Entry, isText = true) {
+    if (entry.dropped) return;
+    entry.behind ||= isText;
+    if (entry.lifecycle === "closing") return;
+    const delay = backoffDelay(entry.failedWrites++, { baseMs: flushMs, maxMs: 10_000 });
+    entry.flushTimer ??= setTimeout(() => flush(entry, true), delay);
   }
 
   const flushAll = () => {
     for (const entry of entries.values()) flush(entry);
   };
-  const onVisibility = () => {
-    if (globalThis.document?.visibilityState === "hidden") flushAll();
-  };
-  globalThis.addEventListener?.("pagehide", flushAll);
-  globalThis.document?.addEventListener("visibilitychange", onVisibility);
+  const offHidden = options.lifecycle?.onHidden(flushAll);
 
   function makeUnavailable(entry: Entry, reason: string) {
     if (entry.lifecycle !== "open") return;
@@ -379,13 +516,20 @@ export function createCollab(options: CollabOptions): Collab {
     provider?.destroy();
     if (entry.retryTimer) clearTimeout(entry.retryTimer);
     entry.retryTimer = null;
-    if (entry.flushTimer) clearTimeout(entry.flushTimer);
-    entry.flushTimer = null;
-    entry.unwritten = [];
-    // The user lost access (or the page is gone): do not keep a readable copy on the device.
-    persist(entry, () => options.persistence.clear(entry.id));
-    entry.dirty = false;
-    refresh(entry, { reason, readOnly: true });
+    if (entry.dirty) {
+      // Nobody else has these changes.
+      flush(entry);
+    } else {
+      if (entry.flushTimer) clearTimeout(entry.flushTimer);
+      entry.flushTimer = null;
+      stopSentTimer(entry);
+      entry.unwritten = [];
+      entry.behind = false;
+      entry.dropped = true;
+      // The user lost access (or the page is gone): do not keep a readable copy on the device.
+      persist(entry, () => options.persistence.clear(entry.id));
+    }
+    refresh(entry, { reason, readOnly: true, keptUnsent: entry.dirty });
     entry.gotBody();
   }
 
@@ -438,17 +582,24 @@ export function createCollab(options: CollabOptions): Collab {
       refresh(entry);
       entry.gotBody();
     });
-    provider.on("unsyncedChanges", ({ number }: { number: number }) => {
+    const onUnsynced = ({ number }: { number: number }) => {
       if (number === 0 && provider.isSynced) {
         if (entry.dirty) {
           entry.dirty = false;
-          persist(entry, () => options.persistence.setDirty(entry.id, false));
+          entry.sentTimer = setTimeout(() => {
+            entry.sentTimer = null;
+            persist(entry, () => mark(entry).catch(() => writeFailed(entry, entry.dirty)));
+          }, SENT_MARK_MS);
         }
         refresh(entry, { lastSyncedAt: new Date().toISOString(), unsyncedChanges: 0 });
       } else {
         refresh(entry, { unsyncedChanges: number });
       }
-    });
+    };
+    provider.on(
+      "unsyncedChanges",
+      yjsListener("counting unsent changes", onUnsynced, () => writeAnew(entry)),
+    );
     provider.on("stateless", ({ payload }: { payload: string }) => {
       let message: { type?: string; level?: string; readOnly?: boolean };
       try {
@@ -458,7 +609,10 @@ export function createCollab(options: CollabOptions): Collab {
       }
       if (message.type !== "lydie.access") return;
       if (message.level === "none") return makeUnavailable(entry, "forbidden");
+      const wasReadOnly = entry.state.get().readOnly;
       refresh(entry, { level: message.level ?? null, readOnly: Boolean(message.readOnly) });
+      // The server dropped what came while the page was read-only, and does not ask for it again.
+      if (wasReadOnly && !message.readOnly && entry.dirty) provider.forceSync();
     });
     provider.on("close", ({ event }: { event: { code?: number; reason?: string } }) => {
       if (event.code === ACCESS_REVOKED_CODE || UNAVAILABLE_REASONS.has(event.reason ?? "")) {
@@ -466,13 +620,20 @@ export function createCollab(options: CollabOptions): Collab {
         return;
       }
       refresh(entry);
+      // The server ended this document's session but left the socket, so the socket's own reconnect
+      // never asks again: a new token does, or its refusal says that the session is over.
+      if (event.reason === "unauthenticated") {
+        token = null;
+        void provider.authenticate();
+      }
     });
     provider.attach();
     if (user) entry.awareness.setLocalStateField("user", user);
     refresh(entry);
   }
 
-  function createEntry(docId: string): Entry {
+  // `previous`: the entry this one takes the place of, whose last write is still on its way.
+  function createEntry(docId: string, previous?: Entry): Entry {
     const ydoc = new Y.Doc({ gc: true });
     const awareness = new Awareness(ydoc);
     const state = createObservable<CollabDocState>(
@@ -483,6 +644,8 @@ export function createCollab(options: CollabOptions): Collab {
         unsyncedChanges: 0,
         reason: null,
         lastSyncedAt: null,
+        keptUnsent: false,
+        unsent: false,
       },
       jsonEqual,
     );
@@ -497,6 +660,7 @@ export function createCollab(options: CollabOptions): Collab {
       refs: 0,
       loaded: Promise.resolve(),
       hasBody: false,
+      isRead: false,
       body: new Promise<void>((resolve) => (resolveBody = resolve)),
       gotBody: () => {
         entry.hasBody = true;
@@ -504,32 +668,66 @@ export function createCollab(options: CollabOptions): Collab {
       },
       stopWaiting: () => resolveBody(),
       writes: Promise.resolve(),
+      before: Promise.all([
+        previous?.gone?.writes ? previous.gone.tried : null,
+        previous?.before,
+      ]).then(() => previous?.writes),
       appended: 0,
       unwritten: [],
+      behind: false,
+      dropped: false,
+      failedWrites: 0,
       flushTimer: null,
+      sentTimer: null,
       dirty: false,
+      marked: false,
+      isPush: false,
       tokenRetries: 0,
       retryTimer: null,
       waitingForSession: false,
       offUpdate: () => {},
       abort: new AbortController(),
+      gone: null,
     };
-    const onUpdate = (update: Uint8Array, origin: unknown) => {
+    const handleUpdate = (update: Uint8Array, origin: unknown) => {
       if (origin === FROM_DISK) return;
-      if (entry.lifecycle === "unavailable" || entry.lifecycle === "loadFailed") return;
+      if (entry.lifecycle === "loadFailed") return;
       const local = !(origin instanceof HocuspocusProvider);
+      if (entry.lifecycle === "unavailable") {
+        if (!local) return;
+        // Typed before the editor heard. The copy may be cleared already, so all of it is kept.
+        entry.dirty = true;
+        entry.marked = false;
+        entry.dropped = false;
+        entry.behind = true;
+        flush(entry);
+        refresh(entry, { keptUnsent: true });
+        return;
+      }
       if (local && !entry.dirty) {
         entry.dirty = true;
-        persist(entry, () => options.persistence.setDirty(docId, true));
+        stopSentTimer(entry);
+        persist(entry, () => mark(entry).catch(() => writeFailed(entry)));
+        refresh(entry);
       }
       entry.unwritten.push(update);
-      entry.flushTimer ??= setTimeout(() => flush(entry), flushMs);
+      entry.flushTimer ??= setTimeout(() => flush(entry, true), flushMs);
     };
+    const onUpdate = yjsListener("storing a change", handleUpdate, (_update, origin) => {
+      if (origin === FROM_DISK || entry.lifecycle === "loadFailed") return;
+      if (!(origin instanceof HocuspocusProvider)) {
+        stopSentTimer(entry);
+        entry.dirty = true;
+        entry.dropped = false;
+      } else if (entry.lifecycle === "unavailable") return;
+      writeAnew(entry);
+    });
     ydoc.on("update", onUpdate);
     entry.offUpdate = () => ydoc.off("update", onUpdate);
     entry.loaded = (async () => {
       let stored: Uint8Array[];
       let dirtyIds: string[];
+      if (previous) await entry.before;
       try {
         [stored, dirtyIds] = await Promise.all([
           options.persistence.load(docId),
@@ -544,7 +742,18 @@ export function createCollab(options: CollabOptions): Collab {
       }
       if (entry.lifecycle !== "loading") return;
       entry.dirty = dirtyIds.includes(docId);
+      entry.marked = entry.dirty;
       entry.appended = stored.length;
+      if (previous?.behind && previous.dirty) {
+        // Its text is only in memory: this document has it from here on.
+        Y.applyUpdate(ydoc, Y.encodeStateAsUpdate(previous.ydoc), FROM_DISK);
+        previous.dropped = true;
+        entry.writes = previous.writes;
+        entry.dirty = true;
+        entry.behind = true;
+        entry.gotBody();
+        flush(entry);
+      }
       if (stored.length > 0) {
         Y.transact(
           ydoc,
@@ -553,8 +762,13 @@ export function createCollab(options: CollabOptions): Collab {
           },
           FROM_DISK,
         );
-        entry.gotBody();
+        // An update that builds on one this device never got shows nothing: that is no copy.
+        const { clients, pendingStructs } = ydoc.store;
+        if (clients.size > 0 || pendingStructs === null) entry.gotBody();
       }
+      // From here on: what was stored is cleared of its deleted lines each time it is read.
+      ydoc.gcFilter = isForgotten;
+      entry.isRead = true;
       entry.lifecycle = "open";
       refresh(entry);
       const gate = options.gate?.(docId, entry.abort.signal) ?? Promise.resolve();
@@ -571,10 +785,12 @@ export function createCollab(options: CollabOptions): Collab {
         () => {},
       );
     })();
+    // The state says so too; not everyone who opens a document waits for `loaded`.
+    entry.loaded.catch(() => {});
     return entry;
   }
 
-  function handle(entry: Entry): CollabDocument {
+  function handle(entry: Entry, isPush = false): CollabDocument {
     entry.refs++;
     let released = false;
     return {
@@ -583,11 +799,14 @@ export function createCollab(options: CollabOptions): Collab {
       awareness: entry.awareness,
       state: entry.state,
       loaded: entry.loaded,
+      hasBody: () => entry.hasBody,
+      body: entry.body,
       whenSynced: (timeoutMs) => whenSynced(entry, timeoutMs),
       release() {
         if (released) return;
         released = true;
         entry.refs--;
+        entry.isPush = isPush;
         if (entry.refs === 0) void dispose(entry);
       },
     };
@@ -622,8 +841,16 @@ export function createCollab(options: CollabOptions): Collab {
     });
   }
 
-  async function dispose(entry: Entry) {
-    if (entry.lifecycle === "closing") return;
+  function dispose(entry: Entry): Promise<void> {
+    if (!entry.gone) {
+      const writes = entry.lifecycle !== "loading" || entry.unwritten.length > 0;
+      const tried = lastWrite(entry);
+      entry.gone = { tried, done: tried.then(() => letGo(entry)), writes };
+    }
+    return entry.gone.done;
+  }
+
+  async function lastWrite(entry: Entry) {
     entry.lifecycle = "closing";
     entry.stopWaiting();
     entry.abort.abort();
@@ -635,9 +862,42 @@ export function createCollab(options: CollabOptions): Collab {
     entry.offUpdate();
     flush(entry);
     await entry.writes;
+  }
+
+  // While what was typed is nowhere but here, the document stays and the write is tried again, until
+  // it succeeds or the same document, opened again, has taken the text over.
+  async function letGo(entry: Entry) {
+    // All was sent, and the stored copy does not say so yet. Once the page is open again that is for the
+    // new one to say: it may have text that was not.
+    const isMarkOld = () =>
+      !closed &&
+      !entry.dirty &&
+      entry.marked !== false &&
+      !entry.dropped &&
+      entries.get(entry.id) === entry;
+    const isOnlyHere = () => entry.behind && entry.dirty && !entry.dropped;
+    let giveUpAt = Infinity;
+    for (let attempt = 0; isOnlyHere() || isMarkOld(); attempt++) {
+      if (closed) giveUpAt = Math.min(giveUpAt, Date.now() + CLOSE_GRACE_MS);
+      if (Date.now() >= giveUpAt) {
+        console.error(`What was typed last in ${entry.id} could not be stored`);
+        break;
+      }
+      const delay = backoffDelay(attempt, { baseMs: 50, maxMs: closed ? 1_000 : 10_000 });
+      await sleep(delay, closed ? undefined : leaving.signal).catch((error: unknown) => {
+        if (!(error instanceof AbortedError)) throw error;
+        attempt = 0;
+      });
+      if (!isOnlyHere() && !isMarkOld()) break;
+      flush(entry);
+      await entry.writes;
+    }
     entry.ydoc.destroy();
     if (entries.get(entry.id) === entry) entries.delete(entry.id);
     publish();
+    if (entry.dirty && !entry.dropped && !entry.isPush && !closed) {
+      for (const listener of unsentListeners) listener(entry.id);
+    }
     if (entries.size === 0 && socket && !closed) {
       if (idleTimer) clearTimeout(idleTimer);
       idleTimer = setTimeout(() => {
@@ -652,15 +912,15 @@ export function createCollab(options: CollabOptions): Collab {
   function resume({ keepToken = false } = {}) {
     if (closed || connection !== "auth-expired") return;
     if (!keepToken) token = null;
-    setConnection(socket ? (socket.status === "connected" ? "connected" : "connecting") : "idle");
+    setConnection(socket ? "connecting" : "idle");
+    // A new connection: this one may have died without a word while nothing was allowed over it.
+    socket?.replace();
     for (const entry of entries.values()) {
       if (entry.lifecycle !== "open") continue;
       entry.tokenRetries = 0;
       if (entry.retryTimer) clearTimeout(entry.retryTimer);
       entry.retryTimer = null;
-      if (entry.provider) {
-        void entry.provider.sendToken();
-      } else if (entry.waitingForSession) {
+      if (!entry.provider && entry.waitingForSession) {
         entry.waitingForSession = false;
         ensureSocket().then(
           (ws) => attach(entry, ws),
@@ -678,18 +938,20 @@ export function createCollab(options: CollabOptions): Collab {
     if (signedIn) resume();
   });
 
+  function open(docId: string, isPush = false): CollabDocument {
+    if (closed) throw new Error("Collab is closed");
+    let entry = entries.get(docId);
+    if (!entry || entry.lifecycle === "closing") {
+      entry = createEntry(docId, entry);
+      entries.set(docId, entry);
+      publish();
+    }
+    return handle(entry, isPush);
+  }
+
   return {
     status,
-    open(docId) {
-      if (closed) throw new Error("Collab is closed");
-      let entry = entries.get(docId);
-      if (!entry || entry.lifecycle === "closing") {
-        entry = createEntry(docId);
-        entries.set(docId, entry);
-        publish();
-      }
-      return handle(entry);
-    },
+    open: (docId) => open(docId),
     warm(docId, holdMs = 10_000) {
       if (closed) return;
       const letGo = () => {
@@ -700,11 +962,15 @@ export function createCollab(options: CollabOptions): Collab {
       };
       const held = warmed.get(docId);
       if (held) clearTimeout(held.timer);
-      const doc = held?.doc ?? this.open(docId);
+      const doc = held?.doc ?? open(docId);
       warmed.set(docId, { doc, timer: setTimeout(letGo, holdMs) });
       const entry = entries.get(docId);
       if (!entry || entry.hasBody) return;
       return entry.body;
+    },
+    peek(docId) {
+      const entry = entries.get(docId);
+      return entry?.lifecycle === "open" && entry.hasBody ? entry.ydoc : null;
     },
     setUser(next) {
       user = next;
@@ -716,7 +982,7 @@ export function createCollab(options: CollabOptions): Collab {
       const pending: string[] = [];
       await Promise.all(
         ids.map(async (id) => {
-          const doc = this.open(id);
+          const doc = open(id, true);
           try {
             await doc.loaded;
             await doc.whenSynced(timeoutMs);
@@ -730,27 +996,59 @@ export function createCollab(options: CollabOptions): Collab {
       );
       return { pushed, pending };
     },
+    onLeftUnsent(listener) {
+      unsentListeners.add(listener);
+      return () => unsentListeners.delete(listener);
+    },
     async forgetUnreadable(readable) {
       const [stored, dirty] = await Promise.all([
         options.persistence.stored(),
         options.persistence.dirty(),
       ]);
-      const keep = new Set(dirty);
+      const isUnsent = new Set(dirty);
+      const closedHere = stored.filter((id) => !isUnsent.has(id) && !entries.has(id));
+      if (closed || closedHere.length === 0) return [];
+      const keep = await readable(closedHere);
       const forgotten: string[] = [];
-      for (const id of stored) {
-        if (closed || keep.has(id) || entries.has(id) || (await readable(id))) continue;
+      for (const id of closedHere) {
+        if (keep.has(id)) continue;
+        // Opened, and perhaps written in and closed again, since it was asked about.
+        if (closed || entries.has(id) || (await options.persistence.dirty()).includes(id)) continue;
         if (entries.has(id)) continue;
         await options.persistence.clear(id);
         forgotten.push(id);
       }
       return forgotten;
     },
+    async discard(docId) {
+      const entry = entries.get(docId);
+      if (!entry) return options.persistence.clear(docId);
+      if (entry.lifecycle !== "unavailable") return;
+      entry.dirty = false;
+      stopSentTimer(entry);
+      entry.marked = false;
+      entry.behind = false;
+      entry.dropped = true;
+      persist(entry, () => options.persistence.clear(docId));
+      await entry.writes;
+      refresh(entry, { keptUnsent: false });
+    },
+    async flush() {
+      flushAll();
+      await Promise.all([...entries.values()].map((entry) => entry.writes));
+    },
+    wake() {
+      if (closed || connection === "auth-expired") return;
+      socketWait?.wake();
+      if (entries.size > 0) socket?.replace();
+    },
     close() {
       closing ??= (async () => {
         closed = true;
+        leaving.abort();
+        unsentListeners.clear();
         offSignedIn?.();
-        globalThis.removeEventListener?.("pagehide", flushAll);
-        globalThis.document?.removeEventListener("visibilitychange", onVisibility);
+        offHidden?.();
         if (idleTimer) clearTimeout(idleTimer);
         idleTimer = null;
         socketWait?.wake();

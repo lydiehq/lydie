@@ -62,4 +62,19 @@ describe("history", () => {
     await undoing;
     expect(history.state()).toMatchObject({ canUndo: false, canRedo: true, redoLabel: "a" });
   });
+
+  it("undoes the step asked for by its name, not the last one, and only once", async () => {
+    const ran: string[] = [];
+    const history = createHistory({
+      limit: 10,
+      coalesceMs: 0,
+      run: async (s) => (ran.push(s.id), s),
+    });
+    history.record({ ...step("move"), name: "toast-1" });
+    history.record(step("rename"));
+    expect(await history.undo("default", "toast-1")).toBe(true);
+    expect(await history.undo("default", "toast-1")).toBe(false);
+    expect(ran).toEqual(["move"]);
+    expect(history.state().undoLabel).toBe("rename");
+  });
 });

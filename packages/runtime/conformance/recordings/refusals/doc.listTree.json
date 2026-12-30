@@ -1,0 +1,12 @@
+{"name":"doc.listTree: refused","mode":"local","seed":"workspace","steps":[
+{"do":"execute","operation":"doc.listTree","input":{"workspaceId":"ws1"},"as":{"scopes":["inbox:write"]},"expect":{"error":{"code":"forbidden","message":"doc.listTree requires docs:read"}}},
+{"do":"execute","operation":"doc.listTree","input":{},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.listTree","input":{"workspaceId":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.listTree","input":{"workspaceId":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.listTree","input":{"workspaceId":"ws1","rootId":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.listTree","input":{"workspaceId":"ws1","rootId":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.listTree","input":{"workspaceId":"ws1","rootId":""},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.listTree","input":{"workspaceId":"ws1","includeDeleted":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.listTree","input":{"workspaceId":"ws1","includeDeleted":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.listTree","input":{"workspaceId":"ws1","includeDeleted":""},"expect":{"error":{"code":"invalid_input"}}}
+]}

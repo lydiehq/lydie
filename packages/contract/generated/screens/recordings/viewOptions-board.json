@@ -1,0 +1,318 @@
+{
+ "name": "board",
+ "about": "a board always has columns",
+ "screen": "viewOptions",
+ "open": "{\"collection\":\"00000000-0000-7000-8000-000000000010\",\"view\":\"00000000-0000-7000-8000-000000000033\"}",
+ "seed": [
+  {
+   "operation": "database.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000010",
+    "title": "Tasks",
+    "titlePropertyId": "00000000-0000-7000-8000-000000000020",
+    "viewId": "00000000-0000-7000-8000-000000000030",
+    "viewType": "table"
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000021",
+    "name": "Status",
+    "type": "status",
+    "config": {
+     "options": [
+      {
+       "name": "Todo",
+       "color": "red",
+       "group": "todo"
+      },
+      {
+       "name": "Doing",
+       "color": "blue",
+       "group": "inProgress"
+      },
+      {
+       "name": "Done",
+       "color": "green",
+       "group": "complete"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000022",
+    "name": "Due",
+    "type": "date",
+    "config": {
+     "range": true
+    }
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000023",
+    "name": "Points",
+    "type": "number",
+    "config": {}
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000025",
+    "name": "Paid",
+    "type": "checkbox",
+    "config": {}
+   }
+  },
+  {
+   "operation": "database.createRow",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000040",
+    "title": "Paint",
+    "values": {
+     "00000000-0000-7000-8000-000000000021": "Todo",
+     "00000000-0000-7000-8000-000000000022": "2027-01-05",
+     "00000000-0000-7000-8000-000000000023": 1,
+     "00000000-0000-7000-8000-000000000025": true
+    }
+   }
+  },
+  {
+   "operation": "database.createRow",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000041",
+    "title": "Plan",
+    "values": {
+     "00000000-0000-7000-8000-000000000021": "Doing",
+     "00000000-0000-7000-8000-000000000022": "2027-01-04",
+     "00000000-0000-7000-8000-000000000023": 3
+    }
+   }
+  },
+  {
+   "operation": "database.createRow",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000042",
+    "title": "Buy",
+    "values": {
+     "00000000-0000-7000-8000-000000000021": "Todo",
+     "00000000-0000-7000-8000-000000000022": "2027-01-06/2027-01-08",
+     "00000000-0000-7000-8000-000000000023": 2
+    }
+   }
+  },
+  {
+   "operation": "database.createView",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000031",
+    "name": "Checklist",
+    "type": "list",
+    "config": {}
+   }
+  },
+  {
+   "operation": "database.createView",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000033",
+    "name": "Board",
+    "type": "board",
+    "config": {
+     "groupBy": {
+      "propertyId": "00000000-0000-7000-8000-000000000021"
+     }
+    }
+   }
+  }
+ ],
+ "context": {
+  "me": "u1",
+  "today": "2027-01-05",
+  "names": {
+   "u1": "Ada"
+  },
+  "canEdit": true,
+  "hosted": false
+ },
+ "version": 1,
+ "start": {
+  "state": {
+   "phase": "ready",
+   "message": null,
+   "title": "View options",
+   "canGoBack": false,
+   "page": {
+    "kind": "all",
+    "filters": [],
+    "canAddFilter": true,
+    "filterNote": null,
+    "sorts": [],
+    "properties": "Properties, 4 shown",
+    "grouping": "Grouped by Status"
+   },
+   "edited": null
+  },
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "openGrouping"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "title"
+      ],
+      "value": "Group"
+     },
+     {
+      "op": "set",
+      "path": [
+       "canGoBack"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "page"
+      ],
+      "value": {
+       "kind": "grouping",
+       "heading": "Columns by",
+       "nothing": null,
+       "properties": [
+        {
+         "id": "00000000-0000-7000-8000-000000000021",
+         "name": "Status",
+         "type": "status",
+         "selected": true
+        },
+        {
+         "id": "00000000-0000-7000-8000-000000000022",
+         "name": "Due",
+         "type": "date",
+         "selected": false
+        },
+        {
+         "id": "00000000-0000-7000-8000-000000000023",
+         "name": "Points",
+         "type": "number",
+         "selected": false
+        },
+        {
+         "id": "00000000-0000-7000-8000-000000000025",
+         "name": "Paid",
+         "type": "checkbox",
+         "selected": false
+        }
+       ],
+       "buckets": [],
+       "directions": [
+        {
+         "id": "asc",
+         "label": "Ascending",
+         "selected": true
+        },
+        {
+         "id": "desc",
+         "label": "Descending",
+         "selected": false
+        }
+       ],
+       "hidesEmpty": false,
+       "groupsHeading": "Columns",
+       "groups": [
+        {
+         "id": "\"Todo\"",
+         "label": "Todo",
+         "type": null,
+         "shown": true,
+         "canToggle": true,
+         "canMoveUp": false,
+         "canMoveDown": true
+        },
+        {
+         "id": "\"Doing\"",
+         "label": "Doing",
+         "type": null,
+         "shown": true,
+         "canToggle": true,
+         "canMoveUp": true,
+         "canMoveDown": true
+        },
+        {
+         "id": "\"Done\"",
+         "label": "Done",
+         "type": null,
+         "shown": true,
+         "canToggle": true,
+         "canMoveUp": true,
+         "canMoveDown": false
+        },
+        {
+         "id": "null",
+         "label": "No Status",
+         "type": null,
+         "shown": false,
+         "canToggle": true,
+         "canMoveUp": false,
+         "canMoveDown": false
+        }
+       ]
+      }
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "toggleEmpty"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "hidesEmpty"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "edited"
+      ],
+      "value": {
+       "canSave": true,
+       "saving": false
+      }
+     }
+    ],
+    "effects": []
+   }
+  }
+ ]
+}

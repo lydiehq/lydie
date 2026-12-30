@@ -1,0 +1,350 @@
+{
+  "about": "Found by the fuzzer, seed 4011695442.",
+  "case": {
+    "definition": "hosted commented",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "table",
+          "content": [
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableHeader",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": [80],
+                    "align": "center"
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph"
+                    }
+                  ]
+                },
+                {
+                  "type": "tableHeader",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": "left"
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableHeader",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph"
+                    }
+                  ]
+                },
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": [80],
+                    "align": "left"
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph"
+                    }
+                  ]
+                },
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 3,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph"
+                    }
+                  ]
+                },
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 2,
+                    "colwidth": [80, 120],
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableHeader",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": "left"
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph"
+                    }
+                  ]
+                },
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": [80, 120],
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph"
+                    }
+                  ]
+                },
+                {
+                  "type": "tableHeader",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 2,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph"
+                    }
+                  ]
+                },
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "colspan": 3,
+                    "rowspan": 2,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "hardBreak",
+          "attrs": {
+            "source": ""
+          }
+        },
+        {
+          "type": "bulletList",
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph"
+                },
+                {
+                  "type": "taskList",
+                  "content": [
+                    {
+                      "type": "taskItem",
+                      "attrs": {
+                        "checked": false
+                      },
+                      "content": [
+                        {
+                          "type": "paragraph"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph"
+                }
+              ]
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph"
+                }
+              ]
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph"
+                },
+                {
+                  "type": "callout",
+                  "attrs": {
+                    "kind": "toggle",
+                    "title": "Title",
+                    "fold": "closed"
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph"
+                    }
+                  ]
+                },
+                {
+                  "type": "embed",
+                  "attrs": {
+                    "target": "Page",
+                    "heading": null,
+                    "blockId": null,
+                    "alias": null
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "open": {
+      "mac": false
+    },
+    "ops": [
+      {
+        "do": "type",
+        "text": "*bTwo wordsx_y"
+      },
+      {
+        "do": "select",
+        "anchor": [35, -1],
+        "head": [35, 0]
+      },
+      {
+        "do": "intent",
+        "intent": {
+          "type": "lineBreak"
+        }
+      },
+      {
+        "do": "deliver",
+        "to": "phone"
+      },
+      {
+        "do": "intent",
+        "intent": {
+          "type": "paste",
+          "text": "https://a.b/c",
+          "html": "<s\nSTYLE=\"white-space:pre;;"
+        }
+      },
+      {
+        "do": "peer",
+        "edit": "wild",
+        "seed": 1537663107
+      },
+      {
+        "do": "intent",
+        "intent": {
+          "type": "split"
+        }
+      },
+      {
+        "do": "comment",
+        "seed": 1674884120
+      },
+      {
+        "do": "type",
+        "text": "https://a.bc x"
+      },
+      {
+        "do": "intent",
+        "intent": {
+          "type": "delete",
+          "direction": "backward",
+          "unit": "character"
+        }
+      },
+      {
+        "do": "focus",
+        "on": true
+      },
+      {
+        "do": "intent",
+        "intent": {
+          "type": "delete",
+          "direction": "backward",
+          "unit": "character"
+        }
+      },
+      {
+        "do": "deliver",
+        "to": "web"
+      },
+      {
+        "do": "type",
+        "text": " "
+      },
+      {
+        "do": "peer",
+        "edit": "type",
+        "seed": 1514342671
+      },
+      {
+        "do": "select",
+        "anchor": [15, 0],
+        "head": [16, -1]
+      },
+      {
+        "do": "presence",
+        "seed": 2087910928
+      }
+    ],
+    "shared": {
+      "client": 4000000000,
+      "unguarded": true,
+      "focused": true
+    }
+  }
+}

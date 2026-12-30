@@ -58,14 +58,16 @@ function folderFiles(page: Page): Promise<Record<string, string>> {
         else out[path] = await (await (handle as FileSystemFileHandle).getFile()).text();
       }
     };
-    // The app replaces files while it saves, so one just listed can be gone when it is read.
+    // The app replaces files while it saves, so one just listed can be gone, or replaced, when it is
+    // read.
     for (let attempt = 1; ; attempt++) {
       try {
         const out: Record<string, string> = {};
         await walk((await workspaces.getDirectoryHandle(record.id)) as Dir, "", out);
         return out;
       } catch (error) {
-        if (attempt >= 20 || (error as DOMException).name !== "NotFoundError") throw error;
+        const { name } = error as DOMException;
+        if (attempt >= 20 || !["NotFoundError", "NotReadableError"].includes(name)) throw error;
       }
     }
   });

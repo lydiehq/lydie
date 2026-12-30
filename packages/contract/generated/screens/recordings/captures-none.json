@@ -1,0 +1,21 @@
+{
+ "name": "none",
+ "about": "nothing was shared",
+ "screen": "captures",
+ "open": "",
+ "context": {
+  "held": []
+ },
+ "seed": [],
+ "version": 1,
+ "start": {
+  "state": {
+   "message": "Nothing is waiting now.",
+   "items": [],
+   "retry": null,
+   "busy": false
+  },
+  "effects": []
+ },
+ "steps": []
+}

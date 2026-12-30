@@ -1,0 +1,36 @@
+{
+  "name": "@lydie/plume-rs",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "test": "bun test --timeout 60000 ./harness/harness.test.ts",
+    "test:cargo": "bun harness/cargo.ts",
+    "test:native": "bun test --timeout 300000 ./harness/native.test.ts ./harness/plume.test.ts ./harness/shared.test.ts ./harness/relay.test.ts && bun harness/host-suite.ts",
+    "test:gate": "bun test ./harness/gate.test.ts",
+    "typecheck": "bun check",
+    "fuzz": "bun harness/fuzz.ts",
+    "fuzz:plume": "bun harness/fuzz-plume.ts",
+    "fuzz:rooms": "bun harness/fuzz-rooms.ts",
+    "fuzz:yjs": "bun harness/fuzz-yjs.ts",
+    "mutants": "bun harness/mutants-cargo.ts",
+    "bench": "bun harness/bench.ts"
+  },
+  "dependencies": {
+    "orderedmap": "^2.1.1",
+    "prosemirror-commands": "1.7.2",
+    "prosemirror-history": "1.5.1",
+    "prosemirror-model": "1.25.13",
+    "prosemirror-schema-list": "1.6.0",
+    "prosemirror-state": "1.4.4",
+    "prosemirror-transform": "1.12.8",
+    "rope-sequence": "^1.3.4"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "lib0": "0.2.120",
+    "typescript": "catalog:",
+    "yjs": "13.6.33"
+  }
+}

@@ -5,8 +5,7 @@
 // when every non-empty value reads as one; anything else is text, so nothing pasted is lost.
 import { COLORS } from "@lydie/contract";
 import type { PropertyConfigInput, PropertyType } from "@lydie/contract";
-
-import { parseBooleanText, parseDateRangeText, parseNumberText } from "./parse.ts";
+import { parseBooleanText, parseDateRangeText, parseNumberText } from "@lydie/contract/collection";
 
 export type Delimiter = "," | ";" | "\t";
 

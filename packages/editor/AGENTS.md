@@ -5,7 +5,8 @@ Licence: MIT.
 
 ## May depend on
 
-`@lydie/markdown`. `client/scripts/check-boundaries.ts` is authoritative and runs in CI. Not
+`@lydie/markdown`, `@lydie/plume` and `@lydie/plume-web` (the shared editing behaviour, see
+"Plume" below). `client/scripts/check-boundaries.ts` is authoritative and runs in CI. Not
 `@lydie/ui`: menus and toolbars are render slots the host fills with `@lydie/ui` components.
 
 ## Rules
@@ -90,7 +91,7 @@ Headless:
   touches are highlighted again, results are cached by language and text, and an unlabelled
   block's language is guessed (highlightAuto) when it is first seen and again `GUESS_DELAY` after
   typing in it pauses, never per key; `code-highlight.test.ts` checks it against a full rebuild),
-  IndentHandler, KeyboardShortcuts, NotionShortcuts, EscapeSelectsBlock, SlashCommands,
+  KeyboardShortcuts, NotionShortcuts, SlashCommands,
   DragFeedback (`drag-feedback.ts`, in place of StarterKit's dropcursor: the drop line,
   `.lydie-drop-indicator` with `data-kind="block" | "inline"`, spans the block's content box,
   not its padded border box; the dragged blocks get `.lydie-drag-source`; beside a block, where a
@@ -102,19 +103,19 @@ Headless:
   drop line and the dimming read (or the block node ProseMirror drags by itself). Never the
   selection: prosemirror-tables turns a selected table into a `CellSelection` whose from/to are
   its last cell's content, so a table dragged by its selection moved only that.
-- Blocks selected as blocks (`block-selection.ts`, Notion's): `BlockSelection`, whole sibling
-  blocks of one parent (`create(doc, from, to, backward?)`; JSON type `blocks`; invisible, so no
-  caret or text highlight), tinted through `.lydie-block-selected` decorations kept in plugin
-  state (rebuilt only when the selection or document changes; a text block selected with Escape,
-  a NodeSelection, gets the tint too). `BlockSelect` (priority 120) binds, while blocks are
-  selected: Shift-ArrowUp/Down grow the selection from its anchor block and shrink it back
-  (also from an Escape-selected block; past the first or last block of a list or other container
-  the container becomes the selected block, `extendBlocks`), ArrowUp/Down select the block next
-  to the head alone, Enter puts the caret at the end of the anchor block, Backspace/Delete remove
+- Blocks selected as blocks (`block-selection.ts`, Notion's): Plume's `BlockSelection`, whole
+  sibling blocks of one parent (`create(doc, from, to, backward?)`; JSON type `plumeBlocks`;
+  invisible, so no caret or text highlight), tinted through `.lydie-block-selected` decorations kept in plugin
+  state (rebuilt only when the selection or document changes; a text block selected as a
+  node, as the drag handle does, gets the tint too). The preset's keys (`PlumeSelectedBlockKeys`, priority 120), while
+  blocks are selected: Shift-ArrowUp/Down grow the selection from its anchor block and shrink it back
+  (also from a block selected as a node; past the first or last block of a list or other container
+  the container becomes the selected block), ArrowUp/Down select the block next
+  to the head alone, Enter and Shift-Enter put the caret at the end of the anchor block, Backspace/Delete, with Mod too, remove
   the blocks (`deleteRange`: a list left empty goes), Tab/Shift-Tab nest and lift selected list
   items and do nothing otherwise, typed text is dropped (none of these may replace the blocks),
   Escape goes to the host. Shift-click with blocks selected reaches to the clicked block
-  (`blocksBetween(doc, a, b)`: the sibling blocks covering a to b; rows, cells and columns stand
+  (the preset's `extendBlocks`; `blocksBetween(doc, a, b)`: the sibling blocks covering a to b; rows, cells and columns stand
   for the block they are in). Mod-d, Mod-Shift-Arrow, copy and paste act on the blocks; the
   handle on one of them drags all. Not yet: blocks of different parents in one selection (an
   area over a paragraph and part of a list takes the whole list), and a collaborator's edit
@@ -162,12 +163,12 @@ Headless:
   edge (toggles included) Backspace and Delete join text to the line shown beside it, never two
   callouts into one or text into a closed toggle's hidden blocks: an empty line after a callout
   goes, a line after one joins its last visible line, the first line of a callout or quote after
-  one is lifted out, Delete before a toggle unwraps it (`callout-edges.ts`, in place of
+  one is lifted out, Delete before a toggle unwraps it (Plume's preset, in place of
   ProseMirror's joinBackward/joinForward, which join the callout with the next one); Tab on blocks right
   after a toggle moves them into it, at the end, and opens it (a toggle nests; a list's first item
   goes in a list of its kind, joining one the toggle ends with; a later item still nests under the
   item above), Shift-Tab on blocks under a toggle's line moves them to just after it
-  (`toggle-indent.ts`; the caret, a selection of sibling blocks or a selected block, anywhere in the
+  (Plume's preset; the caret, a selection of sibling blocks or a selected block, anywhere in the
   line; not in code, math or tables, never a row of columns); ArrowDown/Right at
   the end of a closed toggle's line skip its hidden blocks, and a caret that lands in them (arrowing
   up, closing the toggle it is in) goes to the end of the line. A new toggle with nothing under its
@@ -203,6 +204,8 @@ stacked)`, `STACK_BELOW_REM` (40).
   CellSelection), `tableSize`, `columnAlign`. A column inserted into a table with widths takes its
   neighbour's (`setTableColumnWidths(tr, tablePos, widths)`, internal, sets every cell's
   `colwidth`).
+- Cells selected with the mouse stay selected after the release (`cell-drag.ts`): WebKit tells of its own selection
+  late when the page is busy.
 - Table column widths (`table-resize.ts`, the `TableResize` extension; Notion's): hovering a column
   border (5 px either side) shows `.lydie-table-resize` along it, which a drag moves: that column
   grows or shrinks (`resizeTableColumn(widths, index, dx)`, whole pixels,
@@ -221,8 +224,7 @@ stacked)`, `STACK_BELOW_REM` (40).
   `markActions`, `getActiveBlockType` (the first selected block's kind, which Notion checks in its
   menu), `getBlockTypeLabel` ("Multiple types" when the selection covers blocks of different kinds,
   as Notion's toolbar says, otherwise the active kind's label),
-  `setLinkHref` (ported from v1's formatting-actions), `defaultSlashItems`, `blockRangeOf(state)`
-  (the blocks a block command acts on), `linkContent(suggestion)` (what a `[[`/`+` pick inserts),
+  `setLinkHref` (ported from v1's formatting-actions), `defaultSlashItems`, `linkContent(suggestion)` (what a `[[`/`+` pick inserts),
   `pageSuggestionPluginKey`. Types: `CreateSubPage`; `WikiLinkSuggestion.create` marks the `+`
   menu's "new sub-page" entry.
 
@@ -313,27 +315,58 @@ query)` (replaces the default `/` filter). Renderers get `SuggestionMenuProps`
   final positions, also for mark and attribute steps, which map nothing; the textblocks that
   touches, one position either side): a decoration plugin maps its set and redraws only those,
   instead of walking the whole document per keystroke.
+- `onTextClick`, `onButtonPress` (`@lydie/plume-web`): what a click is, for every handler that opens or acts,
+  here and in plugins.
 - `createSuggestionStore`, `useEditorState` (re-exported from `@tiptap/react`), types `Editor`,
   `JSONContent`, `AnyExtension`.
 - `@lydie/editor/styles.css`: only an `@source` so Tailwind scans the editor's components.
 
 ## Loading and open cost
 
-- Nothing is ever deleted from a shared page to make it fit. y-tiptap deletes what it cannot place, for everyone,
-  unless it has `onInvalidContent`: `Collaboration` always gives it one. Then the rest of the page shows, nothing is
-  written, and the editor is read-only until the page fits; `onFit` is told. `extensions/shared-content.ts` adds what
-  y-tiptap lacks (unknown attributes, text outside any block, a page nothing is left of, the empty line of a container
-  two edits emptied): look at it when y-tiptap is updated. `shared-content.test.ts` has a case for each.
 - `collaboration` needs `loadCollaboration()` first (the Yjs binding is its own chunk);
   `<LydieEditor>` with a Y.Doc waits for it (an `aria-busy` placeholder), so local windows never
   load Yjs. TipTap's drag handle imports y-tiptap too: it is lazy (preloaded at idle).
+- **Nothing is ever deleted from a shared page to make it fit**, as on the phone (`packages/plume-yjs/AGENTS.md`).
+  y-tiptap deletes what it cannot place, for everyone, unless it has `onInvalidContent`: `Collaboration` always gives it one. Then the rest
+  of the page shows, nothing is written, and the editor is read-only until the page fits; `collaboration.onFit` (`collab.onFit` on
+  `LydieEditor`) is told, with the reason, null while updates are missing. `extensions/shared-content.ts` adds what y-tiptap
+  lacks, around its binding's `createDocumentContent`: attributes the schema does not have (it drops them with the next change to the
+  block), text outside any block (it throws), a page nothing is left of, and the empty line a container that two
+  edits emptied is shown with (`emptyLineOf`), which is written once someone types in it. Look at that file when y-tiptap is updated;
+  `shared-content.test.ts` has a case for each.
+- **It has to be in place before y-tiptap sees such a page**: its plugin stands before `ySyncPlugin`, whose view converts the page as it is made. The
+  conversion calls `mergeNextYText`, which joins two texts side by side in a line; with an element embedded in the second it fails halfway, after the
+  first has changed, which starts it again, for ever (the tab hangs).
+- **Two texts in one line stay two.** Two people who begin to type in the same empty line leave one each. y-tiptap joins them, and everyone's
+  letters end up in the wrong place, or there twice; it does so too when blocks change elsewhere on the page. The guard turns the joining off. To y-tiptap such a
+  line reads as if its texts were one, and at the moment it is to be written each letter goes into the text it is in (`keepTextsApart`; the phone's is `writeSeam`).
+  What it writes has to go through y-tiptap's own walk, so that all the line is in gets its new node: one with its old node takes the letter away again.
+  `shared-lines.test.ts` has three people at it in everything a line can be in (`ROUNDS`, `SEED`).
+- **A caret in the line shown in an emptied container is not on the page** (`bareAround`): y-tiptap counts below zero for it, and Yjs throws when that is looked up, here
+  and for everyone who is told of the caret. It is given the container's own place, and shown to others before it. A caret in an empty line stays before what
+  someone else writes in it, as one in a text does.
+  The caret undo brings back is noted by y-tiptap as the change is made, and corrected the same way (`correctUndoCaret`).
+  A caret whose line is gone stays where the line was (`lineEnds`, Plume's `caretWhereLineWas`). y-tiptap would look for a line that says the same: it is not given the old place (`absAnchor`), without which it does not look.
+- **A block that is still on the page keeps its Yjs item** (`kept-blocks.ts`, the same file as the phone's in `packages/plume-yjs`): the elements are put right before y-tiptap compares what blocks say (`_prosemirrorChanged` in
+  `shared-content.ts`), and what arrives late in a line that was written again is carried over. `kept-text.test.ts`.
+- **Selected blocks, cells and nodes stay so when someone else changes the page** (`hold`, `selectedNow`; the phone's is `packages/plume-yjs/src/tree.ts`): y-tiptap makes text of blocks and cells, and
+  selects the next node when a selected one was deleted. In a test, press keys as the browser does: TipTap's `keyboardShortcut` makes each step again, moved by the ones before.
+- **Nothing of ours throws in the middle of a Yjs change** (`safely` in Plume; `surviveErrors`). Yjs calls `beforeAllTransactions` outside its own `try`: an error there leaves
+  the change open, and nothing typed is sent from then on, with nothing on screen to say so. An error costs the caret its place, or has the page read or written once more; a
+  page that still cannot be shown is locked. A new hook, observer or callback goes in `safely`. What it catches is logged as "plume: ...", which is a fault: the random
+  checks fail on it, and `shared-lines.test.ts` plants an error at every place there is.
+- No node may be in the page twice as one object: y-tiptap takes one for the other, and what someone else types there at the same time is lost.
+  A command that repeats content inserts Plume's `copyOf` it, and so does what is dragged or pasted (`extensions/separate-copies.ts`, for a drag
+  with Alt). `separate-copies.test.ts` has every way there is; add one there with a new command that puts in something the page or a constant holds.
+- An empty or half-loaded copy never writes over shared content: y-tiptap writes no empty page until
+  a view update has shown it content. The content an editor opened with does not count there, so
+  `Collaboration` (`collaboration.ts`) writes a first change that empties the page itself, unless
+  the fragment has no children (nothing has arrived).
 - Every lazily loaded chunk (the Yjs binding, the drag handle, KaTeX, the code grammars) is a
   `lazyChunk(load)` (`lazy-chunk.ts`: idle, loading, ready or failed, with `subscribe`): a failed
   load is never cached, the next `load()` tries again. The Yjs binding failing shows "Try again"
   in place of the placeholder; the drag handle is left out and retried by the next editor; math
   keeps its source and retries on the next change; grammars retry when the next editor opens.
-- A command that repeats content inserts `copyOf` it (`extensions/copy-of.ts`): with one node object in two places
-  y-tiptap takes one for the other, and what someone else types there at the same time is lost.
 - The view is created empty; the content goes in after `EditorContent` has installed the node views
   (a layout effect, before the host's `onCreate`), with `addToHistory: false` and `preventUpdate`:
   TipTap re-sets node views on mount and ProseMirror redraws everything when they change.
@@ -361,6 +394,31 @@ query)` (replaces the default `/` filter). Renderers get `SuggestionMenuProps`
   classes) after its input; the input lies on the mark, invisible, and `editor-content.css`
   draws the mark from `:checked`.
 
+## Plume
+
+The typing rules, most keys and most editing commands are not TipTap's: they are `@lydie/plume`'s
+`lydiePreset`, the same definitions the phone's native editor runs, installed by
+`@lydie/plume-web` (`extensions/plume.ts`; what moved, what did not and why is in
+`MIGRATION.md`). `editorPreset(schema)` is `lydiePreset(schema, { fold: "editor", mac, blocks })`:
+folds written `open`/`closed`, and the web's whole-table `CellSelection` handed to it, so Mod-d,
+Mod-Shift-Arrow and Tab act on it and keep it. `@lydie/plume-lydie` is what this package's own
+views and mouse handling share with it (labels, `parseWikiLink`, `closedEnds`, `headingAsLine`). `toPlume` takes the
+rules, bindings and commands that moved out of TipTap's own extensions. The key routers
+(`PlumeSimpleKeys`, `PlumeNotionKeys`, `PlumeBlockKeys`, `PlumeLinkKey` with `onOpenLink`,
+`PlumeRuleKeys`) hand a key to the preset at the place in TipTap's order the bindings they
+replace had, so menus, block selection and tables still get keys first; the preset's own plugin
+is last and takes typed text and plain-text paste, after TipTap's paste handlers. `Plume`'s
+options `onOpenWikiLink` and `onOpenLink` answer the preset's requests (Mod-Enter beside a wiki
+link, Mod-k). The preset's plugins end the document in an empty paragraph (StarterKit's
+TrailingNode is off) and keep the caret out of a closed toggle's hidden blocks.
+`plumeCommand(name, args)` is a preset command as a TipTap command (`toggleBold`, `undo`,
+`turnInto`, `duplicateBlock`, `moveBlock`, `activateBlock`, the insert commands and more are
+these). `turn-into.ts` keeps the menu's labels, `isToggle` and `TOGGLE_KIND`; its functions are
+the preset's. `editorFormat(editor)` is the preset's format state (marks covering the whole
+selection, block, containers, tracked commands), read once per state; `markActions` and the
+H4/H5 actions read it. A change to a moved behaviour goes in `@lydie/plume`, never back into a
+TipTap extension here.
+
 ## Input rules and shortcuts
 
 TipTap defaults as in v1 (`#`, `-`, `1.`, `[ ]`, `>`, ` ``` `, `---`, `**`, `*`, `~~`, `` ` ``,
@@ -369,7 +427,7 @@ embed, `$x$` → mathInline (Pandoc rule: no space inside the dollars), `$$ ` �
 footnoteReference (not at block start), `[^1]: ` → footnoteDefinition, `:::name ` → directive.
 Tab/Shift-Tab nest/lift list and task items or insert/remove a tab (v1 indent handler); Shift-Tab with
 nothing to outdent returns false, so a host extension (or the browser) takes it. On a selected node
-(Escape, a click on an image, the drag handle) Tab never types over it (LYD-378): a list or task
+(a click on an image, the drag handle) Tab never types over it (LYD-378): a list or task
 item indents (Shift-Tab outdents) and stays selected, an inline node gets the tab after it, any
 other block is left alone (Shift-Tab passes to the host) unless a toggle takes it (Toggles, above); a selected table (all its cells, as
 prosemirror-tables makes it) puts the caret in its first cell. Mod-k calls
@@ -379,8 +437,9 @@ clicked wiki link, inline math), End/Home/PageUp/PageDown, Up/Down and modified 
 collapse to the side they head to (the far side with Shift) and then let the browser move: the
 browser alone kept the node selected, so typing replaced it (`keyboard-shortcuts.ts`).
 
-Below a container's last block there is always somewhere to type, as in Notion (`caret-below.ts`,
-priority 115, ahead of the table, code block, math and toggle bindings). A table, code or math
+Below a container's last block there is always somewhere to type, as in Notion (the
+preset's, asked at priority 115, ahead of the table, code block, math and toggle bindings;
+`caret-below.ts` has the click). A table, code or math
 block, atom (embed, image, divider) or folded callout ends in no line that Enter leads out of, so
 ArrowDown or ArrowRight out of it, when it is the last block of a toggle, callout, quote, column,
 list item, footnote, directive or table cell, stops in an empty paragraph added at the container's
@@ -403,12 +462,13 @@ Notion's shortcuts (`notion-shortcuts.ts`, priority 110, above TipTap's own bind
   (`onOpenWikiLink`), else folds/unfolds the foldable callout around it; never a hard break
   (Shift-Enter is), so it is always handled. Mod-d duplicates the block(s) below and moves into the
   copy; Mod-Shift-ArrowUp/Down move the block within its parent (a list item's first paragraph
-  stands for the item; a selected table, all its cells, is the table: `blockRangeOf`); Mod-Alt-t opens all foldable callouts, or closes all when any is open;
+  stands for the item; a selected table, all its cells, is the table, and blocks selected as
+  blocks stay selected); Mod-Alt-t opens all foldable callouts, or closes all when any is open;
   Mod-a selects the block's text, then (second press, empty block) the document.
-- Escape (`EscapeSelectsBlock`, priority 10 so suggestion menus and the links plugin get it first)
-  selects the top-level block as a NodeSelection; with one already selected (a top-level table:
-  all its cells, `wholeTable` in `table-tools.ts`) it returns false.
-  Typing over a selected container block appends to its end instead of replacing it.
+- Escape (the preset's, routed at priority 10 so suggestion menus and the links plugin get it
+  first) selects the top-level block, a table too, as a `BlockSelection`; with blocks
+  already selected it returns false. Typing with a block selected does
+  nothing (the preset's, `plume-web`).
 - Typing: `" ` (and `“ `) → blockquote besides `> `; `~s~` → strike besides `~~s~~` (no space
   inside the tildes); `[] ` → to-do is TipTap's own rule.
 - `+` menu (`wiki-link-suggestion.ts`, with `createSubPage`): at the block start or after a space,
@@ -416,7 +476,9 @@ Notion's shortcuts (`notion-shortcuts.ts`, priority 110, above TipTap's own bind
   sub-page" (`create: true`, calls `createSubPage(query)` and inserts the link when it resolves,
   position mapped meanwhile), then `searchDocuments` hits.
 - `insertSubPage(title)` (command, with `createSubPage`): the same new sub-page and link at the
-  caret, for a host's `/` menu item; false outside paragraphs and headings.
+  caret, for a host's `/` menu item; false outside paragraphs and headings. It and Mod-Alt-9 are
+  the preset's: they ask for the page as a request, which `plume.ts` answers with the link (the
+  command `respond`).
 
 ## Columns
 
@@ -459,6 +521,16 @@ dragging blocks with the handle beside another block:
 
 ## Tests
 
+`bun run test:e2e` (`BROWSER=webkit` for the other engine) replays the phone's recordings
+(`packages/plume-lydie/conformance`) in this editor in a real browser, every extension of this package
+around the preset, and compares document, selection and toolbar with the engine after each step. A
+difference passes only if `e2e/ledger.json` has it with a reason (`accepted`, or `toFix` when one side is to
+change) or `plume-web/e2e/ledger.json` (what prosemirror-view does in any editor), and an entry that no longer
+differs fails too. Compositions left open and autocorrections run in Chromium only, whose input method DevTools
+can drive. `e2e/shared.e2e.ts` has two tabs on one shared page (`e2e/room.tsx`), and `e2e/mouse.e2e.ts` a real mouse:
+drags, clicks, cells, links and the block handle. Extensions the app's plugins add (links, mentions,
+threads, vim, file drop) are not in it.
+
 `bun test`; `extensions/notion-shortcuts.test.ts` (every Notion key and typing rule; presses keys
 through `handleKeyDown`, since TipTap's `keyboardShortcut` command keeps only document steps, not
 selection changes, and always returns true); `test/setup.ts` (preloaded via `bunfig.toml`) registers happy-dom, which is enough for
@@ -469,14 +541,18 @@ toggle's, list item's, to-do's or quote's line, through `view.pasteHTML`, which 
 props), `extensions/indent-handler.test.ts` (Tab and
 Shift-Tab on a selected block of every kind never remove it), `extensions/toggle-indent.test.ts` (Tab into
 and Shift-Tab out of toggles, Notion's Enter-Backspace-Tab flow), `extensions/callout-edges.test.ts`
-(Backspace and Delete across a callout's edge), `react/LydieEditor.test.tsx` (mount, update,
+(Backspace and Delete across a callout's edge), `extensions/shared-content.test.ts` (content the editor cannot place), `extensions/collaboration.test.tsx` (a shared
+page emptied by its first change, and one whose text has not arrived), `extensions/plume.test.ts` (the preset's keys,
+rules and paste getting past TipTap's own handlers, what it does as TipTap did, and each known
+difference left, as `it.failing` asserting what TipTap did), `react/LydieEditor.test.tsx` (mount, update,
 controlled content, editable, Yjs, the drag handle on an editor useEditor destroyed before its
 effects ran (LYD-651), the drag handle after a drop and which block it is on, with
 stubbed block boxes and `posAtCoords`, its `+`), `react/block-handle.test.ts` (headless: what the
 `+` adds where, which blocks a selection drags), `extensions/columns.test.ts` (insert, drop beside, move out,
 refusals, undo, HTML round trip, and `handleDrop` with stubbed block boxes since happy-dom has no
 layout), `extensions/block-selection.test.ts` (selected blocks and the keys, that no key replaces them,
-mapping and undo, which blocks an area touches, with stubbed boxes), `extensions/drop-target.test.ts` (where a drop between blocks lands: halves, levels by how
+mapping and undo, which blocks an area touches, with stubbed boxes), `clipboard-html.test.ts` (every node and
+mark through `@lydie/plume/html`, the phone's clipboard, and this schema's HTML, both ways), `extensions/drop-target.test.ts` (where a drop between blocks lands: halves, levels by how
 far right, lists split and items wrapped, also with stubbed boxes), `extensions/column-layout.test.ts` (zones and widths), `extensions/column-resize.test.ts`
 (the resize bar from the keyboard, with real keydown events on an editor mounted in the document;
 stacking in a narrow editor). Note: TipTap 3 runs input-rule handlers after the typed character

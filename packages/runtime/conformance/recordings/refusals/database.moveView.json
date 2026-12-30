@@ -1,0 +1,18 @@
+{"name":"database.moveView: refused","mode":"local","seed":"workspace","steps":[
+{"do":"execute","operation":"database.moveView","input":{"id":"00000000-0000-7000-8000-000000000248","afterId":"00000000-0000-7000-8000-000000000094"},"expect":{"error":{"code":"invalid_input","message":"afterId 00000000-0000-7000-8000-000000000094 is not in this database"}}},
+{"do":"execute","operation":"database.moveView","input":{"id":"00000000-0000-7000-8000-000000000248","beforeId":"00000000-0000-7000-8000-000000000107"},"as":{"scopes":["docs:read"]},"expect":{"error":{"code":"forbidden","message":"database.moveView requires docs:write"}}},
+{"do":"execute","operation":"database.moveView","input":{"beforeId":"00000000-0000-7000-8000-000000000107"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.moveView","input":{"id":null,"beforeId":"00000000-0000-7000-8000-000000000107"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.moveView","input":{"id":7,"beforeId":"00000000-0000-7000-8000-000000000107"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.moveView","input":{"id":"00000000-0000-7000-8000-000000000248","beforeId":"00000000-0000-7000-8000-000000000107","afterId":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.moveView","input":{"id":"00000000-0000-7000-8000-000000000248","beforeId":"00000000-0000-7000-8000-000000000107","afterId":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.moveView","input":{"id":"00000000-0000-7000-8000-000000000248","beforeId":"00000000-0000-7000-8000-000000000107","afterId":""},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.moveView","input":{"id":"00000000-0000-7000-8000-000000000248","beforeId":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.moveView","input":{"id":"00000000-0000-7000-8000-000000000248","beforeId":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.moveView","input":{"id":"00000000-0000-7000-8000-000000000248","beforeId":""},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.moveView","input":{"id":"00000000-0000-7000-8000-000000000248","beforeId":"00000000-0000-7000-8000-000000000107","sortKey":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.moveView","input":{"id":"00000000-0000-7000-8000-000000000248","beforeId":"00000000-0000-7000-8000-000000000107","sortKey":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.moveView","input":{"id":"00000000-0000-7000-8000-000000000248","beforeId":"00000000-0000-7000-8000-000000000107","sortKey":""},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.moveView","input":{"id":"00000000-0000-7000-8000-ffffffffffff","beforeId":"00000000-0000-7000-8000-000000000107"},"expect":{"error":{"code":"not_found","message":"Database view 00000000-0000-7000-8000-ffffffffffff not found"}}},
+{"do":"execute","operation":"database.moveView","input":{"id":"00000000-0000-7000-8000-000000000248","beforeId":"00000000-0000-7000-8000-ffffffffffff"},"expect":{"error":{"code":"invalid_input","message":"beforeId 00000000-0000-7000-8000-ffffffffffff is not in this database"}}}
+]}

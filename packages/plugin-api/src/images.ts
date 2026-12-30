@@ -39,7 +39,7 @@ const loaders = new WeakMap<Attachments, ImageLoader>();
 export function imageLoaderFor(attachments: Attachments): ImageLoader {
   let loader = loaders.get(attachments);
   if (loader) return loader;
-  const proxied = new Map<string, { url: string | null; at: number }>();
+  const proxied = new Map<string, { url: string; at: number }>();
   const pending = new Map<string, Promise<string | null>>();
   const remote = (url: string): Promise<string | null> => {
     const ask = attachments.remoteImageUrl;
@@ -48,7 +48,8 @@ export function imageLoaderFor(attachments: Attachments): ImageLoader {
     if (!answer) {
       answer = ask.call(attachments, url).then(
         (made) => {
-          proxied.set(url, { url: made, at: Date.now() });
+          // None may only mean offline: the next view asks again.
+          if (made) proxied.set(url, { url: made, at: Date.now() });
           return made;
         },
         () => null,

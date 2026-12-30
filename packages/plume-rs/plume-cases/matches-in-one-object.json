@@ -1,0 +1,40 @@
+{
+  "about": "Two matches inside one inline object are at one place, take one id after an edit, and are both the current one.",
+  "case": {
+    "definition": "lydie",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "content": [
+            {
+              "type": "mathInline",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "helloHELLO"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "open": {
+      "mac": true
+    },
+    "ops": [
+      {
+        "do": "find",
+        "ask": {
+          "query": "HELLO"
+        }
+      },
+      {
+        "do": "compose",
+        "texts": ["か"]
+      }
+    ]
+  }
+}

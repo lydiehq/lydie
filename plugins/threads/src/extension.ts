@@ -3,8 +3,20 @@ import type { ThreadAnchor, ThreadKind } from "@lydie/plugin-api";
 // View state only. Threads arrive in meta-only transactions (nothing is saved or synced by
 // this), and a passage follows edits through the transaction's mapping; a thread whose passage
 // is not known (new, or its text was replaced wholesale) is looked up again by its quote.
-import { Decoration, DecorationSet, Extension, Plugin, PluginKey } from "@lydie/plugin-api/editor";
-import type { EditorState, ProseMirrorNode, Transaction } from "@lydie/plugin-api/editor";
+import {
+  Decoration,
+  DecorationSet,
+  Extension,
+  onTextClick,
+  Plugin,
+  PluginKey,
+} from "@lydie/plugin-api/editor";
+import type {
+  EditorState,
+  EditorView,
+  ProseMirrorNode,
+  Transaction,
+} from "@lydie/plugin-api/editor";
 
 import { docText, rangeOf } from "./text.ts";
 import type { DocText, Range } from "./text.ts";
@@ -92,12 +104,7 @@ export const NO_FOCUS: Focus = EMPTY.focus;
 
 export const activeOf = (focus: Focus) => (focus.kind === "open" ? focus.id : null);
 
-function nextFocus(
-  previous: Focus,
-  meta: ThreadsMeta | undefined,
-  tr: Transaction,
-  threads: readonly Marked[],
-): Focus {
+function nextFocus(previous: Focus, meta: ThreadsMeta | undefined, tr: Transaction): Focus {
   let focus = previous;
   if (meta?.draft) focus = meta.draft;
   else if (meta?.closeDraft !== undefined) {
@@ -110,10 +117,6 @@ function nextFocus(
     const from = tr.mapping.map(focus.range.from, 1);
     const to = tr.mapping.map(focus.range.to, -1);
     focus = { ...focus, range: from < to ? { from, to } : null };
-  }
-  if (focus.kind === "open") {
-    const id = focus.id;
-    if (!threads.some((t) => t.id === id)) return NO_FOCUS;
   }
   return focus;
 }
@@ -158,7 +161,7 @@ export function applyThreads(
     if (range) ranges.set(thread.id, range);
     else missing.add(thread.id);
   }
-  const state = { threads, ranges, focus: nextFocus(previous.focus, meta, tr, threads) };
+  const state = { threads, ranges, focus: nextFocus(previous.focus, meta, tr) };
   return { ...state, missing, decorations: decorate(doc, state) };
 }
 
@@ -194,7 +197,7 @@ export const ThreadsExtension = Extension.create({
           decorations: (state) => threadsKey.getState(state)?.decorations,
           // A click on a passage opens its thread; a click elsewhere closes the open one (a
           // draft stays). The click still places the cursor.
-          handleClick(view, pos) {
+          handleClick: onTextClick((view: EditorView, pos: number, _event: MouseEvent) => {
             const state = threadsState(view.state);
             const id = threadAt(state, pos);
             if (id !== activeOf(state.focus)) {
@@ -202,7 +205,7 @@ export const ThreadsExtension = Extension.create({
               view.dispatch(view.state.tr.setMeta(threadsKey, meta).setMeta("addToHistory", false));
             }
             return false;
-          },
+          }),
         },
       }),
     ];

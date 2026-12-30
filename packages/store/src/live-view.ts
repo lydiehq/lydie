@@ -2,15 +2,8 @@
 // when documents or the database's schema or views change, and keeps unchanged rows and groups as
 // the same objects, so `memo` row components skip re-rendering.
 import { ViewConfig, ViewWindow } from "@lydie/contract";
-import type {
-  ViewConfigInput,
-  ViewGroup,
-  ViewResult,
-  ViewRow,
-  ViewSummaries,
-  ViewType,
-  ViewWindowInput,
-} from "@lydie/contract";
+import type { ViewResult, ViewRow, ViewType } from "@lydie/contract";
+import type { ViewItem, ViewParams } from "@lydie/contract/collection";
 import { viewQueryOf } from "@lydie/runtime";
 import type { ViewQuery } from "@lydie/runtime";
 import type { CommonPowerSyncDatabase } from "@powersync/common";
@@ -26,35 +19,6 @@ import {
 } from "./rows.ts";
 import type { LiveQuery, LiveState } from "./store.ts";
 import { runViewQuery } from "./views.ts";
-
-export type ViewParams = {
-  databaseId: string;
-  // A saved view; default the database's first view.
-  viewId?: string;
-  // Ad-hoc changes over the saved view (an unsaved filter, a search, another type).
-  view?: { type?: ViewType; config?: Partial<ViewConfigInput> };
-  window?: ViewWindowInput;
-  // The signed-in user's id, for "me" filters.
-  me?: string | null;
-  // The user's local date (YYYY-MM-DD) for relative date filters; default the device's.
-  today?: string;
-  // Also compute the view's summaries (on the meta item, and on each group when grouped once).
-  aggregates?: boolean;
-};
-
-// What a live view holds, flattened so it fits a plain live query: the window's rows in order,
-// then every group header, then one meta item with the total (and the summaries, when asked for).
-export type ViewItem =
-  | { kind: "row"; key: string; row: ViewRow }
-  | { kind: "group"; key: string; group: ViewGroup }
-  | {
-      kind: "meta";
-      key: "meta";
-      total: number;
-      offset: number;
-      viewType: ViewType;
-      summaries?: ViewSummaries;
-    };
 
 export type LiveView = LiveQuery<ViewItem> & {
   // The same data as a ViewResult (rows keep their identity), or null while loading.
@@ -113,6 +77,7 @@ export function createViews(db: CommonPowerSyncDatabase) {
         {
           config,
           window: ViewWindow.parse(params.window ?? {}),
+          ...(params.rowId ? { rowId: params.rowId } : {}),
           me: params.me ?? null,
           now: new Date().toISOString(),
           today: params.today ?? localToday(),

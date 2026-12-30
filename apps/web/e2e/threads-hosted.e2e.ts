@@ -1,7 +1,7 @@
 // Comments on a hosted page, for someone who may comment but not edit: they see the
 // note an agent or a colleague left, and start a comment from the selection toolbar of a
 // read-only editor. The workspace is set up through the API; the guest uses a real browser.
-// Skipped with a message when the stack is down. Run: `bun run test:e2e:threads:hosted`.
+// Fails when the stack is down. Run: `bun run test:e2e:threads:hosted`.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import type { Browser, BrowserContext, Page } from "playwright";
@@ -10,8 +10,7 @@ import { activeEditor, launch, until } from "./helpers.ts";
 import { CORE_URL, coreIsUp, startSettingsServer } from "./settings-server.ts";
 import type { SettingsServer } from "./settings-server.ts";
 
-const up = await coreIsUp();
-if (!up) console.warn(`[threads-hosted.e2e] skipped: the hosted API at ${CORE_URL} is not running`);
+if (!(await coreIsUp())) throw new Error(`The hosted API at ${CORE_URL} is not running: start it`);
 
 const PASSWORD = "password1234";
 const run = Date.now().toString(36);
@@ -47,7 +46,6 @@ async function createUser(name: string): Promise<User> {
 }
 
 beforeAll(async () => {
-  if (!up) return;
   server = await startSettingsServer();
   browser = await launch();
 });
@@ -108,7 +106,7 @@ async function select(page: Page, text: string) {
   await page.mouse.up();
 }
 
-describe.skipIf(!up)("notes and comments, hosted", () => {
+describe("notes and comments, hosted", () => {
   test("a guest with comment access reads a note and comments without editing", async () => {
     const owner = await createUser("owner");
     const guest = await createUser("guest");
@@ -154,7 +152,7 @@ describe.skipIf(!up)("notes and comments, hosted", () => {
     await comment.click();
     const draft = page.getByRole("region", { name: "New comment" });
     await draft.getByRole("textbox", { name: "Comment" }).fill("Which peer exactly?");
-    await draft.getByRole("button", { name: "Add comment" }).click();
+    await draft.getByRole("button", { name: "Comment", exact: true }).click();
     await editor.locator("[data-thread][data-thread-kind=comment]").waitFor({ timeout: 20_000 });
     await page.screenshot({ path: "/tmp/lydie-threads-hosted-guest.png" });
 

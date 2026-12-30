@@ -7,7 +7,7 @@ Runs under Bun (`src/main.ts`, `bin: lydie`). Licence: AGPL-3.0-only.
 ## May depend on
 
 `@lydie/contract`, `@lydie/runtime`, `@lydie/store`, `@lydie/bridge-fs`, `@lydie/mcp-local` (for
-`lydie mcp`). `client/scripts/check-boundaries.ts` is authoritative.
+`lydie mcp`). `scripts/check-boundaries.ts` is authoritative.
 
 ## Usage
 

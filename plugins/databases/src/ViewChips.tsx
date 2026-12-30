@@ -4,8 +4,25 @@
 // nested groups show as one "Advanced filter" chip. Sorting and grouping are not chips: they are
 // in the toolbar's Display menu and show in the view itself (a column's arrow, the group lines).
 // The toolbar's "Filter" menu (and `F`) adds a filter by property or by a value's name.
-import { optionsOf, TypeIcon } from "@lydie/plugin-api/databases";
-import type { DatabaseProperty, FilterCondition } from "@lydie/plugin-api/databases";
+import {
+  addChip,
+  chipOperatorOf,
+  chipOperators,
+  defaultCondition,
+  defaultValue,
+  filterChips,
+  isMultiValueType,
+  needsValue,
+  optionsOf,
+  removeChip,
+  replaceChip,
+  toRoot,
+  TypeIcon,
+  valuesOf,
+  withChipOperator,
+  withValues,
+} from "@lydie/plugin-api/databases";
+import type { DatabaseProperty, FilterChip, FilterCondition } from "@lydie/plugin-api/databases";
 import {
   AddRegular,
   Button,
@@ -18,21 +35,7 @@ import {
 import { useState } from "react";
 import type { ReactNode } from "react";
 
-import {
-  addChip,
-  chipOperatorOf,
-  chipOperators,
-  filterChips,
-  isMultiValueType,
-  removeChip,
-  replaceChip,
-  valuesOf,
-  withChipOperator,
-  withValues,
-} from "./chips-model.ts";
-import type { FilterChip } from "./chips-model.ts";
 import { useViewContext } from "./context.tsx";
-import { defaultCondition, defaultValue, needsValue, toRoot } from "./filter-model.ts";
 import { samePopover, useFilterUi } from "./filter-ui.tsx";
 import type { FilterPopover } from "./filter-ui.tsx";
 import { FilterBuilder, ValueInput } from "./FilterBuilder.tsx";

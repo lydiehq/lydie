@@ -47,6 +47,7 @@ export function nodeVaultFiles(root: string, options: NodeVaultFilesOptions = {}
     }
   };
   return {
+    platform: process.platform,
     async stat(path) {
       try {
         const info = await lstat(abs(path), { bigint: true });
@@ -307,7 +308,7 @@ export async function resolveInside(
   relativePath: string,
   { followLast = true }: { followLast?: boolean } = {},
 ): Promise<string | null> {
-  if (!isPlainRelativePath(relativePath)) return null;
+  if (!isPlainRelativePath(relativePath, process.platform)) return null;
   const parts = relativePath.split("/");
   const last = followLast ? null : parts.pop()!;
   const missing: string[] = [];

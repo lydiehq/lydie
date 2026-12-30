@@ -6,7 +6,7 @@ AGPL-3.0-only.
 
 ## May depend on
 
-Internal packages per `client/scripts/check-boundaries.ts` (authoritative, runs in CI): it is a
+Internal packages per `scripts/check-boundaries.ts` (authoritative, runs in CI): it is a
 composition root.
 
 ## Composition (`src/compose.ts`, the only place that decides)
@@ -309,7 +309,7 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
   once mounted. The marketing site no longer frames it (it mounts the try-out instead).
   `frame-ancestors 'self' https://lydie.co http://localhost:4300` is part of the app's CSP.
 - `?seed=large` (dev, and builds with `VITE_LYDIE_SEED=1`): opens the workspace `bench` and, while
-  its folder is empty, seeds a database in memory with `client/scripts/seed` (10k notes, a folder
+  its folder is empty, seeds a database in memory with `scripts/seed` (10k notes, a folder
   with 5k children, a 2k-block document) and writes it into the folder (`writeFolderFrom`) before
   it is indexed.
 - `/playground` (dev only): the design-system and editor playground.
@@ -390,6 +390,10 @@ images); folder and browser workspaces keep the header's `https:`, since there i
   opens the app. `BROWSER=webkit|firefox` runs
   the same suite in another engine (`bunx playwright install webkit firefox` once). Each test uses
   a fresh on-disk profile (WebKit only offers OPFS to persistent profiles).
+- `bun run test:e2e:screens`: the recordings of the shared screens (`packages/contract/src/screens`) on the real shell, for each
+  screen with a `Reading` in `e2e/screens/` (the trash, search, signing in, deleting the account, comments). The page is a window over a remote backend; the store, its seed and
+  what is held or fails are the recording's (`scripts/screens/harness.ts`), in the test.
+  Recordings altered in one place are played too, and each has to be caught.
 - `bun run test:perf`: `e2e/perf.e2e.ts` against the seeded workspace in a reused profile on a
   fixed port (`LYDIE_PERF_PORT`, default 5197); writes `/tmp/lydie-web-perf.json`.
 - `bun e2e/playground.ts [url]`: the old playground smoke check against a running dev server.

@@ -19,9 +19,11 @@ import {
   EditorPopover,
   isEditableType,
   isStoredType,
+  layoutOfPage,
   OptionList,
   PAGE_TYPES,
   pageRowViewParams,
+  placeProperties,
   PropertyEditor,
   PropertyValueView,
   relatedRows,
@@ -58,7 +60,7 @@ import type { ReactNode } from "react";
 
 import { adoptedProperty, canAdopt, NEW_PROPERTY_TYPES, strayEntries } from "./collection.ts";
 import { freeKey, initialValue, pageProperty, retype } from "./infer.ts";
-import { LayoutButton, layoutOfPage, placeProperties } from "./Layouts.tsx";
+import { LayoutButton } from "./Layouts.tsx";
 import { MoveToCollection, notifyFailure, TYPES_KEY } from "./MoveToCollection.tsx";
 import { PropertyForm } from "./PropertyForm.tsx";
 import {

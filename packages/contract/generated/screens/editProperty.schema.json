@@ -1,0 +1,643 @@
+{
+  "title": "editProperty",
+  "version": 1,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "state": {
+      "$ref": "#/$defs/EditPropertyState"
+    },
+    "action": {
+      "$ref": "#/$defs/EditPropertyAction"
+    },
+    "effect": {
+      "$ref": "#/$defs/EditPropertyEffect"
+    }
+  },
+  "required": [
+    "state",
+    "action",
+    "effect"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "EditPropertyState": {
+      "type": "object",
+      "properties": {
+        "phase": {
+          "$ref": "#/$defs/SheetPhase"
+        },
+        "message": {
+          "default": null,
+          "description": "Why there is nothing: gone and failed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "editor": {
+          "default": null,
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EditPropertyEditor"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "phase",
+        "message",
+        "title",
+        "editor"
+      ],
+      "additionalProperties": false
+    },
+    "SheetPhase": {
+      "type": "string",
+      "enum": [
+        "loading",
+        "ready",
+        "gone",
+        "failed"
+      ]
+    },
+    "EditPropertyEditor": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "choices"
+            },
+            "placeholder": {
+              "type": "string"
+            },
+            "choices": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/EditPropertyChoice"
+              }
+            },
+            "create": {
+              "default": null,
+              "description": "What the button says that makes a choice of the text.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "note": {
+              "default": null,
+              "description": "Where there is nothing to pick.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "other": {
+              "default": null,
+              "description": "What the button says that offers more pages, or fewer.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "placeholder",
+            "choices",
+            "create",
+            "note",
+            "other"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "date"
+            },
+            "from": {
+              "default": null,
+              "description": "YYYY-MM-DD.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "to": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "today": {
+              "type": "string"
+            },
+            "end": {
+              "default": null,
+              "description": "Of a range, the end that a tapped day sets.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/EditPropertyEnd"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "times": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/EditPropertyTime"
+              }
+            },
+            "note": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "ranged": {
+              "default": null,
+              "description": "Null: it cannot have an end.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "canClear": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "from",
+            "to",
+            "today",
+            "end",
+            "times",
+            "note",
+            "ranged",
+            "canClear"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "text"
+            },
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "$ref": "#/$defs/PropertyType"
+            }
+          },
+          "required": [
+            "kind",
+            "text",
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "none"
+            },
+            "note": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "note"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "EditPropertyChoice": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "color": {
+          "default": null,
+          "description": "An option, drawn as a chip of this colour.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Color"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "selected": {
+          "type": "boolean"
+        },
+        "heading": {
+          "default": null,
+          "description": "Over the first of a group.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "color",
+        "selected",
+        "heading"
+      ],
+      "additionalProperties": false
+    },
+    "Color": {
+      "type": "string",
+      "enum": [
+        "default",
+        "gray",
+        "brown",
+        "orange",
+        "yellow",
+        "green",
+        "blue",
+        "purple",
+        "pink",
+        "red"
+      ]
+    },
+    "EditPropertyEnd": {
+      "type": "string",
+      "enum": [
+        "start",
+        "end"
+      ]
+    },
+    "EditPropertyTime": {
+      "type": "object",
+      "properties": {
+        "end": {
+          "$ref": "#/$defs/EditPropertyEnd"
+        },
+        "label": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Off until there is a day."
+        }
+      },
+      "required": [
+        "end",
+        "label",
+        "text",
+        "enabled"
+      ],
+      "additionalProperties": false
+    },
+    "PropertyType": {
+      "type": "string",
+      "enum": [
+        "title",
+        "text",
+        "number",
+        "select",
+        "multiSelect",
+        "status",
+        "date",
+        "checkbox",
+        "url",
+        "email",
+        "phone",
+        "person",
+        "files",
+        "relation",
+        "rollup",
+        "formula",
+        "uniqueId",
+        "createdTime",
+        "updatedTime",
+        "createdBy",
+        "updatedBy",
+        "button"
+      ]
+    },
+    "EditPropertyAction": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "search"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "pickChoice"
+            },
+            "choice": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "choice"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "createChoice"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "toggleOther"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "pickDay"
+            },
+            "day": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "day"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "pickToday"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "pickEnd"
+            },
+            "end": {
+              "$ref": "#/$defs/EditPropertyEnd"
+            }
+          },
+          "required": [
+            "type",
+            "end"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "typeTime"
+            },
+            "end": {
+              "$ref": "#/$defs/EditPropertyEnd"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "end",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "setRanged"
+            },
+            "on": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "on"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "clear"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "writeText"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "additionalProperties": false,
+          "description": "As the field is left, or the sheet closes."
+        }
+      ]
+    },
+    "EditPropertyEffect": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "close"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false,
+          "description": "It is written. What was refused stays, to pick again."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "toast"
+            },
+            "style": {
+              "$ref": "#/$defs/ToastStyle"
+            },
+            "message": {
+              "type": "string"
+            },
+            "detail": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "undo": {
+              "default": null,
+              "description": "A button that takes it back: the action `undoStep`, also once the screen has closed.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ToastUndo"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "durationMs": {
+              "default": null,
+              "description": "How long it shows; a screen reader's shows longer.",
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "key": {
+              "default": null,
+              "description": "One that shows and has the same key is replaced in its place.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "style",
+            "message",
+            "detail",
+            "undo",
+            "durationMs",
+            "key"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ToastStyle": {
+      "type": "string",
+      "enum": [
+        "info",
+        "success",
+        "error"
+      ]
+    },
+    "ToastUndo": {
+      "type": "object",
+      "properties": {
+        "step": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "step",
+        "label"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

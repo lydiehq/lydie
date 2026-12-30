@@ -1,0 +1,313 @@
+{
+ "name": "failed",
+ "about": "a search that did not work says so, and works again",
+ "screen": "search",
+ "open": "",
+ "context": {
+  "me": null,
+  "hosted": false,
+  "webUrl": null
+ },
+ "seed": [
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000100",
+    "title": "Trip",
+    "parentId": null
+   }
+  },
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000103",
+    "title": "Ideas",
+    "parentId": null
+   }
+  }
+ ],
+ "version": 1,
+ "start": {
+  "state": {
+   "text": "",
+   "phase": "ready",
+   "heading": "Jump back in",
+   "hits": [
+    {
+     "id": "00000000-0000-7000-8000-000000000103",
+     "title": "Ideas",
+     "icon": null,
+     "collection": false,
+     "where": null,
+     "snippet": [],
+     "menu": "a"
+    },
+    {
+     "id": "00000000-0000-7000-8000-000000000100",
+     "title": "Trip",
+     "icon": null,
+     "collection": false,
+     "where": null,
+     "snippet": [],
+     "menu": "a"
+    }
+   ],
+   "menus": [
+    {
+     "id": "a",
+     "actions": [
+      {
+       "id": "open",
+       "title": "Open"
+      },
+      {
+       "id": "new-inside",
+       "title": "New page inside"
+      },
+      {
+       "id": "rename",
+       "title": "Rename"
+      },
+      {
+       "id": "favorite",
+       "title": "Add to favorites"
+      },
+      {
+       "id": "move",
+       "title": "Move to…"
+      },
+      {
+       "id": "trash",
+       "title": "Move to trash"
+      }
+     ]
+    }
+   ],
+   "message": null,
+   "retry": null,
+   "create": null
+  },
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "fail",
+   "what": "pages",
+   "message": "The file is damaged",
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "hits",
+       "00000000-0000-7000-8000-000000000103",
+       "menu"
+      ],
+      "value": null
+     },
+     {
+      "op": "set",
+      "path": [
+       "hits",
+       "00000000-0000-7000-8000-000000000100",
+       "menu"
+      ],
+      "value": null
+     },
+     {
+      "op": "set",
+      "path": [
+       "menus"
+      ],
+      "value": []
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "search",
+    "text": "trip"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "text"
+      ],
+      "value": "trip"
+     },
+     {
+      "op": "set",
+      "path": [
+       "phase"
+      ],
+      "value": "failed"
+     },
+     {
+      "op": "set",
+      "path": [
+       "heading"
+      ],
+      "value": null
+     },
+     {
+      "op": "set",
+      "path": [
+       "hits"
+      ],
+      "value": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "message"
+      ],
+      "value": "The search did not work. The file is damaged"
+     },
+     {
+      "op": "set",
+      "path": [
+       "retry"
+      ],
+      "value": "Try again"
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "search",
+    "text": ""
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "text"
+      ],
+      "value": ""
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "release",
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "retry"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "phase"
+      ],
+      "value": "ready"
+     },
+     {
+      "op": "set",
+      "path": [
+       "heading"
+      ],
+      "value": "Jump back in"
+     },
+     {
+      "op": "set",
+      "path": [
+       "hits"
+      ],
+      "value": [
+       {
+        "id": "00000000-0000-7000-8000-000000000103",
+        "title": "Ideas",
+        "icon": null,
+        "collection": false,
+        "where": null,
+        "snippet": [],
+        "menu": "a"
+       },
+       {
+        "id": "00000000-0000-7000-8000-000000000100",
+        "title": "Trip",
+        "icon": null,
+        "collection": false,
+        "where": null,
+        "snippet": [],
+        "menu": "a"
+       }
+      ]
+     },
+     {
+      "op": "set",
+      "path": [
+       "menus"
+      ],
+      "value": [
+       {
+        "id": "a",
+        "actions": [
+         {
+          "id": "open",
+          "title": "Open"
+         },
+         {
+          "id": "new-inside",
+          "title": "New page inside"
+         },
+         {
+          "id": "rename",
+          "title": "Rename"
+         },
+         {
+          "id": "favorite",
+          "title": "Add to favorites"
+         },
+         {
+          "id": "move",
+          "title": "Move to…"
+         },
+         {
+          "id": "trash",
+          "title": "Move to trash"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "op": "set",
+      "path": [
+       "message"
+      ],
+      "value": null
+     },
+     {
+      "op": "set",
+      "path": [
+       "retry"
+      ],
+      "value": null
+     }
+    ],
+    "effects": []
+   }
+  }
+ ]
+}

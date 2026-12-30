@@ -12,12 +12,13 @@ import type {
   LiveRow,
   LiveState,
   OperationOptions,
-} from "@lydie/plugin-api";
+} from "@lydie/plugin-api/core";
 import { uuid } from "@lydie/runtime";
 
 import { createLiveRegistry, frameScheduler, liveKey } from "./live-registry.ts";
 import type { LiveSource } from "./live-registry.ts";
 import { lingerFor, opsProxy } from "./local.ts";
+import type { LocalBackendOptions } from "./local.ts";
 import {
   createOverlays,
   OPTIMISTIC_OPS,
@@ -74,13 +75,19 @@ export function applyLiveEvent<T>(previous: LiveState<T>, event: LiveEvent): Liv
   return { data, isLoading: event.isLoading, error };
 }
 
+export type RemoteBackendOptions = {
+  lingerMs?: number;
+  documents?: BackendDocuments;
+  objectUrl?: LocalBackendOptions["objectUrl"];
+};
+
 // A Backend in the renderer whose database runs elsewhere (the Electron main process), reached
 // through the shell's ServiceChannel. Mutations are one IPC round trip; live queries stream
 // diffs and are delivered to React once per frame.
 export async function createRemoteBackend(
   channel: ServiceChannel,
   // A folder window's file-bridge editing sessions (`createVaultDocuments`).
-  options: { lingerMs?: number; documents?: BackendDocuments } = {},
+  options: RemoteBackendOptions = {},
 ): Promise<Backend> {
   const client = serviceClient(channel, backendService);
   const [info, initialStatus] = await Promise.all([
@@ -165,7 +172,7 @@ export async function createRemoteBackend(
         .then((state) => setHistory(scope, state))
         .finally(() => pendingStep?.());
     const { onProgress, ...wire } = (opOptions ?? {}) as OperationOptions;
-    const token = onProgress ? crypto.randomUUID() : null;
+    const token = onProgress ? uuid() : null;
     const offProgress = token ? client.subscribe("progress", { token }, onProgress!) : null;
     try {
       const value = unwrap(
@@ -287,7 +294,8 @@ export async function createRemoteBackend(
       async url(id) {
         const found = unwrap(await client.request("attachmentRead", { id }));
         if (!found) return unwrap(await client.request("attachmentRemoteUrl", { id }));
-        return URL.createObjectURL(new Blob([found.data as BlobPart], { type: found.contentType }));
+        if (!options.objectUrl) throw new LydieError("internal", "There is no page to show it in");
+        return options.objectUrl(found.data, found.contentType);
       },
       async read(id) {
         return unwrap(await client.request("attachmentRead", { id }))?.data ?? null;

@@ -346,6 +346,18 @@ export const InverseStep = z
     // Set when the step undoes a schema rewrite: it runs as one too, so it restores every row.
     // Only the journal carries it; operation inputs never do.
     rewrite: SchemaRewrite.optional(),
+    // On the first step of an operation's inverse: who made the change, and fingerprints of the values it
+    // left, by table and field, for the rows the inverse names. Undo is refused where another value is there.
+    // `taken`: for steps that trash or restore, what others had written there (null: nothing yet).
+    // `columns`: by property that the change made or brought back, what its rows had under it (null: nothing).
+    left: z
+      .object({
+        by: z.string(),
+        at: z.record(z.string(), z.record(z.string(), z.string())).optional(),
+        taken: z.array(z.string().nullable()).optional(),
+        columns: z.record(z.string(), z.string().nullable()).optional(),
+      })
+      .optional(),
   })
   .meta({ id: "InverseStep" });
 export type InverseStep = z.infer<typeof InverseStep>;

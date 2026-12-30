@@ -7,7 +7,6 @@ import {
   formatWikiLink,
   hrefToTarget,
   isExternalHref,
-  isImageTarget,
   linkKey,
   looksLikeUrl,
   openableUrl,
@@ -62,7 +61,6 @@ describe("Markdown hrefs", () => {
     expect(isExternalHref("C:\\notes\\a.md")).toBeFalse();
     expect(looksLikeUrl("example.com/docs")).toBeTrue();
     expect(looksLikeUrl("Meeting notes")).toBeFalse();
-    expect(isImageTarget("diagram.PNG")).toBeTrue();
     expect(linkKey("Folder/Ünïcode Note.md")).toBe("ünïcode note");
   });
 

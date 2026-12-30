@@ -1,0 +1,56 @@
+{
+  "about": "Found by the fuzzer, seed 766596944.",
+  "case": {
+    "definition": "standard",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "blockquote",
+          "content": [
+            {
+              "type": "paragraph"
+            }
+          ]
+        }
+      ]
+    },
+    "open": {
+      "mac": true
+    },
+    "ops": [
+      {
+        "do": "peer",
+        "edit": "steps",
+        "seed": 1741141753
+      },
+      {
+        "do": "type",
+        "text": "lo"
+      },
+      {
+        "do": "find",
+        "ask": {
+          "query": "o"
+        }
+      },
+      {
+        "do": "peer",
+        "edit": "type",
+        "seed": 462372139
+      },
+      {
+        "do": "deliver",
+        "to": "both"
+      }
+    ],
+    "shared": {
+      "client": 5,
+      "user": {
+        "name": "Maya",
+        "color": "#336699"
+      },
+      "focused": true
+    }
+  }
+}

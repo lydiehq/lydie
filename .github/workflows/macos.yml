@@ -1,0 +1,102 @@
+# What needs a Mac: the desktop suite on macOS, and the iOS app's Swift. Not on pull requests: GitHub
+# often has no macOS runner for a while, and a job that gets none turns the whole run red.
+# For a branch: `gh workflow run macos.yml --ref <branch>`.
+name: macOS
+
+on:
+  schedule:
+    - cron: "47 2 * * *"
+  workflow_dispatch:
+  # Every release calls it, and the draft waits for it.
+  workflow_call:
+    inputs:
+      desktop-only:
+        description: Leave out the iOS app's checks
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Keep in step with ci.yml.
+  BUN_VERSION: "1.5.0"
+
+jobs:
+  desktop-e2e:
+    name: Desktop end-to-end (Electron, macOS)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
+      - run: bun install --frozen-lockfile
+
+      # The browser that clipper.e2e.ts saves from; without it that suite is skipped.
+      - name: Install Chromium
+        run: bunx playwright install chromium
+
+      # Builds the web bundle, the native trackpad addon and the Electron app, then runs the suite.
+      # Its folders and screenshots go to the runner's temp folder, uploaded on failure.
+      - working-directory: apps/desktop
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: bun run test:e2e
+
+      - name: Upload screenshots
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-e2e-screenshots-macOS
+          path: ${{ runner.temp }}/lydie-desktop-*.png
+          if-no-files-found: ignore
+          retention-days: 7
+
+  swift:
+    name: Swift types and JavaScriptCore (macOS)
+    if: ${{ !inputs.desktop-only }}
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
+      - run: bun install --frozen-lockfile
+
+      - name: The screens' Swift reads every recording
+        run: bun run screens:swift
+      - name: The hosted engine in a bare JavaScriptCore
+        if: ${{ !cancelled() }}
+        working-directory: packages/plume-yjs
+        run: bun run smoke:jsc
+      # Without the app or a simulator: a package of its own, built in seconds.
+      - name: What the app decides in Swift
+        if: ${{ !cancelled() }}
+        run: apps/ios/Tests/logic.sh
