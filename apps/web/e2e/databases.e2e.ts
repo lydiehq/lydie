@@ -14,6 +14,7 @@ import type { BrowserContext, Locator, Page } from "playwright";
 
 import { startDatabasesServer } from "./databases-server.ts";
 import type { Server } from "./databases-server.ts";
+import { installWorkCounter, scrollBy, seedWork, workOf } from "./databases-work.ts";
 import { browserType, MOD, until, watchErrors } from "./helpers.ts";
 
 let server: Server;
@@ -1788,4 +1789,88 @@ describe("summaries", () => {
     );
     expect(await api<number>("async (host) => host.windowsRead")).toBe(0);
   });
+});
+
+// Limits are a quarter over the work of 2.0.0-alpha.15 and -alpha.16, which was the same.
+describe("the work a table of 2,000 pages does", () => {
+  test("scrolling, a cell edit and a filter change stay within what they need", async () => {
+    await installWorkCounter(page);
+    await page.reload();
+    await page.waitForFunction(() => Boolean((window as any).__lydie?.host));
+    const ids = await seedWork(page, 2000);
+    await page.evaluate((id) => (window as any).__lydie.host.app.openDoc(id), ids.database);
+    await rowNamed("Row 0").first().waitFor();
+    const rowIndex = (i: number) => grid().locator(`[role=row][aria-rowindex="${i}"][data-row-id]`);
+
+    // Before anything scrolls: a window scrolled away from is still live for a second.
+    const column = await grid()
+      .locator("[role=columnheader][data-property-id]")
+      .evaluateAll(
+        (headers, id) => headers.findIndex((h) => (h as HTMLElement).dataset.propertyId === id),
+        ids.number,
+      );
+    for (let i = 0; i < 3; i++) {
+      const edited = rowIndex(2 + i).locator(`[data-cell][data-c="${column}"]`);
+      await edited.click();
+      await page.keyboard.type(String(7000 + i));
+      await page.getByRole("dialog", { name: /^Edit / }).waitFor();
+      // Whether the new value stands in the cell by the first frame after the key.
+      const inFrame = edited.evaluate(
+        (el, value) =>
+          new Promise<boolean>((resolve) =>
+            document.addEventListener(
+              "keydown",
+              () => requestAnimationFrame(() => resolve(el.textContent!.includes(value))),
+              { capture: true, once: true },
+            ),
+          ),
+        String(7000 + i),
+      );
+      const work = await workOf(page, async () => {
+        await page.keyboard.press("Enter");
+        expect(await inFrame).toBe(true);
+      });
+      expect(work.cellsChanged).toBe(1);
+      expect(work.rowsAdded).toBe(0);
+      expect(work.viewQueries).toBe(1);
+      expect(work.renders).toBeLessThanOrEqual(310);
+    }
+
+    const setFilter = async (value: string | null, count: number) => {
+      const filter = value && { type: "condition", propertyId: ids.select, op: "eq", value };
+      await api(
+        `(host, { id, filter }) => host.backend.ops.database.updateView({ id, config: { filter } })`,
+        { id: ids.view, filter },
+      );
+      await until(
+        async () => (await grid().getAttribute("aria-rowcount")) === String(count + 1),
+        10_000,
+        `${count} pages`,
+      );
+    };
+    for (const [value, count] of [
+      ["a", 800],
+      ["b", 600],
+      ["c", 400],
+      ["d", 200],
+    ] as const) {
+      const work = await workOf(page, () => setFilter(value, count));
+      expect(work.viewQueries).toBe(1);
+      expect(work.renders).toBeLessThanOrEqual(1_700);
+      expect(work.commits).toBeLessThanOrEqual(8);
+    }
+    await setFilter(null, 2000);
+
+    // 40 steps of 180 px, some five rows each.
+    const scrolled = await workOf(page, async () => {
+      for (let i = 0; i < 40; i++) {
+        await scrollBy(page, 180);
+        await rowIndex(2 + Math.floor(((i + 1) * 180) / 34)).waitFor();
+      }
+    });
+    expect(scrolled.rowsAdded).toBeLessThanOrEqual(265);
+    expect(scrolled.renders).toBeLessThanOrEqual(11_100);
+    expect(scrolled.viewQueries).toBeLessThanOrEqual(3);
+    // Making 2,000 pages takes most of a minute on a laptop.
+  }, 300_000);
 });
