@@ -1,0 +1,357 @@
+[
+  {
+    "key": "ZD5CZHEH",
+    "links": {
+      "alternate": {
+        "href": "https://www.zotero.org/groups/test_items_library/items/ZD5CZHEH",
+        "type": "text/html"
+      }
+    },
+    "data": {
+      "key": "ZD5CZHEH",
+      "itemType": "journalArticle",
+      "title": "Urban segregation even on holiday: income differences in the choice of destinations",
+      "creators": [
+        {
+          "creatorType": "author",
+          "firstName": "Ana",
+          "lastName": "Condeço-Melhorado"
+        },
+        {
+          "creatorType": "author",
+          "firstName": "Juan Carlos",
+          "lastName": "García-Palomares"
+        },
+        {
+          "creatorType": "author",
+          "firstName": "Javier",
+          "lastName": "Gutiérrez"
+        }
+      ],
+      "abstractNote": "Urban income segregation manifests in tourist destination choices. We analyze the relationship between residential income levels and travel patterns from Madrid to the Spanish coastal destinations of Marbella and Torremolinos using mobile phone data from August 2021. By employing spatial analysis techniques such as location quotient (LQ) and Theil index, we assess the degree of specialization of Madrid’s neighborhoods in these destinations. Results show a clear income differentiation: high-income residents exhibit a strong preference for Marbella, while Torremolinos attracts a more socially diverse visitor profile. These findings highlight the influence of urban socio-spatial dynamics on tourism mobility and suggest that economic segregation shapes leisure travel choices.",
+      "publicationTitle": "Findings",
+      "publisher": "",
+      "date": "2025-07-17",
+      "DOI": "10.32866/001c.141932",
+      "url": "https://findingspress.org/article/141932-urban-segregation-even-on-holiday-income-differences-in-the-choice-of-destinations",
+      "tags": [],
+      "dateAdded": "2026-03-11T20:16:21Z"
+    }
+  },
+  {
+    "key": "4PUL57BD",
+    "links": {
+      "alternate": {
+        "href": "https://www.zotero.org/groups/test_items_library/items/4PUL57BD",
+        "type": "text/html"
+      }
+    },
+    "data": {
+      "key": "4PUL57BD",
+      "itemType": "book",
+      "title": "The scapegoat",
+      "creators": [
+        {
+          "creatorType": "author",
+          "firstName": "Daphne",
+          "lastName": "\"du Maurier\""
+        }
+      ],
+      "abstractNote": "Two men--one English, the other French--meet by chance in a provincial railway station and are astounded that they are so much alike that they could easily pass for each other. Over the course of a long evening, they talk and drink. It is not until he awakes the next day that John, the Englishman, realizes that he may have spoken too much. His French companion is gone, having stolen his identity. For his part, John has no choice but to take the Frenchman's place--as master of a château, director of a failing business, head of a large and embittered family, and keeper of too many secrets",
+      "publisher": "Doubleday",
+      "date": "1957",
+      "DOI": "",
+      "url": "http://archive.org/details/scapegoat00duma",
+      "tags": [
+        {
+          "tag": "Aristocracy (Social class)",
+          "type": 1
+        }
+      ],
+      "dateAdded": "2026-04-03T08:08:15Z"
+    }
+  },
+  {
+    "key": "86J5KVGN",
+    "links": {
+      "alternate": {
+        "href": "https://www.zotero.org/groups/test_items_library/items/86J5KVGN",
+        "type": "text/html"
+      }
+    },
+    "data": {
+      "key": "86J5KVGN",
+      "itemType": "book",
+      "title": "Medical decision making",
+      "creators": [
+        {
+          "creatorType": "author",
+          "firstName": "Harold C.",
+          "lastName": "Sox"
+        },
+        {
+          "creatorType": "author",
+          "firstName": "Michael C.",
+          "lastName": "Higgins"
+        },
+        {
+          "creatorType": "author",
+          "firstName": "Douglas K.",
+          "lastName": "Owens"
+        }
+      ],
+      "abstractNote": "\"This title provides a thorough understanding of the key decision making infrastructure of clinical practice and retains its emphasis on practice and principles of individualized medical decision making\"--Provided by publisher",
+      "publisher": "John Wiley & Sons",
+      "date": "2013",
+      "DOI": "10.1002/9781118341544",
+      "url": "https://onlinelibrary.wiley.com/doi/book/10.1002/9781118341544",
+      "tags": [
+        {
+          "tag": "Cost-Benefit Analysis",
+          "type": 1
+        },
+        {
+          "tag": "Decision Making",
+          "type": 1
+        },
+        {
+          "tag": "Diagnosis, Differential",
+          "type": 1
+        },
+        {
+          "tag": "Probability",
+          "type": 1
+        }
+      ],
+      "dateAdded": "2026-02-04T21:11:55Z"
+    }
+  },
+  {
+    "key": "AW8RKME3",
+    "links": {
+      "alternate": {
+        "href": "https://www.zotero.org/groups/test_items_library/items/AW8RKME3",
+        "type": "text/html"
+      }
+    },
+    "data": {
+      "key": "AW8RKME3",
+      "itemType": "bookSection",
+      "title": "Alban disbound: Codicological remarks on Matthew Paris's <i>Life of St. Alban</i>",
+      "creators": [
+        {
+          "creatorType": "author",
+          "firstName": "Patricia A.",
+          "lastName": "Quinn"
+        },
+        {
+          "creatorType": "editor",
+          "firstName": "Jocelyn",
+          "lastName": "Wogan-Browne"
+        },
+        {
+          "creatorType": "editor",
+          "firstName": "Thelma S.",
+          "lastName": "Fenster"
+        },
+        {
+          "creatorType": "bookAuthor",
+          "name": "Matthew Paris"
+        }
+      ],
+      "abstractNote": "",
+      "bookTitle": "The life of Saint Alban",
+      "publisher": "ACMRS",
+      "date": "2010",
+      "DOI": "",
+      "url": "",
+      "tags": [],
+      "dateAdded": "2026-01-29T09:59:28Z"
+    }
+  },
+  {
+    "key": "BLC372JV",
+    "links": {
+      "alternate": {
+        "href": "https://www.zotero.org/groups/test_items_library/items/BLC372JV",
+        "type": "text/html"
+      }
+    },
+    "data": {
+      "key": "BLC372JV",
+      "itemType": "webpage",
+      "title": "Website without an author or date or access date",
+      "creators": [],
+      "abstractNote": "",
+      "publisher": "",
+      "websiteTitle": "",
+      "date": "",
+      "DOI": "",
+      "url": "https://example.com",
+      "tags": [],
+      "dateAdded": "2025-12-31T08:59:08Z"
+    }
+  },
+  {
+    "key": "2BDYPU4J",
+    "links": {
+      "alternate": {
+        "href": "https://www.zotero.org/groups/test_items_library/items/2BDYPU4J",
+        "type": "text/html"
+      }
+    },
+    "data": {
+      "key": "2BDYPU4J",
+      "itemType": "journalArticle",
+      "title": "Metaverse opportunities and challenges: a research agenda and editorial on the special issue on the evolution of Metaverse platforms",
+      "creators": [
+        {
+          "creatorType": "author",
+          "firstName": "Arpan Kumar",
+          "lastName": "Kar"
+        },
+        {
+          "creatorType": "author",
+          "firstName": "Patrick",
+          "lastName": "Mikalef"
+        },
+        {
+          "creatorType": "author",
+          "firstName": "Rohit",
+          "lastName": "Nishant"
+        },
+        {
+          "creatorType": "author",
+          "firstName": "Xin (Robert)",
+          "lastName": "Luo"
+        },
+        {
+          "creatorType": "author",
+          "firstName": "Manish",
+          "lastName": "Gupta"
+        },
+        {
+          "creatorType": "editor",
+          "firstName": "Arpan Kumar",
+          "lastName": "Kar"
+        },
+        {
+          "creatorType": "editor",
+          "firstName": "Patrick",
+          "lastName": "Mikalef"
+        },
+        {
+          "creatorType": "editor",
+          "firstName": "Rohit",
+          "lastName": "Nishant"
+        },
+        {
+          "creatorType": "editor",
+          "firstName": "Xin",
+          "lastName": "Luo"
+        },
+        {
+          "creatorType": "editor",
+          "firstName": "Manish",
+          "lastName": "Gupta"
+        }
+      ],
+      "abstractNote": "The growing adoption of Metaverse offers an exciting opportunity to connect stakeholders on these technology platforms across industries. These platforms offer capabilities to interact, engage, transact and create different user experiences and functional values for users onboarded. The research on Metaverse is still at a nascent stage and our editorial provides research directions in Metaverse as a unique IT artefact. The current editorial is the second part of the special issue on Metaverse and introduces 8 new articles. We further synthesize all the empirical evidences in Metaverse in this special issue. Subsequently we propose a conceptual layered framework for future researchers to extend when they work on Metaverse platforms. Here the bottom layer starts with the technology artifacts and gradually showcase techno-functional features, before guiding the users towards the adoption and appropriation of Metaverse platforms which further shapes impacts on individuals, organizations and societies.",
+      "publicationTitle": "Decision Support Systems",
+      "publisher": "",
+      "date": "2025-07-01",
+      "DOI": "10.1016/j.dss.2025.114456",
+      "url": "https://www.sciencedirect.com/science/article/pii/S0167923625000570",
+      "tags": [
+        {
+          "tag": "Adoption",
+          "type": 1
+        },
+        {
+          "tag": "Appropriation",
+          "type": 1
+        },
+        {
+          "tag": "Impacts",
+          "type": 1
+        },
+        {
+          "tag": "Metaverse",
+          "type": 1
+        },
+        {
+          "tag": "Research agenda",
+          "type": 1
+        },
+        {
+          "tag": "User experience",
+          "type": 1
+        }
+      ],
+      "dateAdded": "2026-01-16T22:43:33Z"
+    }
+  },
+  {
+    "key": "YT4GXRMX",
+    "links": {
+      "alternate": {
+        "href": "https://www.zotero.org/groups/test_items_library/items/YT4GXRMX",
+        "type": "text/html"
+      }
+    },
+    "data": {
+      "key": "YT4GXRMX",
+      "itemType": "journalArticle",
+      "title": "Calling a squirrel a squirrel but a canoe a wigwam: a category-specific deficit for artefactual objects and body parts",
+      "creators": [
+        {
+          "creatorType": "author",
+          "firstName": "Carol",
+          "lastName": "Sacchett"
+        },
+        {
+          "creatorType": "author",
+          "firstName": "Glyn W.",
+          "lastName": "Humphreys"
+        }
+      ],
+      "abstractNote": "",
+      "publicationTitle": "Cognitive Neuropsychology",
+      "publisher": "",
+      "date": "02/1992",
+      "DOI": "10.1080/02643299208252053",
+      "url": "http://www.tandfonline.com/doi/abs/10.1080/02643299208252053",
+      "tags": [],
+      "dateAdded": "2026-01-14T18:34:01Z"
+    }
+  },
+  {
+    "key": "HLZX7VBX",
+    "links": {
+      "alternate": {
+        "href": "https://www.zotero.org/groups/test_items_library/items/HLZX7VBX",
+        "type": "text/html"
+      }
+    },
+    "data": {
+      "key": "HLZX7VBX",
+      "itemType": "journalArticle",
+      "title": "Imagining a space that is outside",
+      "creators": [
+        {
+          "creatorType": "author",
+          "firstName": "Fredric",
+          "lastName": "Jameson"
+        }
+      ],
+      "abstractNote": "Fredric Jameson, in dialogue with his Brazilian translator Maria Elisa Cevasco, begins this interview by discussing his earliest influences: Jean-Paul Sartre, G. W. F. Hegel, Karl Marx, structuralism, dialectics, and psychoanalysis. Prompted by Cevasco, Jameson revisits his most famous categorical inventions: the political unconscious, transcoding, and cognitive mapping. Discussing the global situation today, he suggests that because of its location on the outside, a Third World power such as Brazil enjoys an epistemological advantage over the United States, which rarely thinks of its own outside and therefore has difficulties with cognitive mapping. The much needed counterweight to American power will have to come from the superior vantage point of such an outside position. Addressing the problematic of representation, the conjunction between art and politics, and the importance of periodization, Jameson describes his ongoing project: a grouping of books called “The Poetics of Social Forms.” This series actually culminates with his previous books Postmodernism and A Singular Modernity, and, as Jameson moves backward in time, will be preceded with three new volumes on realism, allegory, and myth. He describes his own cultural analysis as an attempt to uncover the contradictory situations that produced solutions in the form of culture, literature, art, philosophy, technology, politics, or history. He attributes the famous difficulty of his sentences to their trying to make connections among all kinds of problems, situations, or contradictions.",
+      "publicationTitle": "Minnesota Review",
+      "publisher": "Duke University Press",
+      "date": "Summer 2012",
+      "DOI": "10.1215/00265667-1550653",
+      "url": "https://read.dukeupress.edu/the-minnesota-review/article/2012/78/83/67779/Imagining-a-Space-That-Is-OutsideAn-Interview-with",
+      "tags": [],
+      "dateAdded": "2025-12-07T09:37:45Z"
+    }
+  }
+]

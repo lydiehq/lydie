@@ -1,9 +1,9 @@
 # AGENTS.md - @lydie/plugin-connectors
 
 Built-in plugin "Connectors": a collection can be connected to a source its pages come from, the way
-a folder is connected to a place. Feeds (a Letterboxd diary, any RSS or Atom feed) are pulled and
-synced; lookups (books from Open Library, films from Wikipedia) are searched, to add pages or fill
-in the ones there.
+a folder is connected to a place. Feeds (a Letterboxd diary, a public Zotero library, any RSS or
+Atom feed) are pulled and synced; lookups (books from Open Library, films and games from
+Wikipedia, albums from Apple Music) are searched, to add pages or fill in the ones there.
 
 Licence: AGPL-3.0-only.
 
@@ -34,6 +34,9 @@ Licence: AGPL-3.0-only.
 | ----------------- | ------ | --------------- | ------------------------------------------------------- |
 | `open-library`    | lookup | everywhere      | Cover, Author, Year, Genres (subjects, filtered), Pages |
 | `wikipedia-films` | lookup | everywhere      | Poster, Year, Genres, Director, Runtime                 |
+| `wikipedia-games` | lookup | everywhere      | Cover, Year, Genres, Developer, Platforms               |
+| `itunes-albums`   | lookup | everywhere      | Cover, Artist, Year, Genres, Tracks                     |
+| `zotero`          | feed   | everywhere      | Authors, Year, Type, Publication, URL, Tags, Added      |
 | `letterboxd`      | feed   | desktop (`net`) | Poster, Year, Rating, Watched, Liked, Rewatch           |
 | `rss`             | feed   | desktop (`net`) | Published, Author, Image                                |
 
@@ -44,6 +47,20 @@ Licence: AGPL-3.0-only.
   poster as the lead image with `pilicense=any`, linked not copied, the description), then Wikidata
   for director, genres ("science fiction film" → "Science fiction"), release year (the
   description's year, else the earliest publication date) and running time. Three requests.
+- Games (Wikipedia): the same three requests as films (`wikipedia.ts` is what they share), limited
+  to `hastemplate:"Infobox video game"`; Wikidata for developers (two), genres ("role-playing video
+  game" → "Role-playing"; four) and platforms (six). The year is the one in Wikipedia's line, else
+  the earliest publication date: Wikidata lists every port.
+- Albums (Apple Music): `itunes.apple.com/search` with `entity=album`. The cover is
+  `artworkUrl100` at 600 px (the image server draws the size in the address); the link is the
+  album's address without Apple's `?uo=` marker; " - EP" and " - Single" move from the title to
+  the line under it. MusicBrainz was tried first and dropped: its search answered 503 to most
+  requests (Dec 2026), and its covers cannot be known to exist without a request each.
+- Zotero: `api.zotero.org/<groups|users>/<id>/items/top`, newest added first, 100 a page up to
+  `MAX_ITEMS` (500). The setting is a group's address or number, or a user ID. No key, so only
+  public libraries: a private one answers 403 and the dialog says so (a key needs
+  `platform.secrets`). Notes and attachments are left out; the abstract is the new page's text;
+  `URL` is the DOI's address, else the item's own.
 - Open Library: `search.json` with the fields it needs; subjects become at most four genres (short,
   no commas, digits or parentheses, not shelf words such as "New York Times bestseller").
 - iTunes Search was tried for films and dropped: its film search returns nothing (Nov 2026).
@@ -85,5 +102,6 @@ Licence: AGPL-3.0-only.
 - A `ctx.sources` contribution kind, so other plugins can add sources (the types are ready in
   `@lydie/plugin-api/sources`).
 - Syncing on the hosted server on a schedule, and two-way connectors (GitHub issues, calendars).
-- Sources with secrets (TMDB, Trakt) through `platform.secrets`.
+- Sources with secrets (TMDB, Trakt, private Zotero libraries, Readwise) through
+  `platform.secrets`.
 - Letterboxd's full history from its CSV export (an importer).

@@ -13,13 +13,15 @@ export type CspOptions = {
   dev?: boolean;
 };
 
-// The lookup connectors' APIs (plugins/connectors: Open Library; Wikipedia and Wikidata for
-// films), which the page calls itself. Feeds without CORS headers go through the desktop app's
+// The connectors' APIs that send CORS headers (plugins/connectors: Open Library; Wikipedia and
+// Wikidata for films and games; Apple's catalogue search; Zotero), which the page calls itself. Feeds without CORS headers go through the desktop app's
 // `net` and need nothing here.
 export const CONNECTOR_ORIGINS = [
   "https://openlibrary.org",
   "https://en.wikipedia.org",
   "https://www.wikidata.org",
+  "https://itunes.apple.com",
+  "https://api.zotero.org",
 ] as const;
 
 export function contentSecurityPolicy(options: CspOptions): string {

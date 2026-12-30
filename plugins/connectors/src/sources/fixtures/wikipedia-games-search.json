@@ -1,0 +1,134 @@
+{
+  "batchcomplete": true,
+  "continue": {
+    "gsroffset": 8,
+    "continue": "gsroffset||"
+  },
+  "query": {
+    "pages": [
+      {
+        "pageid": 165561,
+        "ns": 0,
+        "title": "The Legend of Zelda: Ocarina of Time",
+        "index": 6,
+        "thumbnail": {
+          "source": "https://upload.wikimedia.org/wikipedia/en/5/57/The_Legend_of_Zelda_Ocarina_of_Time.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+          "width": 378,
+          "height": 264
+        },
+        "pageprops": {
+          "wikibase_item": "Q213911"
+        },
+        "description": "1998 video game",
+        "descriptionsource": "local"
+      },
+      {
+        "pageid": 165798,
+        "ns": 0,
+        "title": "The Legend of Zelda (video game)",
+        "index": 5,
+        "thumbnail": {
+          "source": "https://upload.wikimedia.org/wikipedia/en/4/41/Legend_of_zelda_cover_%28with_cartridge%29_gold.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+          "width": 266,
+          "height": 379
+        },
+        "pageprops": {
+          "wikibase_item": "Q12395"
+        },
+        "description": "1986 video game",
+        "descriptionsource": "local"
+      },
+      {
+        "pageid": 303772,
+        "ns": 0,
+        "title": "The Legend of Zelda: Oracle of Seasons and Oracle of Ages",
+        "index": 3,
+        "thumbnail": {
+          "source": "https://upload.wikimedia.org/wikipedia/en/4/47/The_Legend_of_Zelda_Oracle_of_Seasons_and_Oracle_of_Ages_Game_Cover.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+          "width": 446,
+          "height": 224
+        },
+        "pageprops": {
+          "wikibase_item": "Q889739"
+        },
+        "description": "2001 video games",
+        "descriptionsource": "local"
+      },
+      {
+        "pageid": 326268,
+        "ns": 0,
+        "title": "Zelda II: The Adventure of Link",
+        "index": 7,
+        "thumbnail": {
+          "source": "https://upload.wikimedia.org/wikipedia/en/f/fd/Zelda_II_The_Adventure_of_Link_box.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+          "width": 256,
+          "height": 365
+        },
+        "pageprops": {
+          "wikibase_item": "Q187339"
+        },
+        "description": "1987 video game",
+        "descriptionsource": "local"
+      },
+      {
+        "pageid": 356690,
+        "ns": 0,
+        "title": "The Legend of Zelda: Link's Awakening",
+        "index": 8,
+        "thumbnail": {
+          "source": "https://upload.wikimedia.org/wikipedia/en/c/c1/Link%27s_Awakening.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+          "width": 316,
+          "height": 316
+        },
+        "pageprops": {
+          "wikibase_item": "Q1060323"
+        },
+        "description": "1993 video game",
+        "descriptionsource": "local"
+      },
+      {
+        "pageid": 2071299,
+        "ns": 0,
+        "title": "The Legend of Zelda LCD games",
+        "index": 1,
+        "pageprops": {
+          "wikibase_item": "Q11897237"
+        },
+        "description": "Video games",
+        "descriptionsource": "local"
+      },
+      {
+        "pageid": 27805677,
+        "ns": 0,
+        "title": "Satellaview games from The Legend of Zelda series",
+        "index": 2,
+        "thumbnail": {
+          "source": "https://upload.wikimedia.org/wikipedia/en/1/15/BSZeldaGames.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+          "width": 302,
+          "height": 329
+        },
+        "pageprops": {
+          "wikibase_item": "Q63225346"
+        },
+        "description": "1995 video game",
+        "descriptionsource": "local"
+      },
+      {
+        "pageid": 32307637,
+        "ns": 0,
+        "title": "The Legend of Zelda: Breath of the Wild",
+        "index": 4,
+        "thumbnail": {
+          "source": "https://upload.wikimedia.org/wikipedia/en/c/c6/The_Legend_of_Zelda_Breath_of_the_Wild.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+          "width": 273,
+          "height": 365
+        },
+        "pageprops": {
+          "wikibase_item": "Q17185964"
+        },
+        "description": "2017 video game",
+        "descriptionsource": "local"
+      }
+    ]
+  }
+}
