@@ -7,7 +7,7 @@ import { join } from "node:path";
 const OURS = /^(?:cargo-mutants-)?plume-(?:rs|yjs|case|mutants)-(?:(\d+)-)?/;
 const HOUR = 3_600_000;
 
-const remove = (path: string) => rmSync(path, { recursive: true, force: true });
+export const remove = (path: string) => rmSync(path, { recursive: true, force: true });
 
 function isRunning(pid: number) {
   try {
