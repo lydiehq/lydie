@@ -4,9 +4,6 @@ import type { Schema } from "@tiptap/pm/model";
 
 import { createLydieExtensions } from "./extensions";
 
-export { LYDIE_MARK_NAMES, LYDIE_NODE_NAMES } from "./extensions";
-export type { LydieMarkName, LydieNodeName } from "./extensions";
-
 let cached: Schema | undefined;
 
 // The ProseMirror schema of a Lydie document, built from the same extensions the editor uses.

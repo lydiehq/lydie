@@ -20,8 +20,6 @@ declare module "@tiptap/core" {
 
 export const Toggle = Extension.create({
   name: "toggle",
-  // Above the list and core keymaps, as the Notion shortcuts.
-  priority: 110,
 
   addCommands() {
     return {
