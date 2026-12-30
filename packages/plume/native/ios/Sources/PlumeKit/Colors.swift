@@ -19,6 +19,9 @@ public struct PlumeColors {
     public var sheet = UIColor.systemBackground
     // A ticked box.
     public var checked = UIColor.systemBlue
+    // A box that is not ticked, which is also the colour of the tick; and the box's edge.
+    public var box = UIColor.systemBackground
+    public var boxEdge = UIColor.tertiaryLabel
 
     public init() {}
 }

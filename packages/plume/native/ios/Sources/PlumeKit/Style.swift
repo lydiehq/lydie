@@ -55,6 +55,9 @@ final class Styles {
     let body: UIFont
     let scale: CGFloat
     let step: CGFloat
+    // A checkbox's side, and its distance from the task's text.
+    let check: CGFloat
+    let checkGap: CGFloat
     let fillInset: CGFloat
     let fillPadding: CGFloat
     let titleFont: UIFont
@@ -73,6 +76,8 @@ final class Styles {
         body = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 17), compatibleWith: traits)
         scale = body.pointSize / 17
         step = (24 * scale).rounded()
+        check = (20 * scale).rounded()
+        checkGap = (8 * scale).rounded()
         fillInset = (12 * scale).rounded()
         fillPadding = (10 * scale).rounded()
         titleFont = UIFontMetrics(forTextStyle: .subheadline).scaledFont(
@@ -156,6 +161,7 @@ final class Styles {
             }
             if container.style.bar == true { x += step }
             x += CGFloat(container.style.indent ?? 0) * step
+            if container.style.marker?.kind == "checkbox" { x += max(0, check + checkGap - step) }
             geometry.ends.append(x)
         }
         geometry.indent = x

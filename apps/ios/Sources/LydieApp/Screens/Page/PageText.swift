@@ -482,6 +482,8 @@ enum Engines {
         colors.card = UIColor(Ink.elevated)
         colors.sheet = UIColor(Ink.surface)
         colors.checked = UIColor(Ink.text)
+        colors.box = UIColor(Ink.surface)
+        colors.boxEdge = UIColor(Ink.outline)
         PlumeColors.current = colors
     }()
     static func take(isHosted: Bool) -> Engine {
