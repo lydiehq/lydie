@@ -69,6 +69,37 @@ export async function send(
   return result.inboxId;
 }
 
+export type InboxLine = { time: string | null; text: string };
+
+// The newest of the inbox's own lines (its top-level list items), newest first, as plain text.
+export function latestLines(markdown: string, count: number): InboxLine[] {
+  const lines: InboxLine[] = [];
+  for (const line of markdown.split("\n")) {
+    const item = /^[-*] (?:\[[ xX]\] )?(?:(\d\d:\d\d) )?(.*)$/.exec(line);
+    if (!item) continue;
+    const text = item[2]!
+      .replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, "$1")
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/(\*\*|__|[*_`~])/g, "")
+      .trim();
+    if (text) lines.push({ time: item[1] ?? null, text });
+  }
+  return lines.slice(-count).reverse();
+}
+
+// What was copied, as the editor's blocks: a paragraph a line.
+export function copiedBlocks(text: string): { type: "paragraph"; content?: object[] }[] {
+  return text
+    .replace(/\r\n?/g, "\n")
+    .trim()
+    .split("\n")
+    .map((line) =>
+      line.trim()
+        ? { type: "paragraph" as const, content: [{ type: "text", text: line }] }
+        : { type: "paragraph" as const },
+    );
+}
+
 // What was typed when the box closed without sending, kept for a while so that closing it by
 // accident (or to look something up) loses nothing. In memory: gone with the window.
 const DRAFT_LIFETIME = 5 * 60_000;

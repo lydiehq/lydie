@@ -334,6 +334,9 @@ export type Panel = {
   openInApp(path: string): void;
   // The height the panel's content needs, in CSS pixels: the window follows it.
   setHeight(height: number): void;
+  // Text copied since the panel was last shown, to offer as the capture; null when there is
+  // none.
+  copied(): Promise<string | null>;
 };
 
 export type ColorScheme = "light" | "dark" | "system";

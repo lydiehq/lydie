@@ -114,7 +114,7 @@ url }`, an https GET made by the shell, outside the page's CORS rules (feeds suc
 - `Platform.panel?: Panel | null`: set in a window that shows one overlay over other apps and has
   no pages of its own (the desktop's quick-capture panel). `openInApp(path)` shows a path in the
   workspace's app window, which gets the menu action `openAction(path)` (`pathOfOpenAction(id)`
-  reads it back); `setHeight(px)` is how tall the content is. `windows.close()` hides it.
+  reads it back); `setHeight(px)` is how tall the content is; `copied()` is text copied since the panel was last shown, or null. `windows.close()` hides it.
 - `windows.open({ scope, route })` always opens a new window, even for a scope that already has one. The
   new window reads the route as `windows.initialRoute` (a JSON object the app defines). The app
   does not use it at present ("Open in new window" was removed on 2026-11-13).

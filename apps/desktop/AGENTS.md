@@ -323,6 +323,10 @@ releases feed, default `GITHUB_REPOSITORY`, then lydiehq/lydie; `none` for no fe
     (`window:close` hides a panel). The page stays loaded, so the next press is instant.
   - "Send and open" is `panel:open-in-app`: the app window on that scope comes forward and
     gets the menu action `openAction(path)`.
+  - Each time it is asked for, main reads the clipboard's text: what differs from the last
+    reading is that panel's `copied` (`panel:copied`), which the box offers once. Nothing is
+    read at other times. `LYDIE_CLIPBOARD` (unpackaged only) names a file that stands in for
+    the clipboard, so tests leave the real one alone.
   - It never saves bounds, is never the "last focused" window, and is destroyed with the last
     app window on its scope (it would otherwise keep the vault open).
   - Not checked by a test: focus and blur. The e2e launches show windows inactive

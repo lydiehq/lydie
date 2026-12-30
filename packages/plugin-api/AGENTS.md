@@ -209,6 +209,7 @@ AppApi { backend, workspace, open(path, { mode: replace|tab|background|split, si
   historyScope(), runCommand(id), commands(), formatKeybinding(binding), keymap: { set, subscribe },
   keyCaps(binding) → [["⌘", "K"]] | [["G"], ["H"]], keybindings(commandId) /* the ones that work here */,
   bindingWorks(binding) /* false for the browser's own in a browser tab */,
+  copied?() /* text copied since the window was last brought up (the desktop's capture panel), or null */,
   overlays: { open, close }, panels: { toggle, show },
   documentSelection: { get, subscribe, publish(selection) → withdraw }   // one per window: a
   //   list publishes while two or more are selected; with several published, the latest is current.
