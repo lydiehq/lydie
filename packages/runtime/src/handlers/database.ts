@@ -6,6 +6,7 @@ import {
   fromFileValue,
   isStoredType,
   isUuid,
+  localTime,
   LydieError,
   NO_KEY,
   optionIndex,
@@ -1730,7 +1731,8 @@ export const databaseHandlers: Handlers<Operations> = {
       def,
       config,
       window,
-      input.today ?? localDay(ctx.now ? new Date(ctx.now) : new Date()),
+      input.today ?? today(ctx.now ? new Date(ctx.now) : new Date(), input.timeZone),
+      input.timeZone,
     );
     return { ...result, hasMore: hasMore(result, window) };
   },
@@ -2760,19 +2762,31 @@ async function setOptions(ctx: MutationContext, p: DatabaseProperty, options: Se
   changed(ctx, p.workspaceId, p.databaseId, "options");
 }
 
+const today = (now: Date, timeZone: string | undefined) =>
+  timeZone ? localTime(now.toISOString(), timeZone).slice(0, 10) : localDay(now);
+
 export async function queryView(
   ctx: QueryContext,
   def: DatabaseDefinition,
   config: ViewConfig,
   window: Parameters<typeof runView>[2],
   today: string,
+  timeZone?: string,
 ) {
   const { database } = def;
   const now = ctx.now ? Date.parse(ctx.now) : Date.now();
   const port = dbs(ctx.tx);
   const query = await viewQueryOf(
     def,
-    { config, window, me: userOf(ctx), now: new Date(now).toISOString(), today, aggregates: true },
+    {
+      config,
+      window,
+      me: userOf(ctx),
+      now: new Date(now).toISOString(),
+      today,
+      ...(timeZone ? { timeZone } : {}),
+      aggregates: true,
+    },
     {
       byId: async (ids) =>
         (await Promise.all(ids.map((id) => port.property(id)))).filter(

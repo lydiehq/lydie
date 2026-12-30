@@ -369,6 +369,8 @@ export type ViewQuery = {
   me: string | null;
   now: string;
   today: string;
+  // The IANA time zone whose days created and updated times fall on (`dateText`). Absent: UTC.
+  timeZone?: string;
   // Also compute the view's summaries (ViewResult.summaries, ViewGroup.summaries). A backend
   // may leave them out: readers then compute them from the rows.
   aggregates?: boolean;

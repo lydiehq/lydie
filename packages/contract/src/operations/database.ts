@@ -28,6 +28,7 @@ import {
   ViewWindow,
 } from "../database/entities.ts";
 import { OwnedDatabaseState, OwnedPlan, OwnerKey } from "../database/owned.ts";
+import { isTimeZone } from "../dates.ts";
 import { defineOperation, defineQuery } from "../define.ts";
 import {
   Document,
@@ -310,6 +311,14 @@ export const databaseQuery = defineQuery({
       .regex(/^\d{4}-\d{2}-\d{2}$/)
       .optional()
       .describe("The caller's local date for relative date filters. Default: the server's."),
+    timeZone: z
+      .string()
+      .refine(isTimeZone, "Not an IANA time zone")
+      .optional()
+      .describe(
+        "The caller's IANA time zone, e.g. Europe/Copenhagen: the days created and updated times " +
+          "are filtered and grouped by. Default: UTC.",
+      ),
   }),
   output: ViewResult,
   scopes: ["docs:read"],

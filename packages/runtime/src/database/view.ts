@@ -13,6 +13,8 @@
 // - neq, notContains and notIn are the negation of eq, contains and in: rows without a value match.
 // - lt/lte/gt/gte/between never match a missing value. Dates compare by day (the first 10
 //   characters; a range compares its start) unless the filter value has a time.
+// - Created and updated times are instants: their day is the one in `ctx.timeZone` (`dateText`), in
+//   filters by day, groups and calendar ranges alike.
 // - Checkboxes are true only when stored as true.
 // - Lists (multiSelect, person, files, relation): contains = has the item; in = has any of them.
 // - Sorting: empty values last in both directions; select/status by option order; multiSelect by
@@ -49,7 +51,7 @@ import type {
   ViewSummaries,
   ViewWindow,
 } from "@lydie/contract";
-import { completeFilter } from "@lydie/contract/collection";
+import { completeFilter, dateText } from "@lydie/contract/collection";
 
 import {
   DateValue,
@@ -97,6 +99,8 @@ export type ViewContext = {
   now: number;
   // The user's local date, YYYY-MM-DD.
   today: string;
+  // Whose days created and updated times fall on, by IANA name. Absent: UTC.
+  timeZone?: string;
 };
 
 export const asciiLower = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
@@ -551,7 +555,7 @@ export function matchCondition(
   if (p.type === "checkbox") return op === "eq" ? (v === true) === (first === true) : false;
   if (DATES.has(p.type)) {
     const withTime = hasTime(first);
-    const k = dateKey(v, withTime);
+    const k = dateKey(withTime ? v : dateText(p.type, v, ctx.timeZone), withTime);
     if (k === null) return false;
     const t = (x: unknown) => (typeof x === "string" ? (withTime ? x : x.slice(0, 10)) : String(x));
     switch (op) {
@@ -775,8 +779,10 @@ export function groupKeys(row: RowDoc, g: GroupBy, p: PropertyLike, ctx: ViewCon
     return keys.length > 0 ? keys : [null];
   }
   // What is not a date is in no period.
-  if (DATES.has(p.type))
-    return [typeof v === "string" ? bucketOf(v, g.dateBucket ?? "month") : null];
+  if (DATES.has(p.type)) {
+    const date = dateText(p.type, v, ctx.timeZone);
+    return [typeof date === "string" ? bucketOf(date, g.dateBucket ?? "month") : null];
+  }
   if (typeof v === "number") return [String(v)];
   if (typeof v === "object") return [JSON.stringify(v)];
   return [String(v as string | boolean)];
@@ -980,7 +986,7 @@ export function runView(
     const { start, end } = window.range;
     selected = rp
       ? selected.filter((e) => {
-          const v = cellValue(e.row, rp);
+          const v = dateText(rp.type, cellValue(e.row, rp), ctx.timeZone);
           if (typeof v !== "string" || v === "") return false;
           const [from, to] = v.split("/");
           const s = from!.slice(0, 10);

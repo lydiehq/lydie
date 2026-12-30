@@ -1,6 +1,7 @@
 import {
   addDays,
   calendarColumns,
+  dateText,
   daysBetween,
   gridDays,
   parseDateValue,
@@ -18,6 +19,7 @@ import type {
   DatabaseView,
   ViewRow,
 } from "../../database/index.ts";
+import { deviceTimeZone } from "../../dates.ts";
 import type { BodyOf, CollectionDay } from "./contract.ts";
 import { listParams } from "./query.ts";
 import type { Asking } from "./query.ts";
@@ -84,8 +86,9 @@ export function rowsByDay(
   rows: readonly ViewRow[],
   days: readonly string[],
 ): Map<string, ViewRow[]> {
+  const timeZone = deviceTimeZone();
   const dated = rows.flatMap((row) => {
-    const covers = span(rowValue(property, row));
+    const covers = span(dateText(property.type, rowValue(property, row), timeZone));
     return covers ? [{ row, ...covers }] : [];
   });
   return new Map(

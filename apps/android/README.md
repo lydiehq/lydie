@@ -66,12 +66,13 @@ it sets off is 12 to 40 statements, opening a workspace 81. Compared in December
 
 What the core uses, and what Hermes for Android has for it (Java over `android.icu`; read in its code, not yet run on a phone):
 
-| The core                                                                                            | Where                           | Hermes for Android               |
-| --------------------------------------------------------------------------------------------------- | ------------------------------- | -------------------------------- |
-| `Collator("en", { numeric, sensitivity: "base" })`                                                  | order of names in a folder      | `PlatformCollatorICU`            |
-| `Number.toLocaleString("en-US")`, plain, with fraction digits, with currency                        | numbers of a collection, charts | `PlatformNumberFormatterICU`     |
-| `Date.toLocaleDateString`, "en-US" or the phone's own, day, month, year, weekday, `timeZone: "UTC"` | calendars, "4 Jan"              | `PlatformDateTimeFormatterICU`   |
-| `String.normalize`, `toLowerCase`                                                                   | file names, links by title      | `java.text.Normalizer`, `String` |
+| The core                                                                                                | Where                             | Hermes for Android               |
+| ------------------------------------------------------------------------------------------------------- | --------------------------------- | -------------------------------- |
+| `Collator("en", { numeric, sensitivity: "base" })`                                                      | order of names in a folder        | `PlatformCollatorICU`            |
+| `Number.toLocaleString("en-US")`, plain, with fraction digits, with currency                            | numbers of a collection, charts   | `PlatformNumberFormatterICU`     |
+| `Date.toLocaleDateString`, "en-US" or the phone's own, day, month, year, weekday, `timeZone: "UTC"`     | calendars, "4 Jan"                | `PlatformDateTimeFormatterICU`   |
+| `DateTimeFormat("en-US", { timeZone, hour12: false, … })` in a named zone, `resolvedOptions().timeZone` | days of created and updated times | `PlatformDateTimeFormatterICU`   |
+| `String.normalize`, `toLowerCase`                                                                       | file names, links by title        | `java.text.Normalizer`, `String` |
 
 `Intl.Segmenter` is in neither: where a character ends must be the same on every device, so the core has rules of its own
 (`contract/src/cut-text.ts`, `plume/src/grapheme.ts`), on the iPhone too. One use does reach another device, on every

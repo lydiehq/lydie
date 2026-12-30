@@ -17,6 +17,9 @@
 {"do":"execute","operation":"database.query","input":{"databaseId":"00000000-0000-7000-8000-000000000104","viewId":"00000000-0000-7000-8000-000000000107","today":null},"expect":{"error":{"code":"invalid_input"}}},
 {"do":"execute","operation":"database.query","input":{"databaseId":"00000000-0000-7000-8000-000000000104","viewId":"00000000-0000-7000-8000-000000000107","today":7},"expect":{"error":{"code":"invalid_input"}}},
 {"do":"execute","operation":"database.query","input":{"databaseId":"00000000-0000-7000-8000-000000000104","viewId":"00000000-0000-7000-8000-000000000107","today":""},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.query","input":{"databaseId":"00000000-0000-7000-8000-000000000104","viewId":"00000000-0000-7000-8000-000000000107","today":"2027-01-05","timeZone":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.query","input":{"databaseId":"00000000-0000-7000-8000-000000000104","viewId":"00000000-0000-7000-8000-000000000107","today":"2027-01-05","timeZone":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.query","input":{"databaseId":"00000000-0000-7000-8000-000000000104","viewId":"00000000-0000-7000-8000-000000000107","today":"2027-01-05","timeZone":""},"expect":{"error":{"code":"invalid_input"}}},
 {"do":"execute","operation":"database.query","input":{"databaseId":"00000000-0000-7000-8000-ffffffffffff","viewId":"00000000-0000-7000-8000-000000000107","today":"2027-01-05"},"expect":{"error":{"code":"not_found","message":"Database 00000000-0000-7000-8000-ffffffffffff not found"}}},
 {"do":"execute","operation":"database.query","input":{"databaseId":"00000000-0000-7000-8000-000000000104","viewId":"00000000-0000-7000-8000-ffffffffffff","today":"2027-01-05"},"expect":{"error":{"code":"not_found","message":"View 00000000-0000-7000-8000-ffffffffffff not found"}}}
 ]}

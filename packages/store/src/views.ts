@@ -19,7 +19,7 @@
 //   startsWith, endsWith), or use a raw Bases expression filter. Measured in the bench.
 // One known difference: SQLite (3.43+) adds with compensation, so a sum or average of fractions
 // can differ from JavaScript's in the last bit, which only matters for an exact comparison.
-import { summaryValue } from "@lydie/contract";
+import { summaryValue, zoneOffsets } from "@lydie/contract";
 import type {
   DatabaseProperty,
   FilterNode,
@@ -30,7 +30,7 @@ import type {
   ViewRow,
   ViewSummaries,
 } from "@lydie/contract";
-import { completeFilter } from "@lydie/contract/collection";
+import { completeFilter, isInstantType } from "@lydie/contract/collection";
 import {
   computeCells,
   countKey,
@@ -119,9 +119,29 @@ function emptiness(p: DatabaseProperty, v: Frag = value(p)): Frag {
   return sql`(${v} IS NULL OR ${v} = '')`;
 }
 
+// The day of an instant in a zone, as `dateText` has it: SQLite adds a fixed offset only, so the
+// zone's changes of offset are written out, newest first. Synced timestamps may have a space for
+// the "T".
+function instantDay(v: Frag, timeZone: string): Frag {
+  const [first, ...changes] = zoneOffsets(timeZone);
+  const add = ({ seconds }: { seconds: number }) => `'${seconds < 0 ? "" : "+"}${seconds} seconds'`;
+  const cases = [...changes]
+    .reverse()
+    .map((c) =>
+      raw(
+        `WHEN replace(${v.s}, 'T', ' ') >= '${c.from!.slice(0, 19).replace("T", " ")}' THEN ${add(c)}`,
+      ),
+    );
+  const offset = cases.length
+    ? sql`(CASE ${join(cases, " ")} ELSE ${raw(add(first!))} END)`
+    : raw(add(first!));
+  return sql`coalesce(date(${v}, ${offset}), NULLIF(substr(${v}, 1, 10), ''))`;
+}
+
 // A date cell's comparable key: its start, cut to the day unless the filter value has a time.
-function dateKey(p: DatabaseProperty, withTime: boolean): Frag {
+function dateKey(p: DatabaseProperty, withTime: boolean, timeZone: string | undefined): Frag {
   const v = value(p);
+  if (!withTime && timeZone && isInstantType(p.type)) return instantDay(v, timeZone);
   const start = sql`substr(${v}, 1, instr(${v} || '/', '/') - 1)`;
   const cut = withTime ? start : sql`substr(${start}, 1, 10)`;
   return sql`(CASE WHEN typeof(${v}) = 'text' AND ${v} <> '' THEN ${cut} END)`;
@@ -131,7 +151,7 @@ function dateKey(p: DatabaseProperty, withTime: boolean): Frag {
 // the `ru` CTE that holds its value for each row.
 type Rollup = { plan: RollupPlan; v: Frag };
 
-type Ctx = Pick<ViewContext, "me" | "now" | "today"> & {
+type Ctx = Pick<ViewContext, "me" | "now" | "today" | "timeZone"> & {
   rollups?: ReadonlyMap<string, Rollup>;
 };
 
@@ -350,7 +370,7 @@ function condition(
     return op === "eq" ? sql`(${isTrue(p)} = ${first === true ? 1 : 0})` : raw("0");
   if (DATES.has(p.type)) {
     const withTime = typeof first === "string" && first.length > 10;
-    const k = dateKey(p, withTime);
+    const k = dateKey(p, withTime, ctx.timeZone);
     const t = (x: unknown) => (typeof x === "string" ? (withTime ? x : x.slice(0, 10)) : String(x));
     const cmp = { eq: "=", lt: "<", lte: "<=", gt: ">", gte: ">=" }[op as "eq"];
     if (cmp) return sql`(${k} ${raw(cmp)} ${t(first)})`;
@@ -501,7 +521,8 @@ type Grouping = {
 };
 
 // The group key of a row (exploding lists through a join), its tier and rank (runView's groupRank).
-function grouping(g: GroupBy, p: DatabaseProperty, alias: string, rollup?: Rollup): Grouping {
+function grouping(g: GroupBy, p: DatabaseProperty, alias: string, ctx: Ctx): Grouping {
+  const rollup = ctx.rollups?.get(p.id);
   let key: Frag;
   let joinFrag: Frag | null = null;
   if (rollup) {
@@ -516,7 +537,7 @@ function grouping(g: GroupBy, p: DatabaseProperty, alias: string, rollup?: Rollu
   } else if (p.type === "checkbox") {
     key = sql`(CASE WHEN ${isTrue(p)} THEN 'true' ELSE 'false' END)`;
   } else if (DATES.has(p.type)) {
-    const day = dateKey(p, false);
+    const day = dateKey(p, false, ctx.timeZone);
     const bucket = g.dateBucket ?? "month";
     key =
       bucket === "day"
@@ -808,13 +829,19 @@ function viewRollups(q: ViewQuery): Map<string, Rollup> {
 
 export function compileView(q: ViewQuery): CompiledView {
   const rollups = viewRollups(q);
-  const ctx: Ctx = { me: q.me, now: Date.parse(q.now), today: q.today, rollups };
+  const ctx: Ctx = {
+    me: q.me,
+    now: Date.parse(q.now),
+    today: q.today,
+    ...(q.timeZone ? { timeZone: q.timeZone } : {}),
+    rollups,
+  };
   const c = q.config;
   const prop = (id: string | undefined) => q.properties.find((p) => p.id === id);
   const gp = c.groupBy ? prop(c.groupBy.propertyId) : undefined;
   const sgp = c.subGroupBy ? prop(c.subGroupBy.propertyId) : undefined;
-  const g = gp && c.groupBy ? grouping(c.groupBy, gp, "gj", rollups.get(gp.id)) : null;
-  const sg = sgp && c.subGroupBy ? grouping(c.subGroupBy, sgp, "sgj", rollups.get(sgp.id)) : null;
+  const g = gp && c.groupBy ? grouping(c.groupBy, gp, "gj", ctx) : null;
+  const sg = sgp && c.subGroupBy ? grouping(c.subGroupBy, sgp, "sgj", ctx) : null;
   const sorts = c.sorts.flatMap((s) => {
     const p = prop(s.propertyId);
     if (!p) return [];
@@ -923,7 +950,10 @@ export function compileView(q: ViewQuery): CompiledView {
   if (w.range) {
     const rp = prop(w.range.propertyId ?? c.layout.calendarPropertyId);
     if (!rp) windowWhere.push(raw("0"));
-    else {
+    else if (isInstantType(rp.type)) {
+      const day = dateKey(rp, false, q.timeZone);
+      windowWhere.push(sql`(${day} >= ${w.range.start} AND ${day} < ${w.range.end})`);
+    } else {
       const v = value(rp);
       const slash = sql`instr(${v}, '/')`;
       const start = sql`substr(${v}, 1, 10)`;
@@ -989,9 +1019,49 @@ async function liveDocs(read: Read, ids: readonly string[]): Promise<RowDoc[]> {
   return found.map(toRowDoc);
 }
 
+// Documents by id, each with its change counter (`doc_versions`); null for an id without one.
+export type DocVersions = Map<string, number | null>;
+
+export async function docVersions(read: Read, ids: readonly string[]): Promise<DocVersions> {
+  const rows = await read(
+    `SELECT i.value AS id, v.version AS version
+     FROM json_each(?) i LEFT JOIN doc_versions v ON v.id = i.value`,
+    [JSON.stringify(ids)],
+  );
+  return new Map(rows.map((r) => [String(r.id), r.version === null ? null : Number(r.version)]));
+}
+
+// The pages the compiled statement itself reads through relations, for every row of the view: the
+// titles a sort orders by and the targets of its rollups.
+async function sqlRelated(read: Read, q: ViewQuery): Promise<string[]> {
+  const relations = [
+    ...q.config.sorts.flatMap((s) =>
+      q.properties.filter((p) => p.id === s.propertyId && p.type === "relation"),
+    ),
+    ...[...viewRollups(q).values()].flatMap(({ plan }) =>
+      plan.source === "none" ? [] : [plan.relation],
+    ),
+  ];
+  const paths = [...new Set(relations.map((p) => keyPath(p.key)))];
+  if (paths.length === 0) return [];
+  const rows = await read(
+    `SELECT DISTINCT CAST(i.value AS TEXT) AS id
+     FROM json_each(?) p, doc_props d, json_each(d.props, p.value) i
+     WHERE d.parent_id = ? AND d.deleted_at IS NULL AND i.type <> 'null'`,
+    [JSON.stringify(paths), q.databaseId],
+  );
+  return rows.map((r) => String(r.id));
+}
+
 // Runs a view: SQL when it can, JavaScript over every row when the view filters, sorts or groups by
-// something only JavaScript evaluates.
-export async function runViewQuery(read: Read, q: ViewQuery): Promise<ViewResult> {
+// something only JavaScript evaluates. `related` is filled with every page the run looks for through
+// a relation, found or not, and its change counter from before it is read: a write in between leaves
+// the counter behind.
+export async function runViewQuery(
+  read: Read,
+  q: ViewQuery,
+  related?: DocVersions,
+): Promise<ViewResult> {
   const spec = {
     config: q.config,
     database: { filter: q.databaseFilter, templateIds: q.templateIds ?? [] },
@@ -1001,7 +1071,15 @@ export async function runViewQuery(read: Read, q: ViewQuery): Promise<ViewResult
     targets: new Map(q.targets.map((t) => [t.id, t])),
     schemas: schemaMap(q.schemas ?? []),
   };
-  const load = (ids: string[]) => liveDocs(read, ids);
+  const note = async (ids: readonly string[]) => {
+    const fresh = related ? ids.filter((id) => !related.has(id)) : [];
+    if (fresh.length === 0) return;
+    for (const [id, version] of await docVersions(read, fresh)) related?.set(id, version);
+  };
+  const load = async (ids: string[]) => {
+    await note(ids);
+    return liveDocs(read, ids);
+  };
   if (needsEvaluation(spec, q.properties, lookup)) {
     const rows = (
       await read(
@@ -1012,6 +1090,7 @@ export async function runViewQuery(read: Read, q: ViewQuery): Promise<ViewResult
     ).map(toRowDoc);
     return runView(rows, spec, q.window, queryContext(q, await queryRelated(q, rows, load)));
   }
+  if (related) await note(await sqlRelated(read, q));
   const compiled = compileView(q);
   const result = await read(compiled.sql, compiled.params);
   const counts = new Map<string, number>();
