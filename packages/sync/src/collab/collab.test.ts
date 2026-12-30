@@ -257,7 +257,8 @@ describe("collab provider", () => {
     await waitFor(() => refused > 0 && !doc.state.get().unsent, { what: "it to be sent too" });
     isFull = false;
     await waitFor(async () => (await disk.dirty()).length === 0, { what: "the mark to go" });
-  });
+    // The server's delay and the mark's own come to over 6 s, more than `bun test` allows by itself.
+  }, 30_000);
 
   test("a page closed twice does not unmark, late, what is typed in it the third time", async () => {
     const s = await server();
