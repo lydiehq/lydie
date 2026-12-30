@@ -9,6 +9,7 @@ import type {
   FileFilter,
   KeepRunning,
   PdfOptions,
+  SendTo,
   Updater,
 } from "@lydie/platform";
 
@@ -24,6 +25,12 @@ export type {
   DownloadProgress,
   DownloadResult,
   PdfOptions,
+  SendFile,
+  SendPart,
+  SendResult,
+  SendTarget,
+  SendTargetInput,
+  SendTo,
   UpdateState,
   Updater,
 } from "@lydie/platform";
@@ -389,8 +396,11 @@ export type AppCore = {
   // A PDF of an HTML document the window made (a page's export), without a print dialog (desktop
   // only; absent in the browser, where printing saves one). Scripts in the document do not run.
   pdf?: { fromHtml(html: string, options: PdfOptions): Promise<Uint8Array> };
-  // `shortcuts`, `appLock`, `updater`, `screenCapture` and `keepRunning` need the "device"
-  // permission; without it they are absent.
+  // `shortcuts`, `appLock`, `updater`, `screenCapture`, `keepRunning` and `sendTo` need the
+  // "device" permission; without it they are absent.
+  // Handing pages to shortcuts and programs on this computer (desktop only; absent elsewhere).
+  // The targets are kept by the shell for this device, and it asks the person before adding one.
+  sendTo?: SendTo;
   // System-wide shortcuts the shell owns (desktop only; absent elsewhere). The quick-capture
   // accelerator uses Electron's syntax ("CommandOrControl+Shift+Space"), null when off.
   shortcuts?: {
@@ -463,8 +473,9 @@ export type LayerBase = {
 // what it does not declare (Settings → Plugins lists what each declares).
 // "account": the hosted account (`services.account`: sign-in, workspaces, hosted operations).
 // "vault": the open folder (`services.vault`: its settings, the local MCP server).
-// "device": the app lock, privacy mode, staying in the tray, system-wide shortcuts and app updates
-//   (`appLock`, `screenCapture`, `keepRunning`, `shortcuts`, `updater`).
+// "device": the app lock, privacy mode, staying in the tray, system-wide shortcuts, app updates
+//   and sending pages to programs (`appLock`, `screenCapture`, `keepRunning`, `shortcuts`,
+//   `updater`, `sendTo`).
 // "plugins": turning plugins on and off (`plugins.setEnabled`).
 // "agents": starting coding agents on this device and talking to them (`services.agents`).
 export type PluginPermission = "account" | "vault" | "device" | "plugins" | "agents";

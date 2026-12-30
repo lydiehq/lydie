@@ -8,6 +8,8 @@ import type {
   NetResponse,
   RecentFolder,
   ScreenCaptureState,
+  SendResult,
+  SendTarget,
   TrackpadScroll,
   UpdateState,
   WindowState,
@@ -27,6 +29,11 @@ const none = z.object({}).strict();
 // Typed arrays survive structured clone as Uint8Array.
 const bytes = z.custom<Uint8Array>((value) => value instanceof Uint8Array, "Expected bytes");
 const MAX_TEXT = 256 * 1024 * 1024;
+
+const sendParts = z
+  .array(z.enum(["json", "pdf", "markdown"]))
+  .min(1)
+  .max(3);
 
 const fileFilter = z
   .object({
@@ -146,6 +153,47 @@ export const invokeContract = {
             pageNumbers: z.boolean().optional(),
           })
           .strict(),
+      })
+      .strict(),
+  ),
+  // platform.sendTo (main/send-to.ts): pages handed to shortcuts and programs on this computer.
+  "send-to:targets": channel<SendTarget[]>()(none),
+  "send-to:add": channel<SendTarget | null>()(
+    z.discriminatedUnion("kind", [
+      z
+        .object({
+          kind: z.literal("shortcut"),
+          name: z.string().min(1).max(200),
+          shortcut: z.string().min(1).max(200),
+          parts: sendParts,
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal("command"),
+          name: z.string().min(1).max(200),
+          args: z.array(z.string().max(1000)).max(50),
+          parts: sendParts,
+        })
+        .strict(),
+    ]),
+  ),
+  "send-to:remove": channel()(z.object({ id: z.string().max(100) }).strict()),
+  "send-to:run": channel<SendResult>()(
+    z
+      .object({
+        id: z.string().max(100),
+        files: z
+          .array(
+            z
+              .object({
+                part: z.enum(["json", "pdf", "markdown"]),
+                name: z.string().min(1).max(255),
+                content: z.union([z.string().max(MAX_TEXT), bytes]),
+              })
+              .strict(),
+          )
+          .max(3),
       })
       .strict(),
   ),

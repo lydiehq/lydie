@@ -21,6 +21,7 @@ import type { KeepRunning } from "./keep-running.ts";
 import { netGetText } from "./net-get.ts";
 import { htmlToPdf } from "./pdf.ts";
 import type { SecretStore } from "./secrets.ts";
+import type { SendTo } from "./send-to.ts";
 import type { ServiceRegistry } from "./services.ts";
 import type { ShortcutRegistry } from "./shortcuts.ts";
 import type { StateStore } from "./state-store.ts";
@@ -39,6 +40,7 @@ export type HandlerDeps = {
   grantedFolders: Set<string>;
   shortcuts: ShortcutRegistry;
   keepRunning: KeepRunning;
+  sendTo: SendTo;
   // The hosted API, the only origin `downloads:save` fetches from.
   apiUrl: string;
   downloads: DownloadTracker;
@@ -147,6 +149,10 @@ export function registerHandlers(deps: HandlerDeps) {
   handle("shell:open-external", ({ url }) => shell.openExternal(checkExternalUrl(url).toString()));
   handle("net:get-text", ({ url }) => netGetText(url));
   handle("pdf:from-html", ({ html, options }) => htmlToPdf(html, options));
+  handle("send-to:targets", () => deps.sendTo.targets());
+  handle("send-to:add", (input) => deps.sendTo.add(input));
+  handle("send-to:remove", ({ id }) => deps.sendTo.remove(id));
+  handle("send-to:run", ({ id, files }) => deps.sendTo.run(id, files));
   // App-wide: native menus and dialogs, and new windows' background, follow the app's theme.
   handle("app:set-color-scheme", ({ scheme }) => {
     nativeTheme.themeSource = scheme;

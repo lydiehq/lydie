@@ -249,6 +249,13 @@ const platform: Platform = {
       : null,
   net: { getText: (url) => invoke("net:get-text", { url }) },
   pdf: { fromHtml: (html, options) => invoke("pdf:from-html", { html, options }) },
+  sendTo: {
+    shortcuts: bootstrap.capabilities.os === "macos",
+    targets: () => invoke("send-to:targets"),
+    add: (input) => invoke("send-to:add", input as InvokeInput<"send-to:add">),
+    remove: (id) => invoke("send-to:remove", { id }),
+    run: (id, files) => invoke("send-to:run", { id, files: [...files] }),
+  },
   openExternal: (url) => invoke("shell:open-external", { url }),
   setColorScheme: (scheme) => void invoke("app:set-color-scheme", { scheme }),
 };

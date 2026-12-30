@@ -105,6 +105,12 @@ landscape?, margin? /* mm */, pageNumbers? })` → the PDF's bytes, laid out by 
   browser engine without a print dialog, for a page's export. Scripts in the document do not run.
   The browser has none: its print dialog saves a PDF.
 
+- `Platform.sendTo?: SendTo | null` (desktop): pages handed to shortcuts (macOS, `shortcuts`) and
+  programs on this computer. `targets()`, `add(SendTargetInput)` (the shell asks the person in a
+  system dialog, and for a program has them pick it; null when declined), `remove(id)` and
+  `run(id, SendFile[])` → `SendResult { ok, output }`. Targets are kept by the shell per device.
+  The browser has none.
+
 - `Platform.net?: Net | null` (desktop): `getText(url)` → `NetResponse { status, contentType, text,
 url }`, an https GET made by the shell, outside the page's CORS rules (feeds such as Letterboxd's
   RSS send no CORS headers). No cookies; text up to `NET_MAX_BYTES` (5 MB); public addresses only:

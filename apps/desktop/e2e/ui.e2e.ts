@@ -142,6 +142,59 @@ describe("desktop UI on a folder", () => {
     expect(pdf.length).toBeGreaterThan(1000);
   });
 
+  it("sends a note's data to a program added in Settings, after asking", async () => {
+    const script = join(base, "receive.ts");
+    const received = join(base, "received.json");
+    await writeFile(
+      script,
+      'import { copyFileSync } from "node:fs";\ncopyFileSync(process.argv[2]!, process.argv[3]!);\n',
+    );
+    // The system's dialogs: the program picked, and the question answered "Allow".
+    await app.evaluate(({ dialog }, program) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [program] });
+      dialog.showMessageBox = () => Promise.resolve({ response: 0, checkboxChecked: false });
+    }, process.execPath);
+    await page.evaluate(() => (window as any).__lydie.host.app.runCommand("core.openSettings"));
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    await settings.getByRole("button", { name: "Send to", exact: true }).click();
+    if (process.platform === "darwin") {
+      await settings.getByRole("radio", { name: "Program" }).check({ force: true });
+    }
+    await settings.getByRole("textbox", { name: "Name" }).fill("Receiver");
+    await settings
+      .getByRole("textbox", { name: "Arguments" })
+      .fill(`"${script}" {json} "${received}"`);
+    await settings.getByRole("checkbox", { name: "PDF" }).uncheck({ force: true });
+    await settings.getByRole("checkbox", { name: "Data (JSON)" }).check({ force: true });
+    await settings.getByRole("button", { name: "Choose program…" }).click();
+    await settings.getByRole("list", { name: "Send to targets" }).getByText("Receiver").waitFor();
+    await page.keyboard.press("Escape");
+    await settings.waitFor({ state: "detached" });
+
+    const tree = page.getByRole("tree", { name: "Documents" });
+    await tree.getByRole("treeitem").filter({ hasText: "Other" }).first().click();
+    await page
+      .locator("[data-testid=tab-view][data-focused] [data-doc-content]")
+      .getByText("Other note.")
+      .waitFor();
+    const id = await page.evaluate(async () => {
+      const [target] = await (window as any).__lydie.host.platform.sendTo.targets();
+      return target.id as string;
+    });
+    await page.evaluate(
+      (command) => (window as any).__lydie.host.app.runCommand(command),
+      `export.send:${id}`,
+    );
+    const sent = await poll(
+      async () => existsSync(received),
+      (there) => there,
+      20_000,
+    );
+    expect(sent).toBe(true);
+    const data = JSON.parse(await readFile(received, "utf8")) as Record<string, unknown>;
+    expect(data).toMatchObject({ version: 1, title: "Other", markdown: "Other note.\n" });
+  });
+
   it("shows a note another program writes into the folder", async () => {
     await writeFile(join(folder, "Dropped.md"), "Dropped by another program.\n");
     const tree = page.getByRole("tree", { name: "Documents" });

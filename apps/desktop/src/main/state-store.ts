@@ -2,7 +2,7 @@
 // atomically and debounced.
 import { readFileSync } from "node:fs";
 
-import type { RecentFolder } from "@lydie/platform";
+import type { RecentFolder, SendTarget } from "@lydie/platform";
 import { z } from "zod";
 
 import { fileWriter } from "./file-writer.ts";
@@ -44,6 +44,21 @@ const stateSchema = z.object({
   blockScreenCapture: z.boolean().catch(false),
   // Windows and Linux: stay in the tray when the last window closes (keep-running.ts).
   keepRunning: z.boolean().catch(false),
+  // Where pages can be sent on this computer (send-to.ts): each agreed to in a system dialog.
+  sendTargets: z
+    .array(
+      z.object({
+        id: z.string().max(100),
+        name: z.string().max(200),
+        kind: z.enum(["shortcut", "command"]),
+        target: z.string().max(4096),
+        args: z.array(z.string().max(1000)).max(50),
+        parts: z.array(z.enum(["json", "pdf", "markdown"])).max(3),
+      }),
+    )
+    .max(50)
+    .optional()
+    .catch(undefined),
 });
 
 export type WindowBounds = z.infer<typeof boundsSchema>;
@@ -136,6 +151,15 @@ export class StateStore {
 
   setBlockScreenCapture(blocked: boolean) {
     this.state.blockScreenCapture = blocked;
+    this.save();
+  }
+
+  sendTargets(): SendTarget[] {
+    return this.state.sendTargets ?? [];
+  }
+
+  setSendTargets(targets: SendTarget[]) {
+    this.state.sendTargets = targets.map((t) => ({ ...t, args: [...t.args], parts: [...t.parts] }));
     this.save();
   }
 

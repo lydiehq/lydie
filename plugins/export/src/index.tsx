@@ -1,5 +1,5 @@
 import { definePlugin, docIdOf, lazyComponent } from "@lydie/plugin-api";
-import type { AppApi } from "@lydie/plugin-api";
+import type { AppApi, Disposable, PluginContext, SendTarget } from "@lydie/plugin-api";
 import { ArrowRightUpRegular, FileRegular } from "@lydie/plugin-api/ui";
 
 import type { ExportProps } from "./ExportDialog.tsx";
@@ -37,12 +37,74 @@ async function print(app: AppApi, documentId: string): Promise<void> {
   }
 }
 
+const SendSettings = lazyComponent<{ changed: () => void }>(() =>
+  import("./SendSettings.tsx").then((m) => m.SendSettingsPage),
+);
+
+async function send(app: AppApi, documentId: string, target: SendTarget): Promise<void> {
+  const { sendPage } = await import("./send.ts");
+  await sendPage(app, documentId, target);
+}
+
+// "Send to {name}" for each target of this device, in the pages' menus and the palette. The
+// returned function reads the targets again, after Settings changed them.
+function sendItems(ctx: PluginContext): () => void {
+  const { app } = ctx;
+  let registered: Disposable[] = [];
+  let generation = 0;
+  const refresh = () => {
+    const mine = ++generation;
+    void app.sendTo?.targets().then((targets) => {
+      if (mine !== generation) return;
+      for (const dispose of registered) dispose();
+      registered = targets.flatMap((target, i) => [
+        ctx.documentMenu.register({
+          id: `export.send:${target.id}`,
+          label: `Send to ${target.name}`,
+          icon: <ArrowRightUpRegular />,
+          group: "share",
+          order: 40 + i,
+          run: (doc) => send(app, doc.id, target),
+        }),
+        ctx.commands.register({
+          id: `export.send:${target.id}`,
+          title: `Send this page to ${target.name}`,
+          group: "Document",
+          scope: "document",
+          icon: <ArrowRightUpRegular />,
+          when: () => docIdOf(app.activeTab()?.path) !== null,
+          async run() {
+            const id = docIdOf(app.activeTab()?.path);
+            if (id) await send(app, id, target);
+          },
+        }),
+      ]);
+    });
+  };
+  refresh();
+  return refresh;
+}
+
 export const exportPlugin = definePlugin({
   id: "export",
   name: "Export and print",
-  description: "Save a page as a PDF, HTML or Markdown file, or print it.",
+  description:
+    "Save a page as a PDF, HTML or Markdown file, print it, or send it to a shortcut or program.",
+  // Sending runs programs on this computer.
+  permissions: ["device"],
   activate(ctx) {
     const { app } = ctx;
+    if (app.sendTo) {
+      const refresh = sendItems(ctx);
+      ctx.settings.register({
+        id: "send-to",
+        group: "App",
+        title: "Send to",
+        description: "Shortcuts and programs on this computer that pages can be sent to.",
+        keywords: ["shortcut", "shortcuts", "script", "command", "program", "automation", "mail"],
+        component: () => <SendSettings changed={refresh} />,
+      });
+    }
     const open = (documentId: string) =>
       app.overlays.open(DIALOG, { documentId } satisfies ExportProps);
     const activeDoc = () => docIdOf(app.activeTab()?.path);

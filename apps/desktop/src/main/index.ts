@@ -38,8 +38,10 @@ import { registerAppImageScheme } from "./linux-scheme.ts";
 import { reportMeasurements } from "./measure.ts";
 import { applyWindowMenu, attachEditContextMenu, defaultMenu, setDockMenu } from "./menus.ts";
 import { handleAppScheme, registerAppScheme } from "./protocol.ts";
+import { runProgram } from "./run-program.ts";
 import { SecretStore } from "./secrets.ts";
 import { hardenSessions } from "./security.ts";
+import { SendTo } from "./send-to.ts";
 import { ServiceRegistry } from "./services.ts";
 import { ShortcutRegistry } from "./shortcuts.ts";
 import { listenForReturn } from "./sign-in-return.ts";
@@ -563,7 +565,34 @@ async function start() {
     quit: () => app.quit(),
   });
 
+  const sendTo = new SendTo({
+    platform: process.platform,
+    load: () => store.sendTargets(),
+    save: (targets) => store.setSendTargets(targets),
+    confirm: async (message, detail) =>
+      (
+        await dialog.showMessageBox({
+          type: "question",
+          message,
+          detail,
+          buttons: ["Allow", "Cancel"],
+          defaultId: 1,
+          cancelId: 1,
+        })
+      ).response === 0,
+    pickProgram: async () => {
+      const picked = await dialog.showOpenDialog({
+        title: "Choose a program",
+        properties: ["openFile"],
+      });
+      return picked.canceled ? null : (picked.filePaths[0] ?? null);
+    },
+    exec: runProgram,
+    dir: join(app.getPath("temp"), "lydie-send"),
+  });
+
   registerHandlers({
+    sendTo,
     policy,
     windows,
     store,
