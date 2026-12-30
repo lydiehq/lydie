@@ -34,7 +34,7 @@ private struct SheetLevel: ViewModifier {
                 set: { if $0 == nil, shell.sheets.count > level { shell.sheets.removeLast(shell.sheets.count - level) } })
         ) { sheet in
             NavigationStack { if shell.source.isRecording { Unbuilt(sheet.place) } else { sheet.view } }
-                .presentationDetents([.medium, .large])
+                .presentationDetents(sheet.detents)
                 .presentationBackground(Ink.surface)
                 .overlay(alignment: .bottom) { if shell.sheets.count == level + 1 { ToastView(shell: shell) } }
                 .modifier(NextLevel(shell: shell, level: level + 1))

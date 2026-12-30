@@ -44,6 +44,8 @@ enum SheetRoute: Hashable, Identifiable {
     case comments(page: String, thread: String?)
 
     var id: Self { self }
+    // Signing in is taller than half a screen, and a keyboard comes.
+    var detents: Set<PresentationDetent> { self == .signIn ? [.large] : [.medium, .large] }
     var place: String {
         switch self {
         case .workspaces: "Workspaces"
