@@ -481,6 +481,52 @@ describe("queries", () => {
     expect(ids(calendar)).toEqual(["review draft"]);
   });
 
+  it("sorts a relation by the titles of the pages it links to (lydiehq/lydie#383)", async () => {
+    const f = await fixture();
+    const project = (title: string) =>
+      f.ops.database.createRow({ databaseId: f.projects.database.id, title });
+    const aardvark = await project("aardvark");
+    const zed = await project("Zed");
+    const link = (row: number, ids: string[]) =>
+      f.ops.database.setValues({
+        databaseId: f.db,
+        rowIds: [f.rows[row]!.id],
+        set: { [f.project.id]: ids },
+      });
+    await link(0, [f.boreal.id]);
+    await link(1, [f.atlas.id]);
+    await link(2, [aardvark.id]);
+    await link(3, [f.atlas.id, aardvark.id]);
+    await f.ops.database.createRow({
+      databaseId: f.db,
+      title: "Loose",
+      values: { [f.project.id]: [zed.id] },
+    });
+    await f.ops.doc.delete({ id: zed.id });
+    const sorted = async (direction: "asc" | "desc") =>
+      ids(
+        await f.ops.database.query({
+          databaseId: f.db,
+          view: { type: "table", config: { sorts: [{ propertyId: f.project.id, direction }] } },
+        }),
+      );
+    // A page in the trash is not shown in the cell, so "Loose" is empty: last both ways.
+    expect(await sorted("asc")).toEqual([
+      "Ship it",
+      "review draft",
+      "Plan",
+      "Write intro",
+      "Loose",
+    ]);
+    expect(await sorted("desc")).toEqual([
+      "Write intro",
+      "Plan",
+      "review draft",
+      "Ship it",
+      "Loose",
+    ]);
+  });
+
   it("computes relations, rollups and formulas", async () => {
     const f = await fixture();
     const rollup = await f.ops.database.addProperty({
