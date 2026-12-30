@@ -45,6 +45,7 @@ import { ResizeHandle } from "./ResizeHandle.tsx";
 import { SidebarIcon } from "./SidebarIcon.tsx";
 import { hideDragImage, prepareDragImage, tabDrag } from "./tab-drag.ts";
 import type { ActiveTabDrag } from "./tab-drag.ts";
+import { enterTab, leaveTab } from "./tab-marquee.ts";
 import {
   dragStyle,
   noDragStyle,
@@ -1188,6 +1189,9 @@ function TabButton({
           host.dispatch({ type: "close", tabId });
         }}
         onClick={() => host.dispatch({ type: "activate", tabId })}
+        onPointerEnter={(event) => enterTab(event.currentTarget)}
+        onPointerLeave={(event) => leaveTab(event.currentTarget)}
+        onPointerDown={(event) => leaveTab(event.currentTarget)}
         onTransitionEnd={(event) => {
           if (event.target !== event.currentTarget) return;
           // A pinned tab has no set width: it collapses through its max-width.
