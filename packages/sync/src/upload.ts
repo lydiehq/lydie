@@ -1,3 +1,5 @@
+import type { UploadResult } from "@lydie/contract";
+
 import { backoffDelay, sleep } from "./backoff.ts";
 import type { BackoffOptions } from "./backoff.ts";
 import { ApiError, isApiError } from "./http.ts";
@@ -10,17 +12,7 @@ export const MAX_BATCH = 500;
 // huge POST that a proxy refuses or a slow connection never finishes. A larger entry goes alone.
 export const MAX_BATCH_BYTES = 4 * 1024 * 1024;
 
-// One entry of `POST /v1/sync/upload`'s response, in request order.
-export type UploadResult = {
-  id: string | null;
-  operation: string | null;
-  status: "applied" | "rejected";
-  duplicate?: true;
-  warnings?: string[];
-  // Of a body that did not merge with what others wrote: the server kept theirs.
-  conflicts?: unknown[];
-  error?: ErrorBody;
-};
+export type { UploadResult };
 
 // An operation the server refused. It is gone from the upload queue; the optimistic rows it wrote
 // are replaced by the server's state on the next sync. The UI shows these to the user.

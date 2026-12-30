@@ -25,6 +25,7 @@ export * from "./web-url.ts";
 export * from "./thread.ts";
 export * from "./trash-rule.ts";
 export * from "./unsaved-text.ts";
+export * from "./upload.ts";
 export * from "./version.ts";
 export { SCOPES, defineOperation, defineQuery, hasScope, mcpToolOf } from "./define.ts";
 export type {

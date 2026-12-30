@@ -77,6 +77,8 @@ NativeRequest, NativeCapture, FolderDestination, RELAY_LAUNCH, type NativeRespon
                                           // upload (a file's bytes, base64, ≤ CLIPPER_NATIVE_MAX_FILE),
                                           // capture (inbox.capture's input without workspaceId),
                                           // show. A shape change raises CLIPPER_NATIVE_PROTOCOL.
+type UploadResult, UploadConflict, DocConflict // what the core answers to uploaded operations, and
+                                          // a body conflict as the app keeps it (src/upload.ts)
 ```
 
 Operations (mutations marked M; `undo` none marked ✗):
