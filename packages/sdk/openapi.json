@@ -82,7 +82,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": true,
         "x-lydie-idempotent": false,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       }
     },
     "/account/sessions": {
@@ -131,7 +132,8 @@
         "x-lydie-kind": "query",
         "x-lydie-scopes": ["docs:read"],
         "x-lydie-destructive": false,
-        "x-lydie-idempotent": true
+        "x-lydie-idempotent": true,
+        "x-lydie-session-only": true
       }
     },
     "/account/sessions/revoke-others": {
@@ -180,7 +182,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": true,
         "x-lydie-idempotent": true,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       }
     },
     "/account/sessions/{sessionId}": {
@@ -238,7 +241,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": true,
         "x-lydie-idempotent": true,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       }
     },
     "/api-tokens/{tokenId}": {
@@ -296,7 +300,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": true,
         "x-lydie-idempotent": true,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       }
     },
     "/attachments": {
@@ -1162,6 +1167,10 @@
                   },
                   "config": {
                     "$ref": "#/components/schemas/PropertyConfigSpecInput"
+                  },
+                  "exact": {
+                    "description": "Put the settings back as given, without checking or completing them. Undo uses it.",
+                    "type": "boolean"
                   }
                 }
               }
@@ -1463,6 +1472,16 @@
                   "convert": {
                     "default": true,
                     "type": "boolean"
+                  },
+                  "exact": {
+                    "description": "Put the settings back as given, without checking or completing them. Undo uses it.",
+                    "type": "boolean"
+                  },
+                  "key": {
+                    "description": "With exact: the key it had.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
                   }
                 },
                 "required": ["type"]
@@ -2874,6 +2893,16 @@
                           "items": {
                             "$ref": "#/components/schemas/Uuid"
                           }
+                        },
+                        "linkTargets": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {
+                            "$ref": "#/components/schemas/Uuid"
+                          },
+                          "description": "Documents that links lead to, by the link's target as written, where their titles no longer say so. Recorded by undo."
                         }
                       },
                       "required": ["rowId"]
@@ -3802,6 +3831,10 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "exact": {
+                    "description": "Put the settings back as given, without checking or completing them. Undo uses it.",
+                    "type": "boolean"
                   }
                 }
               }
@@ -4014,6 +4047,80 @@
                       }
                     },
                     "required": ["config", "properties", "views"]
+                  },
+                  "restore": {
+                    "description": "The definition is an earlier one: put it back as given, without checking or completing it, with the sort keys its parts had and what was in the trash. Undo uses it.",
+                    "type": "object",
+                    "properties": {
+                      "sortKeys": {
+                        "type": "object",
+                        "propertyNames": {
+                          "$ref": "#/components/schemas/Uuid"
+                        },
+                        "additionalProperties": {
+                          "$ref": "#/components/schemas/SortKey"
+                        }
+                      },
+                      "trashed": {
+                        "type": "object",
+                        "properties": {
+                          "properties": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "$ref": "#/components/schemas/Uuid"
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200
+                                },
+                                "type": {
+                                  "$ref": "#/components/schemas/PropertyType"
+                                },
+                                "key": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 128
+                                },
+                                "config": {
+                                  "default": {},
+                                  "$ref": "#/components/schemas/PropertyConfigInput"
+                                }
+                              },
+                              "required": ["id", "name", "type", "key"]
+                            }
+                          },
+                          "views": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "$ref": "#/components/schemas/Uuid"
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200
+                                },
+                                "type": {
+                                  "$ref": "#/components/schemas/ViewType"
+                                },
+                                "config": {
+                                  "$ref": "#/components/schemas/ViewConfigInput"
+                                }
+                              },
+                              "required": ["id", "name", "type", "config"]
+                            }
+                          }
+                        },
+                        "required": ["properties", "views"]
+                      }
+                    },
+                    "required": ["sortKeys", "trashed"]
                   }
                 },
                 "required": ["definition"]
@@ -4801,6 +4908,10 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "allowCopy": {
+                    "default": true,
+                    "type": "boolean"
                   }
                 }
               }
@@ -5133,6 +5244,33 @@
             "schema": {
               "$ref": "#/components/schemas/Uuid"
             }
+          },
+          {
+            "name": "backUnder",
+            "in": "query",
+            "required": false,
+            "description": "The parent, in the trash too, that doc.restore took it out from under: it goes back there. Recorded by undo, as are the next two.",
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          {
+            "name": "backAt",
+            "in": "query",
+            "required": false,
+            "description": "The sort key it had there.",
+            "schema": {
+              "$ref": "#/components/schemas/SortKey"
+            }
+          },
+          {
+            "name": "backTogether",
+            "in": "query",
+            "required": false,
+            "description": "Whether the two were trashed together.",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -5367,7 +5505,7 @@
       "get": {
         "operationId": "doc.backlinks",
         "summary": "List backlinks",
-        "description": "Lists live documents that link to this document.",
+        "description": "Lists live documents that link to this document, by title. `limit` and `offset` count documents, not links: a page with fewer than `limit` is the last.",
         "tags": ["doc"],
         "parameters": [
           {
@@ -5379,6 +5517,28 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "At most so many linking documents. Default: all.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "Linking documents to skip.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
             }
           }
         ],
@@ -5523,6 +5683,16 @@
                   },
                   "expectedVersion": {
                     "type": "string"
+                  },
+                  "linkTargets": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "$ref": "#/components/schemas/Uuid"
+                    },
+                    "description": "Documents that links lead to, by the link's target as written, where their titles no longer say so. Recorded by undo."
                   }
                 }
               }
@@ -5752,6 +5922,16 @@
                       "minLength": 1,
                       "maxLength": 128
                     }
+                  },
+                  "linkTargets": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "$ref": "#/components/schemas/Uuid"
+                    },
+                    "description": "Documents that links lead to, by the link's target as written, where their titles no longer say so. Recorded by undo."
                   }
                 }
               }
@@ -5874,6 +6054,25 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 255
+                  },
+                  "links": {
+                    "description": "Documents with links to the title it has now that look for their page again, and those whose links wait for the new title and get it. Without it every link that waits does. Recorded by undo.",
+                    "type": "object",
+                    "properties": {
+                      "release": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/Uuid"
+                        }
+                      },
+                      "catch": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/Uuid"
+                        }
+                      }
+                    },
+                    "required": ["release", "catch"]
                   }
                 },
                 "required": ["title"]
@@ -6600,7 +6799,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": false,
         "x-lydie-idempotent": true,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       }
     },
     "/invitations/decline": {
@@ -6665,7 +6865,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": false,
         "x-lydie-idempotent": true,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       }
     },
     "/invitations/lookup": {
@@ -6889,7 +7090,8 @@
         "x-lydie-scopes": [],
         "x-lydie-destructive": false,
         "x-lydie-idempotent": true,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-public": true
       }
     },
     "/oauth-grants/{grantId}": {
@@ -6947,7 +7149,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": true,
         "x-lydie-idempotent": true,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       }
     },
     "/oauth/requests/{id}": {
@@ -6997,7 +7200,8 @@
         "x-lydie-kind": "query",
         "x-lydie-scopes": ["docs:read"],
         "x-lydie-destructive": false,
-        "x-lydie-idempotent": true
+        "x-lydie-idempotent": true,
+        "x-lydie-session-only": true
       }
     },
     "/oauth/requests/{id}/decision": {
@@ -7082,7 +7286,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": false,
         "x-lydie-idempotent": false,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       }
     },
     "/publications/{id}": {
@@ -7626,6 +7831,9 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "allowCopy": {
+                    "type": "boolean"
                   }
                 }
               }
@@ -8769,7 +8977,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": false,
         "x-lydie-idempotent": false,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       },
       "get": {
         "operationId": "workspace.list",
@@ -9092,7 +9301,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": false,
         "x-lydie-idempotent": false,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       },
       "get": {
         "operationId": "apiToken.list",
@@ -9147,7 +9357,8 @@
         "x-lydie-kind": "query",
         "x-lydie-scopes": ["docs:read"],
         "x-lydie-destructive": false,
-        "x-lydie-idempotent": true
+        "x-lydie-idempotent": true,
+        "x-lydie-session-only": true
       }
     },
     "/workspaces/{workspaceId}/attachments": {
@@ -9813,7 +10024,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": true,
         "x-lydie-idempotent": false,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       }
     },
     "/workspaces/{workspaceId}/export": {
@@ -10485,7 +10697,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": true,
         "x-lydie-idempotent": true,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       }
     },
     "/workspaces/{workspaceId}/members": {
@@ -10735,7 +10948,8 @@
         "x-lydie-kind": "query",
         "x-lydie-scopes": ["docs:read"],
         "x-lydie-destructive": false,
-        "x-lydie-idempotent": true
+        "x-lydie-idempotent": true,
+        "x-lydie-session-only": true
       }
     },
     "/workspaces/{workspaceId}/property-values/delete": {
@@ -10888,7 +11102,7 @@
       "get": {
         "operationId": "doc.search",
         "summary": "Search documents",
-        "description": "Full-text search over titles and bodies. Words are matched as prefixes; all words must match. A title equal to the query comes first. When nothing matches, titles similar to the query (sharing most of its letter trigrams, so typos still find them) are returned instead, without <mark> highlights.",
+        "description": "Full-text search over titles and bodies. Words are matched as prefixes; all words must match. A title equal to the query comes first. When nothing matches, titles similar to the query (sharing most of its letter trigrams, so typos still find them) are returned instead, without <mark> highlights. Page with `cursor`.",
         "tags": ["doc"],
         "parameters": [
           {
@@ -10922,6 +11136,16 @@
               "minimum": 1,
               "maximum": 50
             }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "nextCursor of the previous page. Pass the same input otherwise.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         ],
         "responses": {
@@ -10937,6 +11161,10 @@
                       "items": {
                         "$ref": "#/components/schemas/SearchHit"
                       }
+                    },
+                    "nextCursor": {
+                      "description": "There is more: pass as `cursor` for the next page.",
+                      "type": "string"
                     }
                   },
                   "required": ["hits"],
@@ -11300,7 +11528,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": true,
         "x-lydie-idempotent": true,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       }
     },
     "/workspaces/{workspaceId}/trash": {
@@ -11431,7 +11660,7 @@
       "get": {
         "operationId": "doc.listTree",
         "summary": "List the document tree",
-        "description": "Lists documents depth-first in tree order. With rootId, lists that document's descendants only.",
+        "description": "Lists documents depth-first in tree order. With rootId, lists that document's descendants only. With limit, a page of them: go on with `cursor`.",
         "tags": ["doc"],
         "parameters": [
           {
@@ -11461,6 +11690,27 @@
               "default": false,
               "type": "boolean"
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "At most so many documents. Default: all.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "nextCursor of the previous page. Pass the same input otherwise.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         ],
         "responses": {
@@ -11476,6 +11726,10 @@
                       "items": {
                         "$ref": "#/components/schemas/TreeEntry"
                       }
+                    },
+                    "nextCursor": {
+                      "description": "There is more: pass as `cursor` for the next page.",
+                      "type": "string"
                     }
                   },
                   "required": ["entries"],
@@ -14246,6 +14500,46 @@
           "input": {},
           "rewrite": {
             "$ref": "#/components/schemas/SchemaRewrite"
+          },
+          "left": {
+            "type": "object",
+            "properties": {
+              "by": {
+                "type": "string"
+              },
+              "at": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              },
+              "taken": {
+                "type": "array",
+                "items": {
+                  "type": ["string", "null"]
+                }
+              },
+              "columns": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": ["string", "null"]
+                }
+              }
+            },
+            "required": ["by"],
+            "additionalProperties": false
           }
         },
         "required": ["op", "input"],
@@ -15099,6 +15393,18 @@
           "autoPublish": {
             "type": "boolean"
           },
+          "paused": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["creator_left", "creator_lost_access"]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why nothing is published by itself: automatic runs act for whoever made the publication or last published it, and that person left the workspace or can no longer read the page. Publishing it (publication.run) takes it over."
+          },
           "lastRunAt": {
             "anyOf": [
               {
@@ -15139,6 +15445,7 @@
           "filter",
           "config",
           "autoPublish",
+          "paused",
           "lastRunAt",
           "items",
           "createdBy",
@@ -15659,6 +15966,10 @@
           "hasPassword": {
             "type": "boolean"
           },
+          "allowCopy": {
+            "type": "boolean",
+            "description": "Whether readers are offered a copy of the page."
+          },
           "createdBy": {
             "type": ["string", "null"]
           },
@@ -15673,6 +15984,7 @@
           "includeSubpages",
           "expiresAt",
           "hasPassword",
+          "allowCopy",
           "createdBy",
           "createdAt"
         ],
@@ -16715,7 +17027,7 @@
             "maximum": 1000
           },
           "cover": {
-            "description": "board: the card image",
+            "description": "An image for cards: kept, not shown",
             "anyOf": [
               {
                 "anyOf": [
@@ -16752,15 +17064,17 @@
             ]
           },
           "coverFit": {
+            "description": "Kept, not shown",
             "type": "string",
             "enum": ["cover", "contain"]
           },
           "coverStyle": {
-            "description": "board: the card image drawn flat (default), as a book or as a video cassette",
+            "description": "Kept, not shown",
             "type": "string",
             "enum": ["flat", "book", "cassette"]
           },
           "coverAspectRatio": {
+            "description": "Kept, not shown",
             "type": "number",
             "minimum": 0.1,
             "maximum": 10
@@ -16811,7 +17125,7 @@
             "maximum": 1000
           },
           "cover": {
-            "description": "board: the card image",
+            "description": "An image for cards: kept, not shown",
             "anyOf": [
               {
                 "anyOf": [
@@ -16846,15 +17160,17 @@
             ]
           },
           "coverFit": {
+            "description": "Kept, not shown",
             "type": "string",
             "enum": ["cover", "contain"]
           },
           "coverStyle": {
-            "description": "board: the card image drawn flat (default), as a book or as a video cassette",
+            "description": "Kept, not shown",
             "type": "string",
             "enum": ["flat", "book", "cassette"]
           },
           "coverAspectRatio": {
+            "description": "Kept, not shown",
             "type": "number",
             "minimum": 0.1,
             "maximum": 10

@@ -609,7 +609,17 @@ export type HistorySession = {
   undoneCount: number;
 };
 
-export type InverseStep = { op: string; input: unknown; rewrite?: SchemaRewrite };
+export type InverseStep = {
+  op: string;
+  input: unknown;
+  rewrite?: SchemaRewrite;
+  left?: {
+    by: string;
+    at?: Record<string, Record<string, string>>;
+    taken?: (string | null)[];
+    columns?: Record<string, string | null>;
+  };
+};
 
 export type Invitation = {
   id: string;
@@ -804,6 +814,7 @@ export type Publication = {
   filter: { property: string; equals: unknown } | null;
   config: Record<string, unknown>;
   autoPublish: boolean;
+  paused: ("creator_left" | "creator_lost_access") | null;
   lastRunAt: Timestamp | null;
   items: PublicationItem[];
   createdBy: string | null;
@@ -937,6 +948,7 @@ export type ShareLink = {
   includeSubpages: boolean;
   expiresAt: Timestamp | null;
   hasPassword: boolean;
+  allowCopy: boolean;
   createdBy: string | null;
   createdAt: Timestamp;
 };
@@ -1360,6 +1372,8 @@ export type ApiOperations = {
       type: PropertyType;
       config?: PropertyConfigSpecInput;
       convert?: boolean;
+      exact?: boolean;
+      key?: string;
     };
     output: { property: DatabaseProperty; converted: number };
   };
@@ -1551,6 +1565,19 @@ export type ApiOperations = {
         }[];
         views: { id: Uuid; name: string; type: ViewType; config: ViewConfigInput }[];
       };
+      restore?: {
+        sortKeys: Record<string, SortKey>;
+        trashed: {
+          properties: {
+            id: Uuid;
+            name: string;
+            type: PropertyType;
+            key: string;
+            config?: PropertyConfigInput;
+          }[];
+          views: { id: Uuid; name: string; type: ViewType; config: ViewConfigInput }[];
+        };
+      };
     };
     output: DatabaseDefinition;
   };
@@ -1560,7 +1587,12 @@ export type ApiOperations = {
       rowIds?: Uuid[];
       set?: Record<string, PropertyValue>;
       unset?: Uuid[];
-      updates?: { rowId: Uuid; set?: Record<string, PropertyValue>; unset?: Uuid[] }[];
+      updates?: {
+        rowId: Uuid;
+        set?: Record<string, PropertyValue>;
+        unset?: Uuid[];
+        linkTargets?: Record<string, Uuid>;
+      }[];
       exact?: boolean;
       newOptions?: Record<string, SelectOptionInput[]>;
     };
@@ -1575,6 +1607,7 @@ export type ApiOperations = {
       source?: DatabaseSourceInput | null;
       pageLayouts?: PageLayoutsInput | null;
       automations?: AutomationInput[] | null;
+      exact?: boolean;
     };
     output: Database;
   };
@@ -1589,7 +1622,7 @@ export type ApiOperations = {
   };
   // PATCH /database-properties/{id}: Update a database property
   "database.updateProperty": {
-    input: { id: Uuid } & { key?: string; config?: PropertyConfigSpecInput };
+    input: { id: Uuid } & { key?: string; config?: PropertyConfigSpecInput; exact?: boolean };
     output: DatabaseProperty;
   };
   // PATCH /database-views/{id}: Update a database view
@@ -1619,7 +1652,10 @@ export type ApiOperations = {
     };
   };
   // GET /documents/{id}/backlinks: List backlinks
-  "doc.backlinks": { input: { id: Uuid }; output: { backlinks: Backlink[] } };
+  "doc.backlinks": {
+    input: { id: Uuid; limit?: number; offset?: number };
+    output: { backlinks: Backlink[] };
+  };
   // GET /documents/{id}/blocks/{blockId}/backlinks: List backlinks to a block
   "doc.blockBacklinks": {
     input: { id: Uuid; blockId: BlockId };
@@ -1643,7 +1679,7 @@ export type ApiOperations = {
   };
   // DELETE /documents/{id}: Delete a document
   "doc.delete": {
-    input: { id: Uuid };
+    input: { id: Uuid; backUnder?: Uuid; backAt?: SortKey; backTogether?: boolean };
     output: { id: Uuid; deletedAt: Timestamp; deletedIds: Uuid[] };
   };
   // POST /workspaces/{workspaceId}/property-values/delete: Delete a property value from every page
@@ -1668,8 +1704,14 @@ export type ApiOperations = {
   };
   // GET /workspaces/{workspaceId}/tree: List the document tree
   "doc.listTree": {
-    input: { workspaceId: WorkspaceId; rootId?: Uuid; includeDeleted?: boolean };
-    output: { entries: TreeEntry[] };
+    input: {
+      workspaceId: WorkspaceId;
+      rootId?: Uuid;
+      includeDeleted?: boolean;
+      limit?: number;
+      cursor?: string;
+    };
+    output: { entries: TreeEntry[]; nextCursor?: string };
   };
   // GET /documents/{id}/versions: List a document's versions
   "doc.listVersions": {
@@ -1696,7 +1738,10 @@ export type ApiOperations = {
   // POST /documents/{id}/purge: Permanently delete a document
   "doc.purge": { input: { id: Uuid }; output: { purgedIds: Uuid[] } };
   // POST /documents/{id}/rename: Rename a document
-  "doc.rename": { input: { id: Uuid } & { title: string }; output: Document };
+  "doc.rename": {
+    input: { id: Uuid } & { title: string; links?: { release: Uuid[]; catch: Uuid[] } };
+    output: Document;
+  };
   // POST /documents/{id}/restore: Restore a deleted document
   "doc.restore": { input: { id: Uuid }; output: Document };
   // POST /documents/{id}/versions/{versionId}/restore: Restore a document version
@@ -1706,12 +1751,16 @@ export type ApiOperations = {
   };
   // GET /workspaces/{workspaceId}/search: Search documents
   "doc.search": {
-    input: { workspaceId: WorkspaceId; query: string; limit?: number };
-    output: { hits: SearchHit[] };
+    input: { workspaceId: WorkspaceId; query: string; limit?: number; cursor?: string };
+    output: { hits: SearchHit[]; nextCursor?: string };
   };
   // PATCH /documents/{id}/properties: Set document properties
   "doc.setProperties": {
-    input: { id: Uuid } & { set?: Properties; unset?: string[] };
+    input: { id: Uuid } & {
+      set?: Properties;
+      unset?: string[];
+      linkTargets?: Record<string, Uuid>;
+    };
     output: Document;
   };
   // GET /documents/{id}/unlinked-mentions: List unlinked mentions
@@ -1738,7 +1787,12 @@ export type ApiOperations = {
   };
   // PATCH /documents/{id}/body: Update a document body
   "doc.updateBody": {
-    input: { id: Uuid } & { markdown?: string; edits?: BodyEditInput[]; expectedVersion?: string };
+    input: { id: Uuid } & {
+      markdown?: string;
+      edits?: BodyEditInput[];
+      expectedVersion?: string;
+      linkTargets?: Record<string, Uuid>;
+    };
     output: { document: Document; version: string; warnings: Warning[] };
   };
   // PUT /documents/{documentId}/favorite: Add a document to favorites
@@ -1933,6 +1987,7 @@ export type ApiOperations = {
       includeSubpages?: boolean;
       expiresAt?: Timestamp | null;
       password?: string | null;
+      allowCopy?: boolean;
     };
     output: { shareLink: ShareLink; token: string; url: string };
   };
@@ -1946,6 +2001,7 @@ export type ApiOperations = {
       includeSubpages?: boolean;
       expiresAt?: Timestamp | null;
       password?: string | null;
+      allowCopy?: boolean;
     };
     output: ShareLink;
   };
@@ -2210,14 +2266,18 @@ export const apiRoutes = {
   "database.updateProperty": { method: "PATCH", path: "/database-properties/{id}", query: [] },
   "database.updateView": { method: "PATCH", path: "/database-views/{id}", query: [] },
   "database.writeRows": { method: "POST", path: "/databases/{databaseId}/rows/write", query: [] },
-  "doc.backlinks": { method: "GET", path: "/documents/{id}/backlinks", query: [] },
+  "doc.backlinks": { method: "GET", path: "/documents/{id}/backlinks", query: ["limit", "offset"] },
   "doc.blockBacklinks": {
     method: "GET",
     path: "/documents/{id}/blocks/{blockId}/backlinks",
     query: [],
   },
   "doc.create": { method: "POST", path: "/documents", query: [] },
-  "doc.delete": { method: "DELETE", path: "/documents/{id}", query: [] },
+  "doc.delete": {
+    method: "DELETE",
+    path: "/documents/{id}",
+    query: ["backUnder", "backAt", "backTogether"],
+  },
   "doc.deletePropertyValue": {
     method: "POST",
     path: "/workspaces/{workspaceId}/property-values/delete",
@@ -2233,7 +2293,7 @@ export const apiRoutes = {
   "doc.listTree": {
     method: "GET",
     path: "/workspaces/{workspaceId}/tree",
-    query: ["rootId", "includeDeleted"],
+    query: ["rootId", "includeDeleted", "limit", "cursor"],
   },
   "doc.listVersions": { method: "GET", path: "/documents/{id}/versions", query: ["limit"] },
   "doc.move": { method: "POST", path: "/documents/{id}/move", query: [] },
@@ -2250,7 +2310,7 @@ export const apiRoutes = {
   "doc.search": {
     method: "GET",
     path: "/workspaces/{workspaceId}/search",
-    query: ["query", "limit"],
+    query: ["query", "limit", "cursor"],
   },
   "doc.setProperties": { method: "PATCH", path: "/documents/{id}/properties", query: [] },
   "doc.unlinkedMentions": {
