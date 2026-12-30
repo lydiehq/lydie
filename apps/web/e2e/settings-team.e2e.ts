@@ -158,12 +158,13 @@ describe("settings window", () => {
       .waitFor();
     // The new binding works: it toggles the right panel.
     await settings().getByRole("button", { name: "Reset all" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Reset all" }).click();
     await sidebarRow
       .getByRole("button", { name: /Change shortcut/ })
       .filter({ hasNotText: "Not set" })
       .waitFor();
     await settings().getByRole("searchbox", { name: "Filter shortcuts" }).fill("toggle side");
-    await expect(rows.count()).resolves.toBe(1);
+    await until(async () => (await rows.count()) === 1, 5000, "the one row that matches");
   });
 
   test("plugins can be turned off for this device", async () => {
