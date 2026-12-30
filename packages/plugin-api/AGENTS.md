@@ -477,7 +477,8 @@ PropertyLike { id, name, type, key, config, databaseId? }; rowValue(property, ro
   collection's view tabs and the sidebar tree)
 // re-exported from the contract: operatorsFor, groupable, sortable, convertValue, checkValue,
 // parseExpression, ExpressionError, tryParseExpression, isStoredType, isUuid, normalizeId, COLORS, PROPERTY_TYPES,
-// VIEW_TYPES, ROLLUP_FUNCTIONS, SUMMARY_FUNCTIONS, LIST_TYPES, STORED_TYPES + database entity types
+// VIEW_TYPES, ROLLUP_FUNCTIONS, SUMMARY_FUNCTIONS, LIST_TYPES, STORED_TYPES + database entity types,
+// CAPTURE_TYPES, CAPTURE_FIELDS, clipProperty (web clips a collection takes: ClipRule)
 ```
 
 ## Adding a feature as a plugin

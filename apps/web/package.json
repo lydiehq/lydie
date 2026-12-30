@@ -72,6 +72,7 @@
     "@lydie/plugin-trash": "workspace:*",
     "@lydie/plugin-versions": "workspace:*",
     "@lydie/plugin-vim": "workspace:*",
+    "@lydie/plugin-web-clipper": "workspace:*",
     "@lydie/plugin-widgets": "workspace:*",
     "@lydie/runtime": "workspace:*",
     "@lydie/sdk": "workspace:*",

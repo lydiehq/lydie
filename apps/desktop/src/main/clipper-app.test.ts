@@ -125,6 +125,32 @@ test("a clip becomes a page in the folder's inbox, by the web clipper", async ()
   expect(manager!.open()).toEqual([]);
 }, 20_000);
 
+test("a clip lands in the inbox also when a collection takes its type", async () => {
+  const { app, notes } = setup();
+  const host = await manager!.acquire(notes, "check");
+  const { ops } = host.vault.runtime;
+  const { database } = await ops.database.create({
+    workspaceId: host.vault.workspaceId,
+    title: "Recipes",
+  });
+  await ops.database.update({ id: database.id, clips: [{ type: "recipe" }] });
+  const save = (type: "recipe" | "article") =>
+    app.capture(folderId(notes), {
+      title: `A ${type}`,
+      markdown: "Text\n",
+      type,
+      inbox: "Inbox",
+      route: true,
+    });
+  // The clipper may only add to the inbox (inbox:write).
+  for (const type of ["recipe", "article"] as const) {
+    const saved = await save(type);
+    expect(saved.inbox).toBe("Inbox");
+    expect(saved.inboxId).not.toBe(database.id);
+  }
+  await manager!.release("check");
+}, 20_000);
+
 test("a clip's images are uploaded first and become its files", async () => {
   const { app, notes } = setup();
   const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);

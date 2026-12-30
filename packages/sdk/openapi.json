@@ -3749,7 +3749,7 @@
       "patch": {
         "operationId": "database.update",
         "summary": "Update database settings",
-        "description": "Sets the filter applied to every view, the row templates and the default one (used by the app's New; null clears it; it must be one of the templates, and leaving it out of templateIds clears it), the connector rows are synced from (source; null disconnects, the rows stay) and the page layouts (which properties a page pins, shows and hides, picked by a select or status value; null: every property shown) and the automations (when a page is added or a value changes, set values or add a page; run inside the operation that set them off, by whoever made it).",
+        "description": "Sets the filter applied to every view, the row templates and the default one (used by the app's New; null clears it; it must be one of the templates, and leaving it out of templateIds clears it), the connector rows are synced from (source; null disconnects, the rows stay) and the page layouts (which properties a page pins, shows and hides, picked by a select or status value; null: every property shown) and the automations (when a page is added or a value changes, set values or add a page; run inside the operation that set them off, by whoever made it) and the types of web clip that land here instead of the inbox (clips, with where each field goes).",
         "tags": ["database"],
         "parameters": [
           {
@@ -3825,6 +3825,21 @@
                         "type": "array",
                         "items": {
                           "$ref": "#/components/schemas/AutomationInput"
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "clips": {
+                    "description": "The types of web clip that land here instead of the inbox (null: none).",
+                    "anyOf": [
+                      {
+                        "maxItems": 6,
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/ClipRuleInput"
                         }
                       },
                       {
@@ -10290,7 +10305,7 @@
       "post": {
         "operationId": "inbox.capture",
         "summary": "Add to the inbox",
-        "description": "Adds to the workspace's inbox, a top-level page named Inbox (made when missing). Without a title the text is appended as a list item, after `time` (e.g. 09:41) when given. With a title it becomes a page in the inbox: the text as its body, `url` as its Link, `type` as its Type, `properties` as its other properties and `attachments` as its files (stored first; hosted: POST /workspaces/{workspaceId}/inbox/uploads); the first one makes the inbox a collection. Needs only inbox:write, so a capture-only token (a web clipper, an automation) can't read or change anything else. Returns ids only.",
+        "description": "Adds to the workspace's inbox, a top-level page named Inbox (made when missing). Without a title the text is appended as a list item, after `time` when given. With a title it becomes a page in the inbox (then a collection), with `url` as its Link, `type` as its Type and `attachments` as its files (stored first; hosted: POST /workspaces/{workspaceId}/inbox/uploads). With docs:write, a typed one goes to the collection set to take that type of web clip, if any. inbox:write alone reaches only the inbox. Returns ids and where it went.",
         "tags": ["inbox"],
         "parameters": [
           {
@@ -10363,6 +10378,11 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 255
+                  },
+                  "route": {
+                    "default": true,
+                    "description": "false: always the inbox.",
+                    "type": "boolean"
                   }
                 },
                 "required": ["markdown"]
@@ -10387,6 +10407,19 @@
                     "created": {
                       "type": "boolean",
                       "description": "A titled capture made a page of its own."
+                    },
+                    "destination": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "$ref": "#/components/schemas/Uuid"
+                        },
+                        "title": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["id", "title"],
+                      "additionalProperties": false
                     }
                   },
                   "required": ["inboxId", "documentId", "created"],
@@ -10411,6 +10444,76 @@
         "x-lydie-destructive": false,
         "x-lydie-idempotent": false,
         "x-lydie-undoable": true
+      }
+    },
+    "/workspaces/{workspaceId}/inbox/destinations": {
+      "get": {
+        "operationId": "inbox.destinations",
+        "summary": "Where web clips land",
+        "description": "Lists the collections that take a type of web clip (set in a collection's settings): the type, the collection's id and its title. A type that is not listed lands in the inbox, as every type does with inbox:write alone.",
+        "tags": ["inbox"],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LydieVersion"
+          },
+          {
+            "name": "workspaceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "destinations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "$ref": "#/components/schemas/CaptureType"
+                          },
+                          "id": {
+                            "$ref": "#/components/schemas/Uuid"
+                          },
+                          "title": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["type", "id", "title"],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["destinations"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-lydie-kind": "query",
+        "x-lydie-scopes": ["inbox:write"],
+        "x-lydie-destructive": false,
+        "x-lydie-idempotent": true
       }
     },
     "/workspaces/{workspaceId}/inbox/uploads": {
@@ -13133,6 +13236,61 @@
         ],
         "additionalProperties": false
       },
+      "ClipRule": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "$ref": "#/components/schemas/CaptureType"
+          },
+          "fields": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        "required": ["type"],
+        "additionalProperties": false
+      },
+      "ClipRuleInput": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "$ref": "#/components/schemas/CaptureType"
+          },
+          "fields": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        "required": ["type"]
+      },
       "Color": {
         "type": "string",
         "enum": [
@@ -13446,6 +13604,13 @@
           "defaultTemplateId": {
             "$ref": "#/components/schemas/Uuid"
           },
+          "clips": {
+            "maxItems": 6,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClipRule"
+            }
+          },
           "extra": {
             "default": {},
             "type": "object",
@@ -13502,6 +13667,13 @@
           },
           "defaultTemplateId": {
             "$ref": "#/components/schemas/Uuid"
+          },
+          "clips": {
+            "maxItems": 6,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClipRuleInput"
+            }
           },
           "extra": {
             "default": {},

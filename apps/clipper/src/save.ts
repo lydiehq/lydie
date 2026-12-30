@@ -3,6 +3,8 @@
 import { docUrlSegment } from "@lydie/contract";
 
 import type { Clip } from "./clip/build.ts";
+import type { CaptureOptions } from "./connection.ts";
+import { collectionName, landedIn } from "./connection.ts";
 import type { Connection } from "./connections.ts";
 import { rememberLast, saveClip } from "./connections.ts";
 import type { Destination } from "./destinations.ts";
@@ -21,8 +23,6 @@ export type Saved = {
 
 export type ImageCopy = Omit<CopyOptions, "fetcher">;
 
-const INBOX = "Inbox";
-
 function savedLink(connection: Connection, documentId: string, title: string): string | null {
   const base = connection.workspace.url;
   return base ? `${base.replace(/\/$/, "")}/${docUrlSegment(documentId, title)}` : null;
@@ -32,14 +32,16 @@ export async function saveTo(
   destination: Destination,
   clip: Clip,
   images: ImageCopy,
+  options: CaptureOptions = {},
 ): Promise<Saved> {
   if (destination.kind === "cloud") {
     const { connection } = destination;
     const output = await saveClip(connection, clip, undefined, {
+      ...options,
       prepare: (target, ready) => copyImages(target, ready, images),
     });
     return {
-      where: `${INBOX} in ${destination.name}`,
+      where: `${landedIn(output)} in ${destination.name}`,
       link: savedLink(connection, output.documentId, clip.title),
     };
   }
@@ -50,5 +52,9 @@ export async function saveTo(
   const ready = await copyImagesTo(folderImageStore(folder.id, client), clip, images);
   const saved = await client.capture(folder.id, nativeCapture(ready));
   await rememberLast(destination.id);
-  return { where: `${saved.inbox} in ${saved.folder.name}`, link: null, folderId: folder.id };
+  return {
+    where: `${collectionName(saved.inbox)} in ${saved.folder.name}`,
+    link: null,
+    folderId: folder.id,
+  };
 }

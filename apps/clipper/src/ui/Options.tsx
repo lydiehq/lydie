@@ -201,7 +201,7 @@ export function Options() {
         </Button>
         {!any && (
           <p className="text-xs text-gray-500">
-            Sign in and pick a workspace. The clipper can add to its inbox and nothing else.
+            Sign in and pick a workspace. The clipper can add pages to it, but not read them.
           </p>
         )}
       </div>

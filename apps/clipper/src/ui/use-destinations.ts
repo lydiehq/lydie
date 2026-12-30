@@ -2,7 +2,12 @@ import { useEffect, useState } from "react";
 
 import { requestConnect } from "../auth/messages.ts";
 import type { Connection } from "../connections.ts";
-import { lastDestination, loadConnections, rememberLast } from "../connections.ts";
+import {
+  DESTINATION_KEYS,
+  lastDestination,
+  loadConnections,
+  rememberLast,
+} from "../connections.ts";
 import type { Destination } from "../destinations.ts";
 import { destinationList, isFolderDestinationId, pickDestination } from "../destinations.ts";
 import { nativeClient, nativeStatus, requestNativePermission } from "../native/client.ts";
@@ -42,8 +47,9 @@ export function useDestinations(): Destinations {
     void look();
     void askNative();
     // Picking writes the last destination too, so what is stored is also the newest choice.
-    const onChanged = (_changes: unknown, area: string) => {
-      if (area === "local") void look().then(() => setChoice(null));
+    const onChanged = (changes: Record<string, unknown>, area: string) => {
+      if (area === "local" && DESTINATION_KEYS.some((key) => key in changes))
+        void look().then(() => setChoice(null));
     };
     chrome.storage.onChanged.addListener(onChanged);
     return () => {

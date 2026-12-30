@@ -137,6 +137,7 @@
         "@lydie/plugin-trash": "workspace:*",
         "@lydie/plugin-versions": "workspace:*",
         "@lydie/plugin-vim": "workspace:*",
+        "@lydie/plugin-web-clipper": "workspace:*",
         "@lydie/plugin-widgets": "workspace:*",
         "@lydie/runtime": "workspace:*",
         "@lydie/sdk": "workspace:*",
@@ -1230,6 +1231,24 @@
         "react": "catalog:",
       },
     },
+    "plugins/web-clipper": {
+      "name": "@lydie/plugin-web-clipper",
+      "version": "0.0.0",
+      "dependencies": {
+        "@lydie/plugin-api": "workspace:*",
+      },
+      "devDependencies": {
+        "@testing-library/react": "catalog:",
+        "@types/bun": "catalog:",
+        "@types/react": "catalog:",
+        "@types/react-dom": "catalog:",
+        "react": "catalog:",
+        "react-dom": "catalog:",
+      },
+      "peerDependencies": {
+        "react": "catalog:",
+      },
+    },
     "plugins/widgets": {
       "name": "@lydie/plugin-widgets",
       "version": "0.0.0",
@@ -1517,6 +1536,8 @@
     "@lydie/plugin-versions": ["@lydie/plugin-versions@workspace:plugins/versions"],
 
     "@lydie/plugin-vim": ["@lydie/plugin-vim@workspace:plugins/vim"],
+
+    "@lydie/plugin-web-clipper": ["@lydie/plugin-web-clipper@workspace:plugins/web-clipper"],
 
     "@lydie/plugin-widgets": ["@lydie/plugin-widgets@workspace:plugins/widgets"],
 

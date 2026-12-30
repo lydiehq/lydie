@@ -160,7 +160,7 @@ export function createClipperApp(options: ClipperAppOptions): ClipperApp & {
         documentId: result.documentId,
         inboxId: result.inboxId,
         title: capture.title ?? capture.markdown.split("\n")[0]!.slice(0, 80),
-        inbox: capture.inbox,
+        inbox: result.destination?.title ?? capture.inbox,
         folder: { id: destination.id, name: destination.name },
       };
     },

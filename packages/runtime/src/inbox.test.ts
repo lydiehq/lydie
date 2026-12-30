@@ -411,3 +411,164 @@ describe("inbox.capture (LYD-385)", () => {
     );
   });
 });
+
+describe("clips that land in a collection", () => {
+  const recipe = {
+    workspaceId: WS,
+    markdown: "- [ ] 200 g dal",
+    title: "Dal",
+    url: "https://example.com/dal",
+    type: "recipe" as const,
+    properties: { Site: "example.com", Servings: "4", "Total time": "45 min", Calories: 320 },
+  };
+
+  async function recipes(runtime: ReturnType<typeof setup>["runtime"], title = "Recipes") {
+    const { database } = await runtime.ops.database.create({ workspaceId: WS, title });
+    const { properties } = await runtime.ops.database.changeSchema({
+      databaseId: database.id,
+      add: [
+        { name: "Link", type: "url" },
+        { name: "Portions", type: "number" },
+        { name: "total TIME", type: "text" },
+        { name: "Calories", type: "date" },
+        { name: "No", type: "uniqueId" },
+      ],
+    });
+    const id = (name: string) => properties.find((p) => p.name === name)!.id;
+    return { id: database.id, property: id };
+  }
+
+  it("go there once it takes their type, filling the properties their fields match", async () => {
+    const { runtime } = setup(["docs:read", "docs:write"]);
+    const { id, property } = await recipes(runtime);
+    await runtime.ops.database.update({
+      id,
+      clips: [{ type: "recipe", fields: { Servings: property("Portions"), Site: null } }],
+    });
+    const saved = await runtime.ops.inbox.capture(recipe);
+    expect(saved).toMatchObject({
+      inboxId: id,
+      created: true,
+      destination: { id, title: "Recipes" },
+    });
+    const page = await runtime.ops.doc.get({ id: saved.documentId });
+    expect(page.document.parentId).toBe(id);
+    expect(page.body?.markdown).toBe("- [ ] 200 g dal\n");
+    // Link by name, Portions as chosen, "total TIME" whatever its case; Site was left out; a
+    // value the property cannot hold stays under its own name; the type is the collection.
+    expect(page.document.properties).toEqual({
+      Link: "https://example.com/dal",
+      Portions: 4,
+      "total TIME": "45 min",
+      Calories: 320,
+      No: 1,
+    });
+    // No inbox was made for it.
+    const tree = await runtime.ops.doc.listTree({ workspaceId: WS });
+    expect(tree.entries.filter((e) => e.parentId === null).map((e) => e.title)).toEqual([
+      "Recipes",
+    ]);
+  });
+
+  it("stay in the inbox when asked, without a type, or when another inbox is named", async () => {
+    const { runtime } = setup();
+    const { id } = await recipes(runtime);
+    await runtime.ops.database.update({ id, clips: [{ type: "recipe" }] });
+    for (const capture of [
+      { ...recipe, route: false },
+      { ...recipe, type: "article" as const },
+      { ...recipe, inbox: "Later" },
+      { workspaceId: WS, markdown: "untitled", type: "recipe" as const },
+    ]) {
+      const saved = await runtime.ops.inbox.capture(capture);
+      expect(saved.inboxId).not.toBe(id);
+      expect(saved.destination?.title).toBe("inbox" in capture ? "Later" : "Inbox");
+    }
+  });
+
+  it("go to the older of two collections, and to neither once in the trash", async () => {
+    const { runtime } = setup();
+    const first = await recipes(runtime);
+    const second = await recipes(runtime, "More recipes");
+    await runtime.ops.database.update({ id: second.id, clips: [{ type: "recipe" }] });
+    await runtime.ops.database.update({
+      id: first.id,
+      clips: [{ type: "recipe" }, { type: "video" }],
+    });
+    expect((await runtime.ops.inbox.destinations({ workspaceId: WS })).destinations).toEqual([
+      { type: "recipe", id: first.id, title: "Recipes" },
+      { type: "video", id: first.id, title: "Recipes" },
+    ]);
+    expect((await runtime.ops.inbox.capture(recipe)).inboxId).toBe(first.id);
+    await runtime.ops.doc.delete({ id: first.id });
+    expect((await runtime.ops.inbox.capture(recipe)).inboxId).toBe(second.id);
+    await runtime.ops.database.update({ id: second.id, clips: null });
+    expect((await runtime.ops.inbox.destinations({ workspaceId: WS })).destinations).toEqual([]);
+    expect((await runtime.ops.inbox.capture(recipe)).destination?.title).toBe("Inbox");
+  });
+
+  it("are undone as one, and the setting with its own undo", async () => {
+    const { runtime } = setup();
+    const { id } = await recipes(runtime);
+    await runtime.ops.database.update({ id, clips: [{ type: "recipe" }] });
+    expect(await runtime.history.undo()).toBe(true);
+    expect((await runtime.ops.database.get({ id })).database.config.clips).toBeUndefined();
+    expect(await runtime.history.redo()).toBe(true);
+    const saved = await runtime.ops.inbox.capture(recipe);
+    expect(await runtime.history.undo()).toBe(true);
+    expect((await runtime.ops.doc.get({ id: saved.documentId })).document.deletedAt).not.toBeNull();
+    expect((await runtime.ops.database.get({ id })).database.config.clips).toEqual([
+      { type: "recipe" },
+    ]);
+  });
+
+  it("with inbox:write alone, land in the inbox, and no collection is named", async () => {
+    const { runtime, ports } = setup();
+    const { id } = await recipes(runtime);
+    await runtime.ops.database.update({ id, clips: [{ type: "recipe" }] });
+    const token = createRuntime({
+      ...ports,
+      actor: { type: "user", id: "u" },
+      scopes: ["inbox:write"],
+    });
+    expect((await token.ops.inbox.destinations({ workspaceId: WS })).destinations).toEqual([]);
+    for (const route of [undefined, true, false]) {
+      const saved = await token.ops.inbox.capture({ ...recipe, route });
+      expect(saved.destination?.title).toBe("Inbox");
+      expect(saved.inboxId).not.toBe(id);
+    }
+    const rows = await runtime.ops.database.query({ databaseId: id });
+    expect(rows.total).toBe(0);
+    await expect(token.ops.database.get({ id })).rejects.toThrow("docs:read");
+  });
+
+  it("go only to a collection the caller may edit", async () => {
+    const { runtime, ports } = setup();
+    const theirs = await recipes(runtime);
+    const mine = await recipes(runtime, "My recipes");
+    for (const { id } of [theirs, mine]) {
+      await runtime.ops.database.update({ id, clips: [{ type: "recipe" }] });
+    }
+    const editableOnly = (editable: string[]) =>
+      createRuntime({
+        ...ports,
+        actor: { type: "user", id: "u" },
+        db: {
+          read: (fn) =>
+            ports.db.read((tx) =>
+              fn({ ...tx, docs: { ...tx.docs, editable: async () => new Set(editable) } }),
+            ),
+          write: (fn) =>
+            ports.db.write((tx) =>
+              fn({ ...tx, docs: { ...tx.docs, editable: async () => new Set(editable) } }),
+            ),
+        },
+      });
+    const one = editableOnly([mine.id]);
+    expect((await one.ops.inbox.destinations({ workspaceId: WS })).destinations).toEqual([
+      { type: "recipe", id: mine.id, title: "My recipes" },
+    ]);
+    expect((await one.ops.inbox.capture(recipe)).inboxId).toBe(mine.id);
+    expect((await editableOnly([]).ops.inbox.capture(recipe)).destination?.title).toBe("Inbox");
+  });
+});

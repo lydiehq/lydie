@@ -23,6 +23,8 @@ import { takeConnectFailure } from "../auth/connect-result.ts";
 import { buildClip, TYPE_LABELS, typesFor } from "../clip/build.ts";
 import { sessionStore } from "../connections.ts";
 import type { Saved } from "../save.ts";
+import type { Landing, Taker } from "../takers.ts";
+import { landingOf } from "../takers.ts";
 import { AlphaBadge } from "./AlphaBadge.tsx";
 import { ClipBoundary } from "./ClipBoundary.tsx";
 import { settledClipText, useCopyAction } from "./copy-action.ts";
@@ -36,6 +38,7 @@ import { useDestinations } from "./use-destinations.ts";
 import type { Destinations } from "./use-destinations.ts";
 import { useTabSave } from "./use-save.ts";
 import type { TabSave } from "./use-save.ts";
+import { useTakers } from "./use-takers.ts";
 
 type Problem = { message: string; reconnect?: { apiUrl: string } };
 
@@ -50,6 +53,7 @@ export function Popup() {
   const [read, setRead] = useState<TabRead | null>(null);
   const [signInFailure, setSignInFailure] = useState<string | null | undefined>(undefined);
   const destinations = useDestinations();
+  const takers = useTakers(destinations.selected);
   const save = useTabSave(tab);
 
   useEffect(() => {
@@ -106,6 +110,7 @@ export function Popup() {
     <ClipForm
       read={page}
       destinations={destinations}
+      takers={takers}
       save={save}
       initialProblem={signInFailure ? { message: signInFailure } : null}
     />
@@ -201,11 +206,13 @@ function NothingToSaveTo({
 function ClipForm({
   read,
   destinations,
+  takers,
   save,
   initialProblem,
 }: {
   read: PageRead;
   destinations: Destinations;
+  takers: Taker[] | null;
   save: TabSave;
   initialProblem: Problem | null;
 }) {
@@ -219,6 +226,7 @@ function ClipForm({
   );
   // null: the type's own title (a recipe's name, the page's title).
   const [title, setTitle] = useState<string | null>(sent?.title ?? null);
+  const [useInbox, setUseInbox] = useState(sent?.useInbox ?? false);
   const [localProblem, setProblem] = useState<Problem | null>(initialProblem);
   const state = save.record?.state;
   const saving = state?.kind === "saving";
@@ -230,6 +238,7 @@ function ClipForm({
     () => settledClipText(read.settled, type, shownTitle),
     (message) => setProblem(message ? { message } : null),
   );
+  const landing = landingOf(takers, type, useInbox);
   const entries = Object.entries(clip.properties);
   const verb = target ? "saved" : "copied";
   const notice = read.unread
@@ -245,7 +254,7 @@ function ClipForm({
     save.start({
       destination:
         target.kind === "cloud"
-          ? { kind: "cloud", id: target.id }
+          ? { kind: "cloud", id: target.id, ...(landing && useInbox ? { useInbox } : {}) }
           : { kind: "folder", folder: target.folder },
       clip: { ...clip, title: shownTitle },
       ...(reading && type === "video" ? { awaitsTranscript: page } : {}),
@@ -305,7 +314,15 @@ function ClipForm({
         <SaveTo
           destinations={destinations}
           onError={(message) => setProblem(message ? { message } : null)}
-        />
+        >
+          {landing && (
+            <LandingLine
+              landing={landing}
+              isDisabled={saving}
+              onSwitch={() => setUseInbox(!useInbox)}
+            />
+          )}
+        </SaveTo>
       )}
       <TextField label="Title" size="sm" value={shownTitle} onChange={setTitle} autoFocus />
       {(entries.length > 0 || thumbnail) && (
@@ -379,7 +396,7 @@ function ClipForm({
             <CopyButton status={copyStatus} onPress={copy} />
           )}
           <Button type="submit" size="sm" isPending={saving}>
-            Save to inbox
+            <span className="max-w-32 truncate">{landing?.save ?? "Save to inbox"}</span>
           </Button>
         </div>
       ) : (
@@ -397,6 +414,25 @@ function ClipForm({
         </>
       )}
     </form>
+  );
+}
+
+function LandingLine({
+  landing,
+  isDisabled,
+  onSwitch,
+}: {
+  landing: Landing;
+  isDisabled: boolean;
+  onSwitch: () => void;
+}) {
+  return (
+    <div className="flex items-center gap-1 text-xs text-gray-500">
+      <output className="min-w-0 truncate">{landing.text}</output>
+      <Button size="xs" variant="ghost" isDisabled={isDisabled} onPress={onSwitch}>
+        <span className="max-w-40 truncate">{landing.action}</span>
+      </Button>
+    </div>
   );
 }
 

@@ -321,6 +321,10 @@ export type ChildEntry = {
   privateOwnerId?: string | null;
 };
 
+export type ClipRule = { type: CaptureType; fields?: Record<string, Uuid | null> };
+
+export type ClipRuleInput = { type: CaptureType; fields?: Record<string, Uuid | null> };
+
 export type Color =
   "default" | "gray" | "brown" | "orange" | "yellow" | "green" | "blue" | "purple" | "pink" | "red";
 
@@ -385,6 +389,7 @@ export type DatabaseConfig = {
   source: DatabaseSource | null;
   templateIds: Uuid[];
   defaultTemplateId?: Uuid;
+  clips?: ClipRule[];
   extra: Record<string, unknown>;
 };
 
@@ -395,6 +400,7 @@ export type DatabaseConfigInput = {
   source?: DatabaseSourceInput | null;
   templateIds?: Uuid[];
   defaultTemplateId?: Uuid;
+  clips?: ClipRuleInput[];
   extra?: Record<string, unknown>;
 };
 
@@ -1607,6 +1613,7 @@ export type ApiOperations = {
       source?: DatabaseSourceInput | null;
       pageLayouts?: PageLayoutsInput | null;
       automations?: AutomationInput[] | null;
+      clips?: ClipRuleInput[] | null;
       exact?: boolean;
     };
     output: Database;
@@ -1843,8 +1850,19 @@ export type ApiOperations = {
       attachments?: CaptureAttachmentInput[];
       time?: string;
       inbox?: string;
+      route?: boolean;
     };
-    output: { inboxId: Uuid; documentId: Uuid; created: boolean };
+    output: {
+      inboxId: Uuid;
+      documentId: Uuid;
+      created: boolean;
+      destination?: { id: Uuid; title: string };
+    };
+  };
+  // GET /workspaces/{workspaceId}/inbox/destinations: Where web clips land
+  "inbox.destinations": {
+    input: { workspaceId: WorkspaceId };
+    output: { destinations: { type: CaptureType; id: Uuid; title: string }[] };
   };
   // POST /workspaces/{workspaceId}/inbox/uploads: Get an upload URL for a file to capture
   "inbox.prepareUpload": {
@@ -2345,6 +2363,11 @@ export const apiRoutes = {
     query: [],
   },
   "inbox.capture": { method: "POST", path: "/workspaces/{workspaceId}/inbox", query: [] },
+  "inbox.destinations": {
+    method: "GET",
+    path: "/workspaces/{workspaceId}/inbox/destinations",
+    query: [],
+  },
   "inbox.prepareUpload": {
     method: "POST",
     path: "/workspaces/{workspaceId}/inbox/uploads",
