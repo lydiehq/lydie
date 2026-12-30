@@ -76,6 +76,16 @@ describe("React Compiler", () => {
     }, 120_000);
   }
 
+  // The compiler does not know that such a component reads what changed: it would keep showing what
+  // it first read.
+  test("no component subscribes to a store without using the value", () => {
+    const dropped = [...sources().values()]
+      .flat()
+      .filter((file) => /^\s*(?:void )?useSyncExternalStore\(/m.test(readFileSync(file, "utf8")))
+      .map((file) => relative(root, file));
+    expect(dropped).toEqual([]);
+  });
+
   test("finds the packages, and a component that it skips", async () => {
     expect([...sources().keys()]).toEqual(
       expect.arrayContaining(["apps/web", "packages/ui", "plugins/databases"]),
