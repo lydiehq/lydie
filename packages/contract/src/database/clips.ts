@@ -15,7 +15,9 @@ export function clipProperty(
   const stored = properties.filter(
     (p) => isStoredType(p.type) && p.type !== "uniqueId" && !p.deletedAt,
   );
-  if (chosen) return stored.find((p) => p.id === chosen);
+  // A chosen property that was deleted since: by name again.
+  const picked = chosen ? stored.find((p) => p.id === chosen) : undefined;
+  if (picked) return picked;
   const name = key.toLowerCase();
   return (
     stored.find((p) => p.key === key) ??
