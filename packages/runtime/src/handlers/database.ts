@@ -312,6 +312,14 @@ async function collectionProperties(ctx: MutationContext, id: string) {
   return dbs(ctx.tx).properties(id);
 }
 
+// What a page keeps under these is its look (`PAGE_OPTION_KEYS` in the plugin API), not a property.
+const PAGE_OPTIONS: ReadonlySet<string> = new Set([
+  "icon",
+  "cover",
+  "cover-position",
+  "full-width",
+]);
+
 // Names may be 200 characters, keys 128: room is left for the number that makes one unique.
 function uniqueKey(wanted: string, taken: ReadonlySet<string>): string {
   const base =
@@ -321,7 +329,7 @@ function uniqueKey(wanted: string, taken: ReadonlySet<string>): string {
       .slice(0, 120)
       .replace(/[\uD800-\uDBFF]$/, "")
       .trim() || "property";
-  if (!taken.has(base) && base !== NO_KEY) return base;
+  if (!taken.has(base) && base !== NO_KEY && !PAGE_OPTIONS.has(base)) return base;
   for (let n = 2; ; n++) if (!taken.has(`${base} ${n}`)) return `${base} ${n}`;
 }
 
