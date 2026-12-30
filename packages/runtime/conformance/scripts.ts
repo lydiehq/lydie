@@ -97,7 +97,7 @@ export async function recordSuite(): Promise<Suite> {
   for (const [id, trial] of Object.entries(operationTrials(made))) {
     const op = operations[id as OperationId] as AnyOperation;
     const undone: Action[] = op.undo === "inverse" ? [{ do: "undo" }, { do: "redo" }] : [];
-    const before = (trial.before ?? []).map((c) => run(c.operation, c.input));
+    const before = (trial.before ?? []).map((c): Action => ({ do: "execute", ...c }));
     const takes = trial.takes.flatMap((input) => [run(id, input), ...undone]);
     const script: Script = { name: id, mode: "hosted", steps: [...before, ...takes] };
     recordings.set(`operations/${id}`, await record(script, seed));

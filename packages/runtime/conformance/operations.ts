@@ -3,13 +3,13 @@
 import { ViewConfig } from "@lydie/contract";
 import type { DatabaseProperty, DatabaseView, OperationId } from "@lydie/contract";
 
-import type { Call } from "./recording.ts";
-import { OTHER_WS, WS } from "./seeds.ts";
+import type { As, Call } from "./recording.ts";
+import { AGENT, OTHER_WS, WS } from "./seeds.ts";
 import type { WorkspaceSeed } from "./seeds.ts";
 
 export type Tried = {
   // Run before the first input.
-  before?: Call[];
+  before?: (Call & { as?: As })[];
   takes: unknown[];
   // Refused for what the workspace holds.
   refuses?: unknown[];
@@ -313,7 +313,17 @@ export function operationTrials({
     "favorite.list": { takes: [{ workspaceId: WS }, { workspaceId: OTHER_WS }] },
     "history.listSessions": { takes: [{}, { workspaceId: OTHER_WS, limit: 1 }] },
     "history.listBySession": { takes: [{ sessionId: "none" }] },
-    "history.undoSession": { takes: [{ sessionId: "none" }] },
+    "history.undoSession": {
+      before: [
+        {
+          operation: "doc.rename",
+          input: { id: s.roadmap, title: "Road" },
+          as: { actor: AGENT, session: "mcp-1", stack: "agent" },
+        },
+      ],
+      takes: [{ sessionId: "mcp-1" }],
+      refuses: [{ sessionId: "none" }],
+    },
     "activity.list": {
       before: [
         { operation: "doc.rename", input: { id: s.roadmap, title: "Road" } },
