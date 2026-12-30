@@ -55,7 +55,9 @@ markdownExtract                      // @lydie/markdown's extractor for createRu
 // "@lydie/app"
 startApp({ backend, platform, plugins, storage?, poolSize?, holdMs?, layoutDebounceMs?, services? }): Promise<Host>
   // services → app.services; plugins turned off in Settings → Plugins (DISABLED_PLUGINS_KEY) are
-  // not activated unless `essential`; `optIn` ones only when turned on there (ENABLED_PLUGINS_KEY)
+  // not activated unless `essential`; `optIn` ones only when turned on (ENABLED_PLUGINS_KEY), and
+  // while off only their `whenOff` runs. The sidebar's notices (`ctx.notices`, the beta notice
+  // among them) are one stack: the lowest order in front, the rest behind it
 <LydieApp host banner? framed? />
 syncUrl(host, { base, workspaceId?, slug?, titles?, history? }): () => void   // see "URLs"
 syncBrowserTab(host): () => void     // see "Browser tab"
@@ -197,6 +199,12 @@ belowBase(base, pathname)
   pauses every timer. The newest three stack at the bottom right, older ones peeking 14 px above
   and scaled down; hovering fans them out. Swipe right or down (45 px or a flick) or the hover
   close button dismisses. CSS transitions only, positions from measured heights.
+- **Panel** (`PanelApp`, `shell/PanelApp.tsx`): the app in a window that is one overlay
+  (`platform.panel`, the desktop's quick-capture panel). It renders the open overlay with
+  `standalone` and nothing else, reports its height (`panel.setHeight`, with room for a menu under the caret while one is open), runs the commands the
+  shell sends as menu actions, and closes the window when the overlay closes (Escape too). In
+  such a window `app.open` goes to the app window (`panel.openInApp`), which reads the menu
+  action back in `LydieApp` (`pathOfOpenAction`).
 - **Confirm** (`Confirms` in `shell/Overlays.tsx`): `app.confirm` appends to `host.confirms` and
   returns a promise; the shell shows the first request in `@lydie/ui`'s ConfirmDialog, above any
   overlay, and answering it removes it. Keybindings are off while one is open (like
@@ -372,6 +380,11 @@ belowBase(base, pathname)
   hovered) the fade ends a few px before its left edge (`--tab-fade-end`), so it lies over the
   title with a gap. As in Dia, its × is as tall as the title's capitals and centred on them,
   as the icon is.
+- **Title marquee** (`shell/tab-marquee.ts`): the pointer resting on a tab for 1 s runs a title
+  that is cut short through to its end (45 px/s), and it goes back when the pointer leaves or
+  the tab is pressed. It moves the text indent of the innermost element in the label that is cut
+  short, so a plugin's `tabTitle` gets it too; what has passed the left edge fades out there.
+  Not under reduced motion. Test: `tab-marquee.test.ts`.
 - **Opening a tab**: a tab that joins a row grows in from no width and fades in (CSS
   `@starting-style`), pushing what follows along. The growth is 160ms on `ease`, which starts
   gently, so the new tab button glides over rather than jumps (an ease-out did); the fade waits

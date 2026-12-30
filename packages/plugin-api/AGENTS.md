@@ -118,7 +118,12 @@ BackendStatus = { sync: "local-only" | "signed-out" | "auth-expired" | "offline"
     have arrived yet */ }
 
 // Plugins (src/plugin.ts)
-definePlugin({ id, name, description?, essential?, optIn?, permissions?, activate(ctx) → void | cleanup })
+definePlugin({ id, name, description?, essential?, optIn?, adminOnly? /* not out yet: loaded for Lydie
+  admins only, and the host badges what it adds to the sidebar and the settings (`AdminBadge`) */,
+  whenOff?(ctx) → void | cleanup /* runs in place of `activate` while an `optIn` plugin is off, for
+  the way in only (a settings page with its switch, a notice); `app.plugins.setEnabled` takes the
+  plugin's own id */,
+  permissions?, activate(ctx) → void | cleanup })
 //   id: kebab-case, unique ("core" is the shell's, "shared" is taken). A second plugin with an id
 //   already started is not started. activate throwing removes everything it registered.
 PluginPermission = "account" | "vault" | "device" | "plugins" | "agents"   // what the plugin's app may reach:
@@ -129,7 +134,7 @@ PluginPermission = "account" | "vault" | "device" | "plugins" | "agents"   // wh
 ctx: { plugin, app /* this plugin's */, fail(error) /* a lazily loaded plugin could not start:
   its registrations are removed, Settings → Plugins shows the error */, commands, views, sidebar,
   panels, statusBar, settings, overlays, documentMenu, links, editor, documents, workspaceMenu,
-  documentTree, importers, home, layers }    // each .register(def) → disposer
+  documentTree, importers, home, layers, notices }    // each .register(def) → disposer
 //   Ids are unique per kind: a second registration of an id is refused (a no-op disposer, recorded
 //   in the plugin's errors), the first stays. Command ids start with "<plugin id>.".
 //   Every callback that takes an `app` (CommandDef.run/when/paletteTitle/choices.list,
@@ -162,7 +167,8 @@ SidebarSectionDef { id, order?, title?, fill?, replaces?, actions? [{ label, ico
 //   use `sidebarSectionTitleClass` from @lydie/ui (sentence case, font-medium), as should a plugin's own;
 //   a component that renders nothing hides the whole section, title included (Favorites with none)
    PanelDef { id, title, order?, component({ activeTab }) }
-StatusItemDef, SettingsPageDef, OverlayDef { id, component({ close, props }), url?: { path(props), parse(path) } /* its place in
+StatusItemDef, SettingsPageDef, OverlayDef { id, component({ close, props, standalone? /* the overlay is the whole window (a
+panel): no dialog around it */ }), url?: { path(props), parse(path) } /* its place in
 the web app's address bar, below the base: opening adds a history entry, Back closes it */ },
 DocumentMenuItemDef { id, label /* or (doc) => label, read when a menu opens: documentMenuLabel(def, doc) */,
   run(doc, app), icon?, group?, order?, when?, danger?,
@@ -175,7 +181,8 @@ DocumentMenuItemDef { id, label /* or (doc) => label, read when a menu opens: do
 DocumentSelection { docs /* in the list's order */, top /* not inside another selected one */,
   scope? /* the list's tab's undo scope */, clear() }   // two or more documents selected in a list
 LinkRendererDef { id, kind: "link" | "embed" | "preview", match(target), component({ target, sourceId?, onTargetChange? }) },
-EditorContributions { extensions?, slashItems? (array or getter), overlay?({ editor, docId, tabId }) }
+EditorContributions { extensions?, slashItems? (array or getter), overlay?({ editor, docId, tabId }),
+  anywhere? /* also in an editor that is not a page's (quick capture's box): docId "", no tab */ }
 DocumentSlotDef { id, slot: "actions" | "top" | "header" | "body", order?, component({ docId, tab, fallback }) }
 //   inside the doc view: actions at the right of the top bar, before the ••• menu (Share); top slots above the title, header slots under it (properties); body slots replace the
 //   editor and chain (return `fallback` for documents a slot does not handle, e.g. non-databases).
@@ -201,6 +208,7 @@ AppApi { backend, workspace, open(path, { mode: replace|tab|background|split, si
   subscribeActiveTab(fn), setTabState(tabId, state),
   historyScope(), runCommand(id), commands(), formatKeybinding(binding), keymap: { set, subscribe },
   keyCaps(binding) → [["⌘", "K"]] | [["G"], ["H"]], keybindings(commandId) /* the ones that work here */,
+  bindingWorks(binding) /* false for the browser's own in a browser tab */,
   overlays: { open, close }, panels: { toggle, show },
   documentSelection: { get, subscribe, publish(selection) → withdraw }   // one per window: a
   //   list publishes while two or more are selected; with several published, the latest is current.
@@ -234,6 +242,9 @@ HomeLeadDef { id, order?, when?(app), component({ tab }) }   // what the home pa
   //   place of its box to find or create a page (the first whose `when` allows it); kind "home"
 LayerDef { id, component }   // over the whole window, always there (docked chats); it places
   //   itself (`fixed`) and takes no room while it has nothing to show; kind "layer"
+NoticeDef { id, order?, component }   // a `SidebarNotice` at the bottom of the sidebar; the sidebar
+  //   shows one at a time, the lowest order in front; renders nothing while it has nothing to
+  //   say; kind "notice"
 DRAG_TYPES { doc, tab }    // drag-and-drop MIME types shared with the host
 
 // React (src/react.tsx)
@@ -530,9 +541,8 @@ CollabApi { open(docId) → CollabSession { ydoc, awareness, user, state, loaded
   seconds; nothing when it is here, else a promise for when it is (`prefetchDoc` calls it) */ }
 VaultApi { folder, mcp: { status, setEnabled } | null, settings: { get, current, set(FolderSettingsPatch),
   subscribe } | null }   // a folder workspace (desktop); FolderSettings, McpServerStatus
-AgentsApi { list() → AgentInfo[] { id, name, keyName, hasKey, signIn, options: ChatOption[] { id,
+AgentsApi { installed() → ids of the agents whose command is on this device's PATH, list() → AgentInfo[] { id, name, signIn, options: ChatOption[] { id,
   name, category, value, choices } /* its models, once it has run here */ },
-  setKey(agentId, key | null),
   chats: Observable<ChatSummary[] { id, title, agentId, updatedAt, options }>,
   create(agentId, options?) → ChatSummary, setOption(chatId, optionId, value),
   rename(chatId, title), remove(chatId), chat(chatId) → Observable<ChatState>,

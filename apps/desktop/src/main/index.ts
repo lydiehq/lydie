@@ -5,7 +5,7 @@ import { Worker } from "node:worker_threads";
 // electron-vite's `?modulePath`: the built file's path, a default export oxlint cannot see.
 // oxlint-disable-next-line import/default
 import extractWorkerPath from "@lydie/bridge-fs/extract-worker?modulePath";
-import { QUICK_CAPTURE_ACTION } from "@lydie/platform";
+import { openAction, QUICK_CAPTURE_ACTION } from "@lydie/platform";
 import type { AppInfo, Capabilities, OperatingSystem, WorkspaceScope } from "@lydie/platform";
 import { app, BrowserWindow, dialog, globalShortcut, Menu, session, shell } from "electron";
 
@@ -263,7 +263,6 @@ async function start() {
   const agents = createAgents({
     dataDir: app.getPath("userData"),
     version: app.getVersion(),
-    secrets,
     ...(!app.isPackaged && process.env.LYDIE_AGENTS
       ? { agents: agentsFromEnv(process.env.LYDIE_AGENTS) }
       : {}),
@@ -358,6 +357,7 @@ async function start() {
 
   const menuActions = {
     newWindow: () => void openWindow({ kind: "none" }, "app"),
+    quickCapture: () => quickCapture(),
     openFolder: async () => {
       const result = await dialog.showOpenDialog({
         properties: ["openDirectory", "createDirectory"],
@@ -408,6 +408,9 @@ async function start() {
       void vaults.release(context.id);
       void hosted.forget(context.id);
       clipper?.refresh();
+      const key = context.key;
+      if (context.kind === "app" && !windows?.all().some((c) => c.kind === "app" && c.key === key))
+        windows?.closePanels(key);
     },
   });
   registerVaultServices(
@@ -420,19 +423,14 @@ async function start() {
     },
     (caller) => hosted.backendFor(caller.windowId),
   );
-  registerAgentsService(
-    services,
-    agents,
-    async (caller) => {
-      const context = windows?.all().find((c) => c.id === caller.windowId);
-      if (!context || context.scope.kind !== "local") noFolder();
-      return chatHost(
-        await vaults.acquireServing(context.scope.folder.id, context.id),
-        app.getPath("userData"),
-      );
-    },
-    secrets,
-  );
+  registerAgentsService(services, agents, async (caller) => {
+    const context = windows?.all().find((c) => c.id === caller.windowId);
+    if (!context || context.scope.kind !== "local") noFolder();
+    return chatHost(
+      await vaults.acquireServing(context.scope.folder.id, context.id),
+      app.getPath("userData"),
+    );
+  });
   hosted.register(services, {
     platformScopeOf: (windowId) => windows?.all().find((c) => c.id === windowId)?.scope ?? null,
     // "Copy to cloud" from a folder window copies the folder's workspace (read only).
@@ -459,13 +457,56 @@ async function start() {
   // Quick capture from anywhere, and the Help menu: the last window (or the last workspace,
   // reopened) gets the action; a window still loading gets it once it listens.
   const lastAppWindow = async () => windows?.lastFocused("app") ?? reopenLast();
-  const quickCapture = () => {
+  const captureInApp = () => {
     void lastAppWindow().then((target) => {
       if (!target || target.win.isDestroyed()) return;
       if (process.platform === "darwin") app.focus({ steal: true });
       bringToFront(target.win);
       windows?.deliverAction(target, QUICK_CAPTURE_ACTION);
     });
+  };
+  // With a workspace open, capture is a panel over whatever is in front, and Lydie's windows stay
+  // where they are; pressed again, the panel goes. Otherwise (no window, the start screen, a
+  // locked app) the app window comes forward with the box in it.
+  const quickCapture = () => {
+    // Quick capture is not out yet (the plugin is `adminOnly`): for anyone else the page has no
+    // box to open. Unpackaged runs load every plugin.
+    const session = hosted.session.state.get();
+    const admin = session.status !== "signed-out" && session.user.admin === true;
+    if (app.isPackaged && !admin) return;
+    const target = windows?.lastFocused("app");
+    const open =
+      target &&
+      !target.win.isDestroyed() &&
+      (target.scope.kind === "local" || hosted.showsSynced(target.id));
+    if (!windows || !target || !open || appLock.state().locked || phase !== "running") {
+      captureInApp();
+      return;
+    }
+    const shown = windows
+      .all()
+      .find((c) => c.panel && c.key === target.key && c.win.isVisible() && c.win.isFocused());
+    if (shown) {
+      windows.hidePanel(shown);
+      return;
+    }
+    windows.showPanel(target.scope, QUICK_CAPTURE_ACTION).catch((error: unknown) => {
+      console.error("[lydie] could not open the capture panel", error);
+      captureInApp();
+    });
+  };
+  const openInApp = (panel: WindowContext, path: string) => {
+    const target = windows
+      ?.all()
+      .filter((c) => c.kind === "app" && c.key === panel.key && !c.win.isDestroyed());
+    const last = windows?.lastFocused("app");
+    const context = target?.find((c) => c.id === last?.id) ?? target?.at(-1);
+    if (!context) return;
+    if (!background) {
+      if (process.platform === "darwin") app.focus({ steal: true });
+      bringToFront(context.win);
+    }
+    windows?.deliverAction(context, openAction(path));
   };
   const shortcuts = new ShortcutRegistry(globalShortcut, quickCapture);
   const shortcut = quickCaptureAtStart(store.quickCaptureShortcut(), {
@@ -516,6 +557,7 @@ async function start() {
     apiUrl,
     downloads,
     appLock,
+    openInApp,
   });
   updater.startAutomaticChecks();
 

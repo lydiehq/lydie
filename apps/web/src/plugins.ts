@@ -33,15 +33,14 @@ import { widgetsPlugin } from "@lydie/plugin-widgets";
 
 import { lazyPlugin } from "./lazy-plugin.ts";
 
-// Not out yet: loaded only for a Lydie admin (`AccountUser.admin`), and in the end-to-end builds.
-// For everyone else they are not started and not listed in Settings → Plugins.
-const ADMIN_ONLY = new Set([chatsPlugin.id, webClipperPlugin.id]);
-
+// `PluginDef.adminOnly` plugins are not out yet: loaded only for a Lydie admin
+// (`AccountUser.admin`), and in the end-to-end builds. For everyone else they are not started and
+// not listed in Settings → Plugins.
 export function pluginsFor(services: HostServices): PluginDef[] {
   if (import.meta.env.VITE_LYDIE_E2E === "1") return plugins;
   const state = services.account?.state.get();
   const admin = state !== undefined && state.status !== "signed-out" && state.user.admin === true;
-  return admin ? plugins : plugins.filter((plugin) => !ADMIN_ONLY.has(plugin.id));
+  return admin ? plugins : plugins.filter((plugin) => !plugin.adminOnly);
 }
 
 // Their own chunks: the settings window and the hosted team, sharing and publishing UIs.

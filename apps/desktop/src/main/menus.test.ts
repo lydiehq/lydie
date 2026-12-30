@@ -9,6 +9,7 @@ function viewMenu(runInFocused: (id: string) => void = () => {}) {
   const menu = defaultMenu({
     openFolder: () => {},
     newWindow: () => {},
+    quickCapture: () => {},
     runCommand: () => {},
     runInFocused,
   });

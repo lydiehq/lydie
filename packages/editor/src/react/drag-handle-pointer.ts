@@ -2,19 +2,14 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 
+import type { Point } from "../extensions/column-layout";
+import { boxAt } from "../extensions/drop-target";
+
 // Given to TipTap's DragHandle, so the pointer plugin can find it.
 export const dragHandleKey = new PluginKey("lydieDragHandle");
 export const dragHandlePointerKey = new PluginKey("dragHandlePointer");
 
-type Point = { x: number; y: number };
 type Child = { node: ProseMirrorNode; pos: number; box: DOMRect };
-
-function boxAt(view: EditorView, pos: number) {
-  const dom = view.nodeDOM(pos);
-  if (!(dom instanceof Element)) return null;
-  const box = dom.getBoundingClientRect();
-  return box.height > 0 ? box : null;
-}
 
 const onRow = (box: DOMRect, y: number) => y >= box.top && y < box.bottom;
 

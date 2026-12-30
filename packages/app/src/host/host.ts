@@ -386,6 +386,11 @@ export function createHost(options: HostOptions): Host {
     openOptions: OpenOptions = {},
     settled?: (outcome: Navigation) => void,
   ) => {
+    // A panel has no pages of its own: the workspace's app window shows them.
+    if (platform.panel) {
+      platform.panel.openInApp(path);
+      return;
+    }
     const mode = openOptions.mode ?? "replace";
     const group = activeGroupOfWindow();
     const state = openOptions.state;
@@ -700,6 +705,7 @@ export function createHost(options: HostOptions): Host {
             description: p.description ?? null,
             enabled: pluginEnabled(storage, p),
             essential: Boolean(p.essential),
+            adminOnly: Boolean(p.adminOnly),
             permissions: p.permissions ?? [],
             ...(error ? { error } : {}),
           };
@@ -749,6 +755,7 @@ export function createHost(options: HostOptions): Host {
     runCommand: (id, args) => runCommand(id, args, "api"),
     formatKeybinding: (binding) => formatKeybinding(binding, mac),
     keyCaps: (binding) => keyCaps(binding, mac),
+    bindingWorks: (binding) => !browserTab || !isBrowserShortcut(binding, mac),
     keybindings: (id) => {
       const command = allCommands().find((c) => c.id === id);
       return command ? activeBindings(keymap.bindings(command.id, command.keybinding)) : [];
@@ -812,8 +819,12 @@ export function createHost(options: HostOptions): Host {
         ? pluginsApi
         : {
             ...pluginsApi,
-            setEnabled: () => {
-              throw new Error(`Plugin ${pluginId} has not declared the "plugins" permission`);
+            // Its own switch is its own to flip.
+            setEnabled: (id: string, enabled: boolean) => {
+              if (id !== pluginId) {
+                throw new Error(`Plugin ${pluginId} has not declared the "plugins" permission`);
+              }
+              pluginsApi.setEnabled(id, enabled);
             },
           },
     };
@@ -1113,7 +1124,10 @@ export function createHost(options: HostOptions): Host {
   };
 
   const activated = new Set<string>();
-  for (const plugin of options.plugins) {
+  // The plugins that run, then what the ones that are off show of themselves (`whenOff`).
+  const off = available.filter((p) => p.whenOff && !options.plugins.some((on) => on.id === p.id));
+  for (const plugin of [...options.plugins, ...off]) {
+    const run = off.includes(plugin) ? plugin.whenOff! : plugin.activate;
     if (activated.has(plugin.id) || plugin.id === SHARED_STORAGE_AREA) {
       recordError(
         plugin,
@@ -1185,9 +1199,10 @@ export function createHost(options: HostOptions): Host {
       importers: { register: register("importer") },
       home: { register: register("home") },
       layers: { register: register("layer") },
+      notices: { register: register("notice") },
     };
     try {
-      const cleanup = plugin.activate(ctx);
+      const cleanup = run(ctx);
       if (typeof cleanup === "function") {
         if (failed) cleanup();
         else own.push(cleanup);

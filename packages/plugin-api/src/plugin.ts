@@ -147,7 +147,9 @@ export type DocumentTreeDef = { id: string; component: ComponentType<DocumentTre
 
 // Modal UI opened by id (quick switcher, dialogs). `props` is whatever `app.overlays.open` passed.
 export type OverlayDef = OverlayBase & {
-  component: ComponentType<{ close(): void; props: unknown }>;
+  // `standalone`: the overlay is the whole window (the desktop's quick-capture panel), so it
+  // draws its content without a dialog around it; closing it hides the window.
+  component: ComponentType<{ close(): void; props: unknown; standalone?: boolean }>;
 };
 
 export type DocumentMenuItemDef = DocumentMenuItemBase<AppApi> & {
@@ -203,6 +205,9 @@ export type EditorContributions = {
   // A function is re-read whenever the `/` menu opens or filters, so items can change over time.
   slashItems?: readonly SlashCommandItem[] | (() => readonly SlashCommandItem[]);
   overlay?: ComponentType<EditorOverlayProps>;
+  // The extensions and the overlay also go into an editor that is not a page's (quick capture's
+  // box), where `docId` is "" and there is no tab. Leave it out for what needs a page.
+  anywhere?: boolean;
   selectionActions?: readonly SelectionAction[];
 };
 
@@ -272,6 +277,15 @@ export type LayerDef = LayerBase & {
   component: ComponentType;
 };
 
+// A small card at the bottom of the sidebar (`SidebarNotice` from the UI kit) for something worth
+// knowing that needs no room in the content. The sidebar shows one at a time: the lowest `order`
+// in front, the rest tucked behind it. The component renders nothing while it has nothing to say.
+export type NoticeDef = {
+  id: string;
+  order?: number;
+  component: ComponentType;
+};
+
 export type PluginContext = {
   readonly plugin: { id: string; name: string };
   // This plugin's app: its own storage and the capabilities its permissions allow.
@@ -296,6 +310,7 @@ export type PluginContext = {
   importers: { register(def: ImporterDef): Disposable };
   home: { register(def: HomeLeadDef): Disposable };
   layers: { register(def: LayerDef): Disposable };
+  notices: { register(def: NoticeDef): Disposable };
 };
 
 export type PluginDef = {
@@ -308,6 +323,13 @@ export type PluginDef = {
   // Off until turned on in Settings → Plugins (Vim keys): for what changes how the app behaves
   // for everyone who did not ask for it.
   optIn?: boolean;
+  // Not out yet: the apps load it for a Lydie admin only (`AccountUser.admin`), and the host
+  // marks what it adds to the sidebar and the settings with an "Admin" badge.
+  adminOnly?: boolean;
+  // Runs in place of `activate` while an `optIn` plugin is off, for the way in only: a settings
+  // page with its switch, a notice that offers it. `app.plugins.setEnabled` takes the plugin's
+  // own id without the "plugins" permission.
+  whenOff?(ctx: PluginContext): void | Disposable;
   permissions?: readonly PluginPermission[];
   // Registers contributions. Everything registered through `ctx` is removed on deactivation, and
   // when `activate` throws; return a function to clean up anything else.
@@ -339,6 +361,7 @@ export type Contributions = {
   importer: ImporterDef;
   home: HomeLeadDef;
   layer: LayerDef;
+  notice: NoticeDef;
 };
 
 export type ContributionKind = keyof Contributions;

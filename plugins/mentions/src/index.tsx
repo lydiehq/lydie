@@ -170,7 +170,7 @@ export const mentionsPlugin = definePlugin({
   name: "Mentions",
   description: "@ to mention a page, a date or (in shared workspaces) a person.",
   activate(ctx) {
-    ctx.editor.register({ extensions: () => [Mentions], overlay: MentionMenu });
+    ctx.editor.register({ extensions: () => [Mentions], overlay: MentionMenu, anywhere: true });
   },
 });
 

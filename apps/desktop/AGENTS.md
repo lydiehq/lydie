@@ -125,7 +125,7 @@ e2e/                          Playwright-on-Electron tests against the built app
 
 - The agents service ("lydie-agents", `@lydie/agents/service`) in folder windows: the chats
   (`chats`, `create`, `rename`, `remove`, `messages`), a turn (`send`, `cancel`, `permit`),
-  `agents`, `setKey`, and the `chats`, `chat` and `messages` streams, routed to the calling
+  `agents`, `installed`, and the `chats`, `chat` and `messages` streams, routed to the calling
   window's vault (`chatHost`). The manager (`@lydie/agents`) is made with the first request, so
   nothing of it is evaluated at start. A window on a cloud workspace has no chats yet.
 - A chat is not a page. A folder's chats are JSON files in `userData/chats/<hash of the folder's
@@ -149,9 +149,7 @@ canonical path>/` (`chatsDirectory`, mode 0600): on this device, not in the fold
   `database.get`), so a chat counts it on the collection.
 - What agents last said they offer (their models) is `userData/agents/options.json`
   (`optionsCache`), so a model can be picked before an agent has started.
-- API keys: `secrets.json` under `agent-key:<agent id>` (the OS keychain encrypts it), read when an
-  agent starts and put in that process's environment (`ANTHROPIC_API_KEY`, …). `setKey` and the
-  agent list never return a key.
+- No API keys: an agent runs on the sign-in it has in a terminal.
 - `LYDIE_AGENTS` (unpackaged only): a JSON list of agents instead of the built-in ones; the tests
   use a scripted agent.
 
@@ -308,10 +306,29 @@ releases feed, default `GITHUB_REPOSITORY`, then lydiehq/lydie; `none` for no fe
   shortcut, quick capture. Its accelerator
   is stored in `state.json` (`quickCapture`, null = off) and registered at startup; a new profile on
   Wayland starts with it off, since GNOME asks about it there. Pressing it
-  focuses the last focused app window, or reopens the last workspace (below), then sends
+  (or File → Quick Capture, or the tray's item) does nothing in a packaged app unless a Lydie
+  admin is signed in (quick capture is an `adminOnly` plugin). For an admin it shows the capture panel (below) when the app
+  window focused last has a workspace open. Otherwise (no window, the start screen, a locked
+  app) it focuses that window, or reopens the last workspace (below), then sends
   "quick-capture.open". macOS keeps running with no window open, so quick capture works then too;
   Windows and Linux quit when the last window closes (`window-all-closed`) unless the app stays in
   the tray (below), so there it works while a window or the tray icon is there.
+- The capture panel (`WindowKind` "capture" in `main/windows.ts`): a frameless, always-on-top
+  window, 560 px wide, on the same scope as the app window (so the same vault or hosted
+  workspace), one per scope, made on first use and then hidden and shown. On macOS it is an
+  `NSPanel` (`type: "panel"`): it takes the keyboard without bringing Lydie's windows forward,
+  and shows over full-screen apps. Its bootstrap has `panel: true`, so the page gets
+  `platform.panel` and renders only the capture box (`PanelApp` in `@lydie/app`).
+  - It appears centred on the display the pointer is on, and only once its page has said how
+    tall the box is (`panel:set-height`, which also resizes it), so it never shows empty.
+  - It hides on blur, on a second press of the shortcut and when the page closes it
+    (`window:close` hides a panel). The page stays loaded, so the next press is instant.
+  - "Send and open" is `panel:open-in-app`: the app window on that scope comes forward and
+    gets the menu action `openAction(path)`.
+  - It never saves bounds, is never the "last focused" window, and is destroyed with the last
+    app window on its scope (it would otherwise keep the vault open).
+  - Not checked by a test: focus and blur. The e2e launches show windows inactive
+    (`e2e/capture-panel.e2e.ts` covers the rest).
 - The default menu (`defaultMenu` in `main/menus.ts`) leaves Mod+key combinations to the page
   where the app uses them as Notion does: its View menu has zoom and full screen but no Reload
   (Mod+R fills right in a database table); Reload is in the Developer menu on Mod+Shift+R.

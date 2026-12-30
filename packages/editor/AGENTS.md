@@ -450,7 +450,7 @@ end instead of skipping past it; so does a click inside the container below that
 paragraph is no undo step and goes again when the caret leaves it unused (Markdown cannot store
 it); once typed in, it stays. Lists, quotes and open callouts end in a line, and are left alone.
 
-Notion's shortcuts (`notion-shortcuts.ts`, priority 110, above TipTap's own bindings):
+Notion's shortcuts (`PlumeNotionKeys` in `plume.ts`, priority 110, above TipTap's own bindings):
 
 - Block types: Mod-Alt-0 text (also lifts out of lists), 1–3 H1–H3, 4 to-do, 5 bullet list,
   6 numbered list (these replace TipTap's H4–H6; type `####` for those), 7 toggle = turn into a
