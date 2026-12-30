@@ -318,8 +318,8 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
   One half of a move can be reported long before the other, and a scan lists folders one after
   another, so a file moved meanwhile can be found nowhere or twice. A document is purged, or a file
   that matches one becomes a new document, only after a scan of the whole folder that began when the
-  old place was already empty (`mayHaveMoved`; the index does the same). An ordinary delete takes
-  that one scan. A note edited and moved before the bridge saw either, with no `id:` in its file,
+  old place was already empty (`mayHaveMoved`; the index does the same), and during which no folder
+  changed (its mtime): else it scans again, ten times at most. An ordinary delete takes one scan. A note edited and moved before the bridge saw either, with no `id:` in its file,
   is recognised by its file id (`VaultStat.id`, kept in `file_index.hash` after the content hash)
   where the port has one and the file was edited in place; otherwise it is a new document.
 - **Operations → files**: the runtime's events port. For each touched document the bridge makes the

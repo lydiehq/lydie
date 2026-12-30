@@ -80,7 +80,7 @@ import {
   uniqueName,
 } from "./paths.ts";
 import { mapLimit, SerialQueue } from "./queue.ts";
-import { scan } from "./scan.ts";
+import { scan, unchanged } from "./scan.ts";
 import type { DiskEntry } from "./scan.ts";
 import type { ExternalChange, FileConflict, IndexReport, VaultStatus } from "./service.ts";
 import type { LinkFormat } from "./settings.ts";
@@ -232,6 +232,9 @@ const WRITE_CONCURRENCY = 8;
 
 // Chunks of the index (500 files) extracted ahead of the one being written.
 const EXTRACT_AHEAD = 3;
+
+// Scans of the whole folder for a file that is missing while files keep moving.
+const MAX_SCANS = 10;
 
 // Files of the vault hashed before their attachment rows are written.
 const FILES_AT_ONCE = 50;
@@ -667,12 +670,13 @@ export class Bridge {
     const started = performance.now();
     this.setStatus({ state: "indexing", indexed: 0, total: 0 });
     const ws = this.workspaceId;
-    const scanFolder = () => {
+    const scanFolder = (dirs?: Map<string, number>) => {
       this.rootBases = [];
       return scan(this.files, "", {
         excluded: this.excluded,
         cleanTemp: true,
         rootBases: this.rootBases,
+        ...(dirs ? { dirs } : {}),
       });
     };
     const [firstScan, trashDisk, rows, docs] = await Promise.all([
@@ -708,12 +712,14 @@ export class Bridge {
     let disk = firstScan;
     let taken: Set<string>;
     let plan: Plan;
-    for (;;) {
+    let dirs: Map<string, number> | undefined;
+    for (let scans = 1; ; scans++) {
       total.n = 0;
       taken = new Set([...this.entries.keys(), ...trashedIds]);
       plan = await this.plan(live, disk, taken, total, undefined, reads);
-      if (!(await this.mayHaveMoved(plan, gone))) break;
-      disk = await scanFolder();
+      if (!(await this.mayHaveMoved(plan, gone, dirs, scans))) break;
+      dirs = new Map();
+      disk = await scanFolder(dirs);
     }
     const trashPlan = await this.plan(trashed, trashObserved, taken, total, (key) => {
       const id = Object.entries(trash).find(([, r]) => r.key === key)?.[0];
@@ -1966,7 +1972,7 @@ export class Bridge {
   }
 
   // `gone`: documents whose files were already missing when this began (see `mayHaveMoved`).
-  private async syncPaths(rawPaths: string[], gone = new Set<string>()): Promise<void> {
+  private async syncPaths(rawPaths: string[], gone = new Set<string>(), scans = 1): Promise<void> {
     // Nothing to compare the folder with before it is indexed, or when indexing it failed: a
     // comparison with half of it would create its other notes again.
     if (this.closed || !this.indexed) return;
@@ -1977,12 +1983,13 @@ export class Bridge {
     // Folders whose .base file changed.
     const baseFolders = new Set<string>();
     let trashTouched = false;
+    let filesTouched = false;
     for (const raw of rawPaths) {
       const path = raw.replace(/\/+$/, "");
       // Anything but a note may be a folder with files in it. With `gone`, the folder is only
       // looked at again for notes.
       if (gone.size === 0 && (isVaultFile(path) || !/\.(?:md|base)$/i.test(path)))
-        this.findFilesLater();
+        filesTouched = true;
       if (path.startsWith(`${META_DIR}/`) || path === META_DIR) continue;
       if (isTrashKey(path)) {
         trashTouched = true;
@@ -2001,13 +2008,18 @@ export class Bridge {
     const tops: string[] = [];
     for (const key of sorted) if (!tops.some((t) => isUnder(key, t))) tops.push(key);
 
+    const dirs = tops.includes("") && gone.size > 0 ? new Map<string, number>() : undefined;
     const observed = new Map<string, DiskEntry>();
     const known: Entry[] = [];
     const knownIds = new Set<string>();
     for (const top of tops) {
       // A file event names `<key>.md`, a folder event `<key>`: rescanning the key covers both.
       if (top === "") this.rootBases = [];
-      const options = { excluded: this.excluded, rootBases: this.rootBases };
+      const options = {
+        excluded: this.excluded,
+        rootBases: this.rootBases,
+        ...(dirs ? { dirs } : {}),
+      };
       for (const [k, d] of await scan(this.files, top, options)) {
         observed.set(k, d);
       }
@@ -2023,7 +2035,11 @@ export class Bridge {
     const plan = await this.plan(known, observed, taken, null);
     // Only one of the two may have been reported or seen so far, and applying it alone would purge
     // the document or give its file a new id.
-    if (await this.mayHaveMoved(plan, gone)) return this.syncPaths([...rawPaths, ""], gone);
+    if (await this.mayHaveMoved(plan, gone, dirs, scans)) {
+      await this.syncPaths([...rawPaths, ""], gone, scans + 1);
+      if (filesTouched) this.findFilesLater();
+      return;
+    }
     const changedIds = await this.applyPlan(plan);
     await this.unionEdits();
     // Another program moved documents: rows that relate to them still name their old paths.
@@ -2051,6 +2067,7 @@ export class Bridge {
     await this.flushBases();
     await this.flushSynced();
     await this.meta.flush();
+    if (filesTouched) this.findFilesLater();
     if (changedIds.length) {
       for (const listener of this.changeListeners) listener({ ids: changedIds });
     }
@@ -2061,8 +2078,20 @@ export class Bridge {
   // two folders while it ran: a scan lists them one after another, so it can find a moved file in
   // neither place, or in both. A file is gone, or a new one is new, only when a scan of the whole
   // folder that began after the old place was empty says so. `gone` collects the documents whose
-  // place is known to be empty: each asks for one more scan at most.
-  private async mayHaveMoved(plan: Plan, gone: Set<string>): Promise<boolean> {
+  // place is known to be empty: each asks for one more scan. A file can move again during that one,
+  // so it counts only when the folders it listed (`dirs`) stayed as they were.
+  private async mayHaveMoved(
+    plan: Plan,
+    gone: Set<string>,
+    dirs: ReadonlyMap<string, number> | undefined,
+    scans: number,
+  ): Promise<boolean> {
+    if (await this.newlyGone(plan, gone)) return true;
+    if (!dirs || scans >= MAX_SCANS || !plan.removed.some((e) => e.file)) return false;
+    return !(await unchanged(this.files, dirs));
+  }
+
+  private async newlyGone(plan: Plan, gone: Set<string>): Promise<boolean> {
     const before = gone.size;
     for (const e of plan.removed) if (e.file) gone.add(e.id);
     // New files that would have been paired with a document (by content or id, as `plan` does) had
