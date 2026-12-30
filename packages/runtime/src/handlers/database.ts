@@ -16,6 +16,7 @@ import {
   ViewConfig,
 } from "@lydie/contract";
 import type {
+  AutomationAction,
   Color,
   Database,
   DatabaseConfig,
@@ -1923,7 +1924,7 @@ export const databaseHandlers: Handlers<Operations> = {
         return null;
       });
       await renameLayoutMatch(ctx, p, option.name, name);
-      await renameAutomationValues(ctx, p, option.name, name);
+      await renameElsewhere(ctx, p, option.name, name);
       await renameFilterValues(ctx, p, option.name, name);
     }
     await setOptions(
@@ -2528,37 +2529,53 @@ async function renameLayoutMatch(
   changed(ctx, database.workspaceId, database.id, "database");
 }
 
-// Automations name options too ("when Status changes to Done", "set Status to Done"): a renamed
-// option keeps them working. The collection's own automations: triggers on the property, and
-// values its actions set on its pages.
-async function renameAutomationValues(
-  ctx: MutationContext,
-  p: DatabaseProperty,
-  from: string,
-  to: string,
-) {
-  const database = await dbs(ctx.tx).get(p.databaseId);
-  const automations = database?.config.automations;
-  if (!database || !automations?.length) return;
-  const rename = <T>(value: T): T =>
+type Rename = <T>(value: T) => T;
+const renaming =
+  (from: string, to: string): Rename =>
+  <T>(value: T): T =>
     (value === from
       ? to
       : Array.isArray(value)
         ? [...new Set(value.map((v: unknown) => (v === from ? to : v)))]
         : value) as T;
+
+// A property's id is its own, so a value under it is this property's, whichever collection's pages
+// the action writes to.
+const renameInActions = (
+  actions: readonly AutomationAction[],
+  propertyId: string,
+  rename: Rename,
+): AutomationAction[] =>
+  actions.map((action) =>
+    action.values && propertyId in action.values
+      ? {
+          ...action,
+          values: { ...action.values, [propertyId]: rename(action.values[propertyId]!) },
+        }
+      : action,
+  );
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+// Automations name options too ("when Status changes to Done", "set Status to Done"): a renamed
+// option keeps them working.
+async function renameAutomationValues(
+  ctx: MutationContext,
+  database: Database,
+  p: DatabaseProperty,
+  rename: Rename,
+) {
+  const { automations } = database.config;
+  if (!automations?.length) return;
   const next = automations.map((a) => ({
     ...a,
     trigger:
       a.trigger.type === "valueChanged" && a.trigger.propertyId === p.id && a.trigger.to
         ? { ...a.trigger, to: { ...a.trigger.to, value: rename(a.trigger.to.value) } }
         : a.trigger,
-    actions: a.actions.map((action) =>
-      action.type === "setValues" && (!action.on || action.on === "page") && p.id in action.values
-        ? { ...action, values: { ...action.values, [p.id]: rename(action.values[p.id]!) } }
-        : action,
-    ),
+    actions: renameInActions(a.actions, p.id, rename),
   }));
-  if (JSON.stringify(next) === JSON.stringify(automations)) return;
+  if (same(next, automations)) return;
   await dbs(ctx.tx).update(database.id, {
     config: { ...database.config, automations: next },
     ...stamp(ctx),
@@ -2567,9 +2584,46 @@ async function renameAutomationValues(
   changed(ctx, database.workspaceId, database.id, "database");
 }
 
+// What names the option from other collections (relations limited to some pages, buttons,
+// automations), and this one's buttons. A collection the caller may not edit keeps the old name:
+// the rename itself must not fail over it. Filters written as expressions are left alone.
+async function renameElsewhere(
+  ctx: MutationContext,
+  p: DatabaseProperty,
+  from: string,
+  to: string,
+) {
+  const store = dbs(ctx.tx);
+  const rename = renaming(from, to);
+  const all = await store.list(p.workspaceId);
+  const editable = await ctx.tx.docs.editable?.(all.map((d) => d.id));
+  for (const database of all) {
+    if (database.deletedAt || (editable && !editable.has(database.id))) continue;
+    await renameAutomationValues(ctx, database, p, rename);
+    let properties = false;
+    for (const other of await store.properties(database.id)) {
+      const { relation, button } = other.config;
+      const filter =
+        relation?.databaseId === p.databaseId
+          ? renameOptionInFilter(relation.filter ?? null, p.id, from, to)
+          : (relation?.filter ?? null);
+      const actions = button && renameInActions(button.actions, p.id, rename);
+      if (filter === (relation?.filter ?? null) && same(actions, button?.actions)) continue;
+      const config = {
+        ...other.config,
+        ...(relation && filter ? { relation: { ...relation, filter } } : {}),
+        ...(button && actions ? { button: { ...button, actions } } : {}),
+      };
+      await store.updateProperty(other.id, { config, ...stamp(ctx) });
+      ctx.inverse("database.updateProperty", { id: other.id, config: other.config, exact: true });
+      properties = true;
+    }
+    if (properties) changed(ctx, database.workspaceId, database.id, "properties");
+  }
+}
+
 // Filters and groups name options as well: the collection's filter and its views keep showing the
-// same pages. Filters of relations in other collections are left alone: changing those needs edit
-// access there, which whoever renames an option here may not have.
+// same pages.
 async function renameFilterValues(
   ctx: MutationContext,
   p: DatabaseProperty,
