@@ -553,6 +553,25 @@
         "zod": "catalog:",
       },
     },
+    "packages/relay": {
+      "name": "@lydie/relay",
+      "version": "0.0.0",
+      "dependencies": {
+        "@lydie/contract": "workspace:*",
+        "@lydie/editor": "workspace:*",
+        "@lydie/markdown": "workspace:*",
+        "@tiptap/y-tiptap": "3.3.2",
+        "fflate": "0.8.4",
+        "fractional-indexing": "4.0.0",
+        "prosemirror-model": "1.25.13",
+        "prosemirror-transform": "1.12.8",
+        "yjs": "catalog:",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "@types/node": "catalog:",
+      },
+    },
     "packages/runtime": {
       "name": "@lydie/runtime",
       "version": "0.0.0",
@@ -1545,6 +1564,8 @@
     "@lydie/plume-yjs": ["@lydie/plume-yjs@workspace:packages/plume-yjs"],
 
     "@lydie/publishing": ["@lydie/publishing@workspace:packages/publishing"],
+
+    "@lydie/relay": ["@lydie/relay@workspace:packages/relay"],
 
     "@lydie/runtime": ["@lydie/runtime@workspace:packages/runtime"],
 

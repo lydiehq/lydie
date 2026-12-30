@@ -1,0 +1,31 @@
+{
+  "name": "@lydie/relay",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./node": "./src/node.ts"
+  },
+  "scripts": {
+    "test": "bun test --timeout 30000 ./src",
+    "typecheck": "bun check"
+  },
+  "dependencies": {
+    "@lydie/contract": "workspace:*",
+    "@lydie/editor": "workspace:*",
+    "@lydie/markdown": "workspace:*",
+    "@tiptap/y-tiptap": "3.3.2",
+    "fflate": "0.8.4",
+    "fractional-indexing": "4.0.0",
+    "prosemirror-model": "1.25.13",
+    "prosemirror-transform": "1.12.8",
+    "yjs": "catalog:"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "@types/node": "catalog:"
+  }
+}

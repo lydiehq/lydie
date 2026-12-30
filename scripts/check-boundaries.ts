@@ -65,6 +65,7 @@ export const ALLOWED_INTERNAL: Record<string, readonly string[]> = {
     "@lydie/plume",
     "@lydie/plume-yjs",
   ],
+  "@lydie/relay": ["@lydie/contract", "@lydie/markdown", "@lydie/editor"],
   "@lydie/sdk": ["@lydie/contract"],
   // The core of a native app. The editor is for its tests only (TESTS_ONLY).
   "@lydie/host": [
