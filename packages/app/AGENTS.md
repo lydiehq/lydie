@@ -197,6 +197,12 @@ belowBase(base, pathname)
   pauses every timer. The newest three stack at the bottom right, older ones peeking 14 px above
   and scaled down; hovering fans them out. Swipe right or down (45 px or a flick) or the hover
   close button dismisses. CSS transitions only, positions from measured heights.
+- **Panel** (`PanelApp`, `shell/PanelApp.tsx`): the app in a window that is one overlay
+  (`platform.panel`, the desktop's quick-capture panel). It renders the open overlay with
+  `standalone` and nothing else, reports its height (`panel.setHeight`, with room for a menu under the caret while one is open), runs the commands the
+  shell sends as menu actions, and closes the window when the overlay closes (Escape too). In
+  such a window `app.open` goes to the app window (`panel.openInApp`), which reads the menu
+  action back in `LydieApp` (`pathOfOpenAction`).
 - **Confirm** (`Confirms` in `shell/Overlays.tsx`): `app.confirm` appends to `host.confirms` and
   returns a promise; the shell shows the first request in `@lydie/ui`'s ConfirmDialog, above any
   overlay, and answering it removes it. Keybindings are off while one is open (like

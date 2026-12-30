@@ -147,7 +147,9 @@ export type DocumentTreeDef = { id: string; component: ComponentType<DocumentTre
 
 // Modal UI opened by id (quick switcher, dialogs). `props` is whatever `app.overlays.open` passed.
 export type OverlayDef = OverlayBase & {
-  component: ComponentType<{ close(): void; props: unknown }>;
+  // `standalone`: the overlay is the whole window (the desktop's quick-capture panel), so it
+  // draws its content without a dialog around it; closing it hides the window.
+  component: ComponentType<{ close(): void; props: unknown; standalone?: boolean }>;
 };
 
 export type DocumentMenuItemDef = DocumentMenuItemBase<AppApi> & {
@@ -203,6 +205,9 @@ export type EditorContributions = {
   // A function is re-read whenever the `/` menu opens or filters, so items can change over time.
   slashItems?: readonly SlashCommandItem[] | (() => readonly SlashCommandItem[]);
   overlay?: ComponentType<EditorOverlayProps>;
+  // The extensions and the overlay also go into an editor that is not a page's (quick capture's
+  // box), where `docId` is "" and there is no tab. Leave it out for what needs a page.
+  anywhere?: boolean;
   selectionActions?: readonly SelectionAction[];
 };
 
@@ -308,6 +313,9 @@ export type PluginDef = {
   // Off until turned on in Settings → Plugins (Vim keys): for what changes how the app behaves
   // for everyone who did not ask for it.
   optIn?: boolean;
+  // Not out yet: the apps load it for a Lydie admin only (`AccountUser.admin`), and the host
+  // marks what it adds to the sidebar and the settings with an "Admin" badge.
+  adminOnly?: boolean;
   permissions?: readonly PluginPermission[];
   // Registers contributions. Everything registered through `ctx` is removed on deactivation, and
   // when `activate` throws; return a function to clean up anything else.

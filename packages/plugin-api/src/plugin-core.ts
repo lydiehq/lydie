@@ -339,6 +339,9 @@ export type AppCore = {
   formatKeybinding(binding: string): string;
   // The same as key caps per step, for tooltips (`hotkeys`): [["⌘", "O"]], [["G"], ["H"]].
   keyCaps(binding: string): string[][];
+  // False for a binding that is the browser's own in a browser tab: the page never gets it, so
+  // a key handled outside commands is not offered there.
+  bindingWorks(binding: string): boolean;
   // The bindings of a command that work here (rebinding applied, a browser's own left out); []
   // for none or an unknown command. Cheaper than `commands()`.
   keybindings(commandId: string): readonly string[];

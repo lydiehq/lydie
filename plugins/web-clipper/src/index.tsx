@@ -5,6 +5,7 @@ import { ClipperSettingsPage } from "./ClipperSettingsPage.tsx";
 export const webClipperPlugin = definePlugin({
   id: "web-clipper",
   name: "Web clipper",
+  adminOnly: true,
   description: "Where pages saved with the web clipper land.",
   activate(ctx) {
     ctx.settings.register({

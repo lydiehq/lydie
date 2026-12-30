@@ -1,6 +1,13 @@
 // The menu action id the quick-capture shortcut sends (see `GlobalShortcuts`).
 export const QUICK_CAPTURE_ACTION = "quick-capture.open";
 
+// A menu action that shows a path in the window that gets it: what a panel's `openInApp` sends
+// to the app window.
+const OPEN_ACTION = "core.open:";
+export const openAction = (path: string) => `${OPEN_ACTION}${path}`;
+export const pathOfOpenAction = (id: string): string | null =>
+  id.startsWith(OPEN_ACTION) ? id.slice(OPEN_ACTION.length) : null;
+
 // The default quick-capture accelerator on desktop.
 export const DEFAULT_QUICK_CAPTURE = "CommandOrControl+Shift+Space";
 

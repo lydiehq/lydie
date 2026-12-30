@@ -8,6 +8,8 @@ const isMac = process.platform === "darwin";
 type DefaultMenuActions = {
   openFolder: () => void;
   newWindow: () => void;
+  // What the system-wide shortcut does.
+  quickCapture: () => void;
   openDiagnostics?: () => void;
   // Runs one of the page's commands (the feedback plugin's) in the app window focused last.
   runCommand: (id: string) => void;
@@ -22,6 +24,8 @@ export function defaultMenu(actions: DefaultMenuActions): MenuItemConstructorOpt
     submenu: [
       { label: "New Window", accelerator: "CmdOrCtrl+Shift+N", click: actions.newWindow },
       { label: "Open Folder…", accelerator: "CmdOrCtrl+O", click: actions.openFolder },
+      { type: "separator" },
+      { id: "quick-capture", label: "Quick Capture", click: actions.quickCapture },
       { type: "separator" },
       isMac ? { role: "close" } : { role: "quit" },
     ],

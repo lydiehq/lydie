@@ -1,5 +1,7 @@
+import { pathOfOpenAction } from "@lydie/platform";
 import { PlatformProvider } from "@lydie/platform/react";
 import { BackendProvider, HostProvider, isBrowserShortcut } from "@lydie/plugin-api";
+import type { TabPath } from "@lydie/plugin-api";
 import { ElasticHandle, useElasticPanel } from "@lydie/ui";
 import clsx from "clsx";
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
@@ -203,7 +205,9 @@ export function LydieApp({ host, banner, framed = false }: Props) {
     window.addEventListener("keydown", onKey);
     window.addEventListener("mouseup", onMouseUp);
     const offMenu = host.platform.menus.onAction((id) => {
-      if (host.app.commands().some((c) => c.id === id)) void host.app.runCommand(id);
+      const path = pathOfOpenAction(id);
+      if (path !== null) host.app.open(path as TabPath);
+      else if (host.app.commands().some((c) => c.id === id)) void host.app.runCommand(id);
     });
     const flush = () => void host.layout.flush();
     window.addEventListener("pagehide", flush);
