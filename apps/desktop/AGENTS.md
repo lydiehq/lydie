@@ -306,7 +306,8 @@ releases feed, default `GITHUB_REPOSITORY`, then lydiehq/lydie; `none` for no fe
 - `main/shortcuts.ts` (`ShortcutRegistry`, no Electron import) holds the one system-wide
   shortcut, quick capture. Its accelerator
   is stored in `state.json` (`quickCapture`, null = off) and registered at startup. Pressing it
-  (or File → Quick Capture, or the tray's item) shows the capture panel (below) when the app
+  (or File → Quick Capture, or the tray's item) does nothing in a packaged app unless a Lydie
+  admin is signed in (quick capture is an `adminOnly` plugin). For an admin it shows the capture panel (below) when the app
   window focused last has a workspace open. Otherwise (no window, the start screen, a locked
   app) it focuses that window, or reopens the last workspace (below), then sends
   "quick-capture.open". macOS keeps running with no window open, so quick capture works then too;

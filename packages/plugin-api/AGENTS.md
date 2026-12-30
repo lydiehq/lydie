@@ -118,7 +118,9 @@ BackendStatus = { sync: "local-only" | "signed-out" | "auth-expired" | "offline"
     have arrived yet */ }
 
 // Plugins (src/plugin.ts)
-definePlugin({ id, name, description?, essential?, optIn?, permissions?, activate(ctx) → void | cleanup })
+definePlugin({ id, name, description?, essential?, optIn?, adminOnly? /* not out yet: loaded for Lydie
+  admins only, and the host badges what it adds to the sidebar and the settings (`AdminBadge`) */,
+  permissions?, activate(ctx) → void | cleanup })
 //   id: kebab-case, unique ("core" is the shell's, "shared" is taken). A second plugin with an id
 //   already started is not started. activate throwing removes everything it registered.
 PluginPermission = "account" | "vault" | "device" | "plugins" | "agents"   // what the plugin's app may reach:

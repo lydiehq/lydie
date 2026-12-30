@@ -727,6 +727,7 @@ export function createHost(options: HostOptions): Host {
             description: p.description ?? null,
             enabled: pluginEnabled(storage, p),
             essential: Boolean(p.essential),
+            adminOnly: Boolean(p.adminOnly),
             permissions: p.permissions ?? [],
             ...(error ? { error } : {}),
           };

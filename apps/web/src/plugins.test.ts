@@ -17,8 +17,8 @@ const user = (admin?: boolean) => ({
 const ids = (services: HostServices) => pluginsFor(services).map((plugin) => plugin.id);
 
 describe("the built-in plugins", () => {
-  it("leave chats and the web clipper out for everyone but a Lydie admin", () => {
-    for (const id of ["chats", "web-clipper"]) {
+  it("leave chats, the web clipper and quick capture out for everyone but a Lydie admin", () => {
+    for (const id of ["chats", "web-clipper", "quick-capture"]) {
       expect(ids({})).not.toContain(id);
       expect(ids(withAccount({ status: "signed-out" }))).not.toContain(id);
       expect(ids(withAccount({ status: "signed-in", user: user() }))).not.toContain(id);

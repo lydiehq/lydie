@@ -23,6 +23,7 @@ import { ChatTabTitle } from "./TabTitle.tsx";
 export const chatsPlugin = definePlugin({
   id: "chats",
   name: "Chats",
+  adminOnly: true,
   description: "Talk to an agent on this computer about your notes, and watch it work in them.",
   permissions: ["agents"],
   activate(ctx) {

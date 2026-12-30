@@ -5,6 +5,7 @@
 import { definePlugin, loadFindCandidates, useApp, useAsyncAction } from "@lydie/plugin-api";
 import type { Editor, FindCandidate, JSONContent } from "@lydie/plugin-api";
 import {
+  AdminBadge,
   Button,
   Dialog,
   DownRegular,
@@ -203,7 +204,7 @@ function CaptureBox({ close, standalone = false }: Props) {
             void sending.run("close");
           }}
         >
-          <div className="flex h-6 items-center">
+          <div className="flex h-6 items-center justify-between gap-2">
             {mode === "inbox" ? (
               <span className="px-1 text-xs text-gray-500">To the inbox</span>
             ) : (
@@ -220,6 +221,7 @@ function CaptureBox({ close, standalone = false }: Props) {
                 <DownRegular data-icon="inline-end" />
               </Button>
             )}
+            <AdminBadge />
           </div>
           <div onKeyDownCapture={onKeyDown}>
             <CaptureEditor
@@ -299,6 +301,7 @@ function CaptureBox({ close, standalone = false }: Props) {
 export const quickCapturePlugin = definePlugin({
   id: "quick-capture",
   name: "Quick capture",
+  adminOnly: true,
   description: "Jot something down into the inbox, a new page or an existing page.",
   activate(ctx) {
     ctx.overlays.register({ id: "quick-capture", component: CaptureBox });

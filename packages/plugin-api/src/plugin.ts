@@ -313,6 +313,9 @@ export type PluginDef = {
   // Off until turned on in Settings → Plugins (Vim keys): for what changes how the app behaves
   // for everyone who did not ask for it.
   optIn?: boolean;
+  // Not out yet: the apps load it for a Lydie admin only (`AccountUser.admin`), and the host
+  // marks what it adds to the sidebar and the settings with an "Admin" badge.
+  adminOnly?: boolean;
   permissions?: readonly PluginPermission[];
   // Registers contributions. Everything registered through `ctx` is removed on deactivation, and
   // when `activate` throws; return a function to clean up anything else.

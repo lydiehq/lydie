@@ -17,6 +17,8 @@ Licence: AGPL-3.0-only.
 
 ## What it does
 
+Not out yet: `adminOnly`, so only Lydie admins get it, and the box shows the Admin badge.
+
 Mod+Shift+I opens a small box that sends what is written to one of three places (`Target` in
 `src/capture.ts`), each as one undoable step:
 

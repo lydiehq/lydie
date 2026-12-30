@@ -111,6 +111,7 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   buttons), Switch (on, the track is the primary button's flat gray; the handle is raised,
   `surface-depth` on `bg-elevated`, but round, in both states;
   disabled is `opacity-50`, on or off),
+  AdminBadge (marks what only Lydie admins see),
   Tabs/TabList/Tab/TabPanel, TextField, Toolbar, Tooltip/TooltipTrigger
   (fades and slides 4 px in and out, as in React Aria's docs; closes at once when its trigger stops
   being drawn, such as hover-only row actions, instead of jumping to the window's top left),

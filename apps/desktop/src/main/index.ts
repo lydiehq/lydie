@@ -474,6 +474,11 @@ async function start() {
   // where they are; pressed again, the panel goes. Otherwise (no window, the start screen, a
   // locked app) the app window comes forward with the box in it.
   const quickCapture = () => {
+    // Quick capture is not out yet (the plugin is `adminOnly`): for anyone else the page has no
+    // box to open. Unpackaged runs load every plugin.
+    const session = hosted.session.state.get();
+    const admin = session.status !== "signed-out" && session.user.admin === true;
+    if (app.isPackaged && !admin) return;
     const target = windows?.lastFocused("app");
     const open =
       target &&

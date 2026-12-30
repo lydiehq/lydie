@@ -7,6 +7,7 @@ import {
 } from "@lydie/plugin-api";
 import {
   AddRegular,
+  AdminBadge,
   Button,
   DownRegular,
   FileNewRegular,
@@ -145,6 +146,12 @@ export function Sidebar() {
   const contributed = useContributions("sidebar");
   const replaced = new Set(contributed.flatMap((s) => s.replaces ?? []));
   const sections = contributed.filter((s) => !replaced.has(s.id));
+  const adminOnly = new Set(
+    host.app.plugins
+      ?.list()
+      .filter((p) => p.adminOnly)
+      .map((p) => p.id),
+  );
   const statusItems = useContributions("statusBar");
   const status = useStatus();
   // Search opens the command palette, which finds documents by title and content as well as
@@ -184,7 +191,10 @@ export function Sidebar() {
     >
       {section.title && (
         <div className="flex items-center gap-px pr-3 pb-1 pl-4">
-          <h2 className={`grow ${sidebarSectionTitleClass}`}>{section.title}</h2>
+          <h2 className={`grow ${sidebarSectionTitleClass}`}>
+            {section.title}
+            {adminOnly.has(section.pluginId) && <AdminBadge className="ml-1.5" />}
+          </h2>
           {/* The tree rows' hover actions, at the same size. */}
           {section.actions?.map((action) => (
             <Button
