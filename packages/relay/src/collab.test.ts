@@ -228,3 +228,21 @@ test("a page access is lost to becomes unavailable, also when opened again", asy
   await ada.client.save();
   expect((await storage.load()).updates).toEqual([]);
 });
+
+test("a page that was taken away and is shared again opens", async () => {
+  const relay = new TestRelay();
+  const client = new SyncClient();
+  const collab = createRelayCollab({ client });
+  client.connect(relay.transport("ada"));
+  await client.whenIdle();
+  const page = collab.open(PAGE);
+  append(page.ydoc, "Text.");
+  await page.whenSynced();
+  relay.setLevel("ada", PAGE, "none");
+  await until(() => page.state.get().status === "unavailable", "the loss");
+  relay.setLevel("ada", PAGE, "edit");
+  await until(() => client.has(PAGE), "the page");
+  expect(collab.open(PAGE).state.get().status).toBe("synced");
+  collab.close();
+  client.disconnect();
+});

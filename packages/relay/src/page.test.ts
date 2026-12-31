@@ -148,3 +148,23 @@ describe("a page's file", () => {
     expect(readEditorDoc(b).doc.toJSON()).toEqual(readEditorDoc(a).doc.toJSON());
   });
 });
+
+describe("a file edited outside", () => {
+  test("without a property any more takes it from the page", () => {
+    const doc = new Y.Doc();
+    fromFile(doc, "A", "---\na: 1\nb: 2\n---\nBody.\n");
+    const text = fileText(doc);
+    applyFile(doc, text, text.replace("a: 1\n", ""));
+    expect(fileText(doc)).toBe("---\nb: 2\n---\nBody.\n");
+  });
+});
+
+test("the gap written by hand after a block goes with the block it led to", () => {
+  const doc = new Y.Doc();
+  fromFile(doc, "A", "*   one\n\n\n\nSecond.\n\n\nThird.\n");
+  edit(doc, (tr) => {
+    const start = tr.doc.child(0).nodeSize;
+    tr.delete(start, start + tr.doc.child(1).nodeSize);
+  });
+  expect(fileText(doc)).toBe("*   one\n\nThird.\n");
+});
