@@ -88,6 +88,8 @@ import type { DiskEntry } from "./scan.ts";
 import type { ExternalChange, FileConflict, IndexReport, VaultStatus } from "./service.ts";
 import type { LinkFormat } from "./settings.ts";
 import { similarNotes } from "./similar.ts";
+import { FOLDER_GONE, whyUnsaved } from "./unsaved.ts";
+import type { Unsaved } from "./unsaved.ts";
 import {
   isVaultFile,
   listVaultFiles,
@@ -194,6 +196,8 @@ export type BridgeOptions = {
   onError?: (error: unknown) => void;
   // Extracts many bodies off this thread while indexing (`extract-pool.ts`). Without it, here.
   extractPool?: StartExtractPool;
+  // How long after a write the folder refused it is tried again; doubles up to a minute. Default 5 s.
+  retryMs?: number;
 };
 
 // `base`: the last agreed text of an open document; `parsed`: its parse once known, the original
@@ -247,14 +251,20 @@ export const NOT_INDEXED: IndexReport = {
 // Thrown to leave an index that nobody waits for any more (`stopIndexing`).
 const STOPPED = new Error("Closed while indexing");
 
+const RETRY_MS = 5000;
+const RETRY_MAX_MS = 60_000;
+
+// After INDEX_VERSION in a file index row: the database is ahead of the folder. An older version of
+// Lydie reads the file again, as it does for any other version.
+const AHEAD = "!";
+// The path of a row for a document that has no file yet.
+const NO_FILE = "?/";
+
 // Files written at once by an operation that touches many documents (database rows).
 const WRITE_CONCURRENCY = 8;
 
 // Chunks of the index (500 files) extracted ahead of the one being written.
 const EXTRACT_AHEAD = 3;
-
-// The disk was taken out, or the folder moved or deleted as a whole.
-const FOLDER_GONE = new Error("The folder cannot be reached. Is its disk connected?");
 
 // What a system leaves in an empty folder (a mount point without its disk).
 const SYSTEM_NAMES = new Set([".DS_Store", ".localized", "Thumbs.db", "desktop.ini"]);
@@ -327,7 +337,16 @@ export class Bridge {
   private readonly pendingBases = new Map<string, number>();
   // Documents whose files could not be written (the write failed): still ahead of the folder, so
   // disk never overwrites them, and written again with the next batch.
-  private readonly unwritten = new Set<string>();
+  // With why. Marked in the file index too (`AHEAD`), so a restart does not take the folder's older
+  // text for a change.
+  private readonly unwritten = new Map<string, string>();
+  // The same for the write that is running: `unwritten` holds its documents until it is done.
+  private failed: Map<string, string> | null = null;
+  // Documents marked in the file index.
+  private readonly marked = new Set<string>();
+  private retry: { timer: ReturnType<typeof setTimeout> | null; after: number };
+  private _unsaved: Unsaved | null = null;
+  private readonly unsavedListeners = new Set<() => void>();
   // Operations' writes waiting for the queue; later operations join them.
   private waiting: WriteBatch | null = null;
   // The `pending` counts of the batch being written: what goes beyond them committed after it.
@@ -360,6 +379,7 @@ export class Bridge {
   private _status: VaultStatus;
 
   constructor(private readonly options: BridgeOptions) {
+    this.retry = { timer: null, after: options.retryMs ?? RETRY_MS };
     this.root = options.root;
     this.files = options.files;
     this.workspaceId = options.workspaceId;
@@ -498,7 +518,7 @@ export class Bridge {
       path: entry.file ? filePath(entry.key) : `${entry.key}/`,
       mtime: entry.mtime,
       size: entry.size,
-      hash: `${INDEX_VERSION}:${entry.fmId ? "f" : "-"}:${entry.hash}${entry.fileId ? `:${entry.fileId}` : ""}`,
+      hash: `${INDEX_VERSION}${this.unwritten.has(entry.id) ? AHEAD : ""}:${entry.fmId ? "f" : "-"}:${entry.hash}${entry.fileId ? `:${entry.fileId}` : ""}`,
       lca: entry.lca,
       indexedAt: new Date().toISOString(),
     };
@@ -516,7 +536,8 @@ export class Bridge {
   private fromRow(row: FileIndexEntry): Entry {
     const dirOnly = row.path.endsWith("/");
     const key = dirOnly ? row.path.slice(0, -1) : row.path.replace(/\.md$/, "");
-    const [version, fm, hash = "", ...fileId] = row.hash.split(":");
+    const [mark, fm, hash = "", ...fileId] = row.hash.split(":");
+    const version = mark!.replace(AHEAD, "");
     return {
       id: row.id,
       key,
@@ -618,6 +639,7 @@ export class Bridge {
           : null;
         const done = await this.index();
         this.indexed = true;
+        if (this.unwritten.size > 0) await this.writeNow().catch((e: unknown) => this.fail(e));
         return [done, failed] as const;
       });
     } catch (error) {
@@ -702,6 +724,7 @@ export class Bridge {
     if (this.closed) return;
     this.stopIndexing();
     this.closed = true;
+    if (this.retry.timer) clearTimeout(this.retry.timer);
     await this.blobCollection?.stop();
     this.blobCollection = null;
     await this.stopWatching();
@@ -740,7 +763,18 @@ export class Bridge {
     this.entries.clear();
     this.byKey.clear();
     this.byName.clear();
-    for (const row of rows) this.setEntry(this.fromRow(row));
+    // The database is ahead of the folder for these: their files are written after the index.
+    const ahead = new Set<string>();
+    const dropped: string[] = [];
+    for (const row of rows) {
+      if (row.hash.split(":")[0]!.endsWith(AHEAD) && dbDocs.has(row.id)) {
+        ahead.add(row.id);
+        this.marked.add(row.id);
+        this.unwritten.set(row.id, "");
+      }
+      if (!row.path.startsWith(NO_FILE)) this.setEntry(this.fromRow(row));
+      else if (!ahead.has(row.id)) dropped.push(row.id);
+    }
 
     // Trash: only what Lydie put there (trash.json) is part of the workspace.
     const trash = this.meta.files.trash;
@@ -782,7 +816,7 @@ export class Bridge {
 
     // Apply the plans to the in-memory entries.
     const contents = new Map<string, FileContent>();
-    const removed = [...plan.removed, ...trashPlan.removed];
+    const removed = [...plan.removed, ...trashPlan.removed].filter((e) => !ahead.has(e.id));
     for (const e of removed) this.dropEntry(e.id);
     const touched: Entry[] = [];
     const apply = (entry: Entry, obs: Observed, read: Read | null | undefined) => {
@@ -795,7 +829,9 @@ export class Bridge {
       entry.dir = obs.dir;
       entry.trashed = isTrashKey(obs.key);
       entry.stale = false;
-      if (obs.file && read) {
+      if (ahead.has(entry.id)) {
+        // What both last agreed on stays the base its write merges from.
+      } else if (obs.file && read) {
         entry.file = true;
         entry.hash = read.hash;
         entry.mtime = read.mtime;
@@ -846,6 +882,8 @@ export class Bridge {
     }
 
     this.checkStopped();
+    for (const id of ahead) contents.delete(id);
+
     // Desired documents.
     const now = new Date().toISOString();
     const desired = new Map<string, Document>();
@@ -853,6 +891,7 @@ export class Bridge {
     const sortKeys = this.computeSortKeys(dbDocs);
     for (const entry of this.entries.values()) {
       const existing = dbDocs.get(entry.id);
+      if (existing && ahead.has(entry.id)) continue;
       const content = contents.get(entry.id);
       const record = entry.trashed ? trash[entry.id] : undefined;
       let parentId: string | null = this.entryAt(parentKey(entry.key))?.id ?? null;
@@ -879,6 +918,12 @@ export class Bridge {
         createdBy: existing?.createdBy ?? BRIDGE_REF,
         updatedBy: existing?.updatedBy ?? BRIDGE_REF,
       });
+    }
+
+    for (const id of ahead) desired.set(id, dbDocs.get(id)!);
+    for (const id of ahead) {
+      const doc = desired.get(id)!;
+      if (doc.parentId && !desired.has(doc.parentId)) desired.set(id, { ...doc, parentId: null });
     }
 
     let created = 0;
@@ -1013,10 +1058,10 @@ export class Bridge {
 
     if (first) this.checkStopped();
     await this.indexAttachments();
-    await this.indexDatabases(disk, contents, trashDisk, dbDocs);
+    await this.indexDatabases(disk, contents, trashDisk, dbDocs, ahead);
     await this.relinkMoved(plan.moved.map((p) => p.entry));
     await this.flushSynced();
-    await this.forget(removed.map((e) => e.id));
+    await this.forget([...removed.map((e) => e.id), ...dropped]);
     await this.persist(touched);
     for (const key of Object.keys(this.meta.files.ids)) {
       const entry = this.entryAt(key);
@@ -1280,6 +1325,7 @@ export class Bridge {
     contents: Map<string, FileContent>,
     trashDisk: Map<string, DiskEntry>,
     before: ReadonlyMap<string, Document>,
+    ahead: ReadonlySet<string>,
   ): Promise<void> {
     const listed = (
       (await this.runtime.execute("database.list", { workspaceId: this.workspaceId })) as {
@@ -1287,6 +1333,11 @@ export class Bridge {
       }
     ).databases;
     const found = new Set<string>();
+    for (const { id } of listed) {
+      if (!ahead.has(id)) continue;
+      found.add(id);
+      this.baseDirty.set(id, undefined);
+    }
     const apply = async (entry: Entry, path: string) => {
       found.add(entry.id);
       try {
@@ -1302,7 +1353,7 @@ export class Bridge {
       const entry = this.entryAt(key);
       const own = entry && !entry.trashed ? await this.pickBase(entry, d.bases) : null;
       for (const name of d.bases) if (name !== own) strays.push(joinKey(key, name));
-      if (entry && own) await apply(entry, joinKey(key, own));
+      if (entry && own && !ahead.has(entry.id)) await apply(entry, joinKey(key, own));
     }
     for (const path of strays.sort()) {
       const entry = await this.adoptBase(path, found);
@@ -1606,6 +1657,8 @@ export class Bridge {
     if (text === null) return true;
     const home = this.basePathOf(entry);
     const current = await this.databaseDef(entry.id);
+    // Ahead of the file since before the app started: nothing says what to merge from.
+    if (current && this.unwritten.has(entry.id) && !this.agreedBases.has(entry.id)) return false;
     if (
       !force &&
       current &&
@@ -1762,7 +1815,8 @@ export class Bridge {
       try {
         await this.baseToDisk(id, previous);
       } catch (error) {
-        this.onError(error);
+        this.baseDirty.set(id, previous);
+        this.couldNotWrite(id, error);
       }
     }
   }
@@ -2199,6 +2253,7 @@ export class Bridge {
     await this.flushBases();
     await this.flushSynced();
     await this.meta.flush();
+    await this.settleUnwritten();
     if (filesTouched) this.findFilesLater();
     if (changedIds.length) {
       for (const listener of this.changeListeners) listener({ ids: changedIds });
@@ -2748,17 +2803,9 @@ export class Bridge {
           if (this.waiting === next) this.waiting = null;
           const counts = new Map<string, number>();
           for (const id of next.ids) counts.set(id, (counts.get(id) ?? 0) + 1);
-          this.writing = counts;
-          const ids = idsOf(next.events);
-          const retried = [...this.unwritten].filter((id) => !ids.includes(id));
-          this.unwritten.clear();
           try {
-            await this.writeEvents(next.events, [...ids, ...retried]);
-          } catch (error) {
-            for (const id of [...ids, ...retried]) this.unwritten.add(id);
-            throw error;
+            await this.writeNow(next.events, counts);
           } finally {
-            this.writing = null;
             for (const [ids, pending] of [
               [next.ids, this.pending],
               [next.bases, this.pendingBases],
@@ -2775,6 +2822,101 @@ export class Bridge {
       );
     }
     await batch.done;
+  }
+
+  // Writes what the operations changed, and what the folder would not take before.
+  private async writeNow(
+    events: readonly LydieEvent[] = [],
+    counts = new Map<string, number>(),
+  ): Promise<void> {
+    const again = [...this.unwritten.keys()];
+    const ids = [...new Set([...idsOf(events), ...again])];
+    for (const id of again) counts.set(id, (counts.get(id) ?? 0) + 1);
+    const failed = new Map<string, string>();
+    this.writing = counts;
+    this.failed = failed;
+    try {
+      await this.writeEvents(events, ids);
+    } catch (error) {
+      for (const id of ids) failed.set(id, whyUnsaved(error));
+      throw error;
+    } finally {
+      this.writing = null;
+      this.failed = null;
+      for (const id of again) if (!failed.has(id)) this.unwritten.delete(id);
+      for (const [id, why] of failed) this.unwritten.set(id, why);
+      await this.settleUnwritten();
+    }
+  }
+
+  private couldNotWrite(id: string, error: unknown): void {
+    (this.failed ?? this.unwritten).set(id, whyUnsaved(error));
+    // It never got a file: made anew by the next try.
+    const entry = this.entries.get(id);
+    if (entry && !entry.file && !entry.dir) this.dropEntry(id);
+    this.fail(error);
+  }
+
+  // Marks what is unwritten in the file index, tells the windows, and sets the next try.
+  private async settleUnwritten(): Promise<void> {
+    const now = [...this.unwritten.keys()];
+    if (now.length === 0 && this.marked.size === 0) return;
+    const saved = [...this.marked].filter((id) => !this.unwritten.has(id));
+    const rows = [...now.filter((id) => !this.marked.has(id)), ...saved].flatMap((id) => {
+      const entry = this.entries.get(id);
+      if (entry) return this.indexRow(entry);
+      if (!this.unwritten.has(id)) return [];
+      return {
+        id,
+        workspaceId: this.workspaceId,
+        path: NO_FILE + id,
+        mtime: 0,
+        size: 0,
+        hash: `${INDEX_VERSION}${AHEAD}:-:`,
+        lca: null,
+        indexedAt: new Date().toISOString(),
+      };
+    });
+    await this.store.fileIndex.putMany(rows);
+    await this.forget(saved.filter((id) => !this.entries.has(id)));
+    this.marked.clear();
+    for (const id of now) this.marked.add(id);
+
+    const reason = now.map((id) => this.unwritten.get(id)!).find((why) => why !== "") ?? "";
+    const before = this._unsaved;
+    this._unsaved = now.length === 0 ? null : { ids: now, reason };
+    if (JSON.stringify(before) !== JSON.stringify(this._unsaved)) {
+      if (before && !this._unsaved) this.setStatus({ error: null });
+      for (const listener of this.unsavedListeners) listener();
+    }
+
+    if (this.retry.timer) clearTimeout(this.retry.timer);
+    this.retry.timer = null;
+    if (now.length === 0) {
+      this.retry.after = this.options.retryMs ?? RETRY_MS;
+      return;
+    }
+    if (this.closed) return;
+    const timer = setTimeout(() => {
+      this.retry.timer = null;
+      this.retry.after = Math.min(this.retry.after * 2, RETRY_MAX_MS);
+      if (this.closed) return;
+      this.queue
+        .run(() => this.writeNow(), { urgent: true })
+        .catch((error: unknown) => this.fail(error));
+    }, this.retry.after);
+    (timer as { unref?: () => void }).unref?.();
+    this.retry.timer = timer;
+  }
+
+  // Pages whose files the folder would not take; null: none. The same object until it changes.
+  get unsaved(): Unsaved | null {
+    return this._unsaved;
+  }
+
+  onUnsaved(listener: () => void): () => void {
+    this.unsavedListeners.add(listener);
+    return () => this.unsavedListeners.delete(listener);
   }
 
   private async writeEvents(events: readonly LydieEvent[], ids: string[]): Promise<void> {
@@ -2800,8 +2942,7 @@ export class Bridge {
           const p = await this.placeDoc(id, touchedFolders, new Set(), false, doc);
           if (p) placed.push(p);
         } catch (error) {
-          this.unwritten.add(id);
-          this.fail(error);
+          this.couldNotWrite(id, error);
         }
       }
       await this.writeContents(placed, propertiesOnly(events));
@@ -2979,8 +3120,7 @@ export class Bridge {
       try {
         return await this.writeContent(p, row);
       } catch (error) {
-        this.unwritten.add(p.entry.id);
-        this.fail(error);
+        this.couldNotWrite(p.entry.id, error);
         return null;
       }
     });

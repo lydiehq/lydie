@@ -180,7 +180,7 @@ canonical path>/` (`chatsDirectory`, mode 0600): on this device, not in the fold
   through `asDesktopApp`, which sends `Origin: lydie://` (`APP_ORIGIN`, the deep-link scheme, the
   way Better Auth's Electron client names a native app; the core trusts it for sign-in and two-step
   verification) and the `Lydie-Desktop` User-Agent (the device name in the sessions list).
-- Sign in with Google: the app opens the system browser and listens on `127.0.0.1`, on a port
+- Sign in with Google or Apple: the app opens the system browser and listens on `127.0.0.1`, on a port
   the system picks, until that attempt ends (`sign-in-return.ts`, RFC 8252 7.3). The core sends
   the browser there with a one-time token and the attempt's random state; the listener answers
   with a page saying how it went, and the window comes forward. Nothing depends on the system

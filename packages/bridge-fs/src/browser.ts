@@ -12,3 +12,4 @@ export type { MemoryVaultFiles } from "./memory-files.ts";
 export { LOCAL_USER, openVaultWith, runnableOperations } from "./open-vault.ts";
 export type { Vault, VaultSetup } from "./open-vault.ts";
 export type { VaultChange, VaultFiles } from "./files.ts";
+export type { Unsaved } from "./unsaved.ts";

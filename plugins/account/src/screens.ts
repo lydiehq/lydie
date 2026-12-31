@@ -70,12 +70,16 @@ export const signIn: ScreenDef<SignInAim, SignInState, SignInAction, SignInEffec
     return signInScreen({
       outdated: current,
       email: state.status === "expired" ? state.user.email : "",
-      providers: ["google"],
+      providers: ["google", "apple"],
       // The web app leaves the page here and finishes when it comes back.
-      provider: () =>
-        api.signInWith("google", aim).then(yes, (error: unknown) => {
-          const message = providerMessage(error);
+      provider: (provider) =>
+        api.signInWith(provider, aim).then(yes, (error: unknown) => {
+          const message = providerMessage(error, provider);
           if (message === null) return false;
+          if (provider === "apple" && codeOf(error) === "unavailable") {
+            const failure: SignInFailure = { kind: "no-apple", message };
+            throw failure;
+          }
           return failed(() => message)(error);
         }),
       signIn: (input) =>

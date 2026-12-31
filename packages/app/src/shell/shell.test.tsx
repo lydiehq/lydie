@@ -1046,6 +1046,48 @@ describe("shell", () => {
     }
   });
 
+  test("a window made narrow closes the sidebar, and has it back once wide", async () => {
+    const real = window.matchMedia;
+    let isNarrow = false;
+    const listeners = new Set<() => void>();
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("max-width: 767px") && isNarrow,
+      media: query,
+      addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+      removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+    })) as unknown as typeof window.matchMedia;
+    const resize = (narrow: boolean) =>
+      act(async () => {
+        isNarrow = narrow;
+        for (const listener of [...listeners]) listener();
+      });
+    try {
+      const { host } = await setup();
+      const isOpen = () => host.shell.get().sidebarOpen;
+      const set = (sidebarOpen: boolean) =>
+        act(async () => host.shell.set((s) => ({ ...s, sidebarOpen })));
+      render(<LydieApp host={host} />);
+      expect(isOpen()).toBe(true);
+      await resize(true);
+      expect(isOpen()).toBe(false);
+      expect(screen.queryByTestId("sidebar-drawer")).toBeNull();
+      // Opened and closed as a drawer in between.
+      await set(true);
+      await screen.findByTestId("sidebar-drawer");
+      await set(false);
+      await resize(false);
+      expect(isOpen()).toBe(true);
+
+      // Closed by the person: it stays closed.
+      await set(false);
+      await resize(true);
+      await resize(false);
+      expect(isOpen()).toBe(false);
+    } finally {
+      window.matchMedia = real;
+    }
+  });
+
   test("a browser tab has no back and forward buttons", async () => {
     const { host } = await setup({ platform: { capabilities: { browserTab: true } } });
     render(<LydieApp host={host} />);

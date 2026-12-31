@@ -10,7 +10,7 @@ afterEach(cleanup);
 
 const at = "2026-11-13T04:00:00.000Z";
 
-function show(options: { offline?: string; refuse?: boolean } = {}) {
+function show(options: { offline?: string; refuse?: boolean; methods?: string[] } = {}) {
   const calls: { id: string; input: Record<string, string> }[] = [];
   const confirms: { message: string; detail?: string }[] = [];
   const state = {
@@ -60,6 +60,7 @@ function show(options: { offline?: string; refuse?: boolean } = {}) {
   const account = {
     state: { get: () => state, subscribe: () => () => {} },
     twoFactor: { hasPassword: async () => true },
+    signInMethods: async () => options.methods ?? ["credential"],
     workspaces: async () => [
       { id: "w1", name: "Home" },
       { id: "w2", name: "Studio" },
@@ -100,6 +101,13 @@ function show(options: { offline?: string; refuse?: boolean } = {}) {
 
 const press = async (name: string) => fireEvent.click(await screen.findByRole("button", { name }));
 
+test("says that the account signs in with Apple, and offers no password to change", async () => {
+  show({ methods: ["apple"] });
+  await screen.findByText("Using Sign in with Apple.");
+  screen.getByText("You sign in with Apple, so your account there protects Lydie.");
+  expect(screen.queryByRole("button", { name: "Change password…" })).toBeNull();
+});
+
 test("lists tokens and apps of every workspace, with what each may do", async () => {
   show();
   const tokens = await screen.findAllByTestId("access-token");
@@ -138,4 +146,24 @@ test("names a workspace whose list did not load, and keeps what was not ended", 
   await press("Revoke access of Script in Studio");
   expect((await screen.findAllByText("The server said no")).length).toBeGreaterThan(0);
   expect(screen.getAllByTestId("access-token")).toHaveLength(1);
+});
+
+test("the keyboard goes on from the row that took the place of an ended one", async () => {
+  show();
+  const buttons = () => screen.getAllByRole("button", { name: /^Revoke access of Script/ });
+  await screen.findAllByTestId("access-token");
+  buttons()[0]!.focus();
+  fireEvent.click(buttons()[0]!);
+  await waitFor(() => expect(screen.getAllByTestId("access-token")).toHaveLength(1));
+  await waitFor(() => expect(document.activeElement).toBe(buttons()[0]!));
+  fireEvent.click(buttons()[0]!);
+  await screen.findByText("No API tokens.");
+  const section = screen.getByRole("region", { name: "API tokens" });
+  await waitFor(() => expect(document.activeElement).toBe(section));
+});
+
+test("a list that did not load is not said to be empty", async () => {
+  show({ offline: "w2" });
+  await screen.findAllByText(/Studio did not answer/);
+  expect(screen.queryByText("No apps connected.")).toBeNull();
 });

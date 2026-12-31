@@ -268,6 +268,10 @@ export type BackendStatus = {
   // Hosted mode only: this window's first download from the server is still on its way, so an
   // empty workspace or tree may just not have arrived yet (show a placeholder, not "empty").
   awaitingFirstSync?: boolean;
+  // A folder workspace only: pages whose files the folder does not take (read-only, held by another
+  // program, its disk full or gone), and why. The database has them, and they are written when it
+  // does.
+  unsaved?: { documentIds: readonly string[]; reason: string };
 };
 
 export type AddAttachmentInput = {

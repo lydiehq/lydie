@@ -3,12 +3,15 @@ import { Button, Dialog, Heading, LoadingState, Modal, TextField } from "@lydie/
 import { useState } from "react";
 import type { FormEvent } from "react";
 
+import { providerNames } from "./format.ts";
 import { deleteAccount } from "./screens.ts";
+import { useSignInMethods } from "./Security.tsx";
 
 // Opened from the Account settings page, over it (not as an overlay, which would close Settings).
 export function DeleteAccountDialog({ close }: { close: () => void }) {
   const [state, dispatch] = useScreen(deleteAccount, null);
   const { notes, phase, message, retry, code: codeLabel, error, pending } = state;
+  const methods = useSignInMethods();
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   // Nobody is signed in any more.
@@ -35,7 +38,10 @@ export function DeleteAccountDialog({ close }: { close: () => void }) {
               <p key={note}>{note}</p>
             ))}
             {phase === "ready" && !state.password && (
-              <p>You sign in with Google: this works within 10 minutes of signing in.</p>
+              <p>
+                You sign in with {providerNames(methods ?? []) ?? "another service"}: this works
+                within 10 minutes of signing in.
+              </p>
             )}
             {message && <p>{message}</p>}
           </div>

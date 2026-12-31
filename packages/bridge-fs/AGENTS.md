@@ -358,6 +358,11 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
 - **Writes no operation asked for** (rows after a two-way relation or a move, `Placed.tidies`) never
   make a file that is gone (`VaultFiles.replace`): another program deleted or moved it since the batch read it. They wait
   for the flush after the rescan that sees it (`missing`).
+- **What the folder does not take** (read-only, held by another program, full, gone) stays in the
+  database and is written with the next batch, and tried again after 5 s, then ever later up to a
+  minute. `vault.unsaved` names the pages and why (`unsaved.ts`); the app shows it. Their file index
+  rows are marked (`AHEAD`), so after a restart the database's version is merged with the file
+  instead of being replaced by it; an older Lydie reads such a file again, as it did before.
 - **A folder that is gone** (its disk taken out, moved as a whole) is not one whose notes were
   deleted: nothing is purged when the folder cannot be listed or holds nothing, not even `.lydie/`
   (`isHere`).

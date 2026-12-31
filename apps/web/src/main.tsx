@@ -7,12 +7,20 @@ import { registerServiceWorker } from "./sw-register.ts";
 
 import "./index.css";
 
-// End-to-end builds: `?legacy` writes a workspace from before folders, then opens the app.
-const legacy =
-  import.meta.env.VITE_LYDIE_E2E === "1" &&
-  new URLSearchParams(window.location.search).has("legacy")
-    ? import("./e2e-legacy.ts").then(({ writeLegacyWorkspace }) => writeLegacyWorkspace())
-    : null;
+// End-to-end builds: `?legacy` writes a workspace from before folders, `?older=<n>` leaves the
+// database as version n did, then the app opens.
+function prepared(): Promise<void> | null {
+  if (import.meta.env.VITE_LYDIE_E2E !== "1") return null;
+  const params = new URLSearchParams(window.location.search);
+  if (params.has("legacy"))
+    return import("./e2e-legacy.ts").then(({ writeLegacyWorkspace }) => writeLegacyWorkspace());
+  if (params.has("older"))
+    return import("./e2e-older.ts").then((older) =>
+      older.leaveDatabaseAt(Number(params.get("older"))),
+    );
+  return null;
+}
+const legacy = prepared();
 if (legacy) void legacy.then(() => window.location.replace(window.location.pathname));
 else if (routeOf(window.location.pathname) === "workspace") {
   startEarly({ benchmark: SEED === "large" });

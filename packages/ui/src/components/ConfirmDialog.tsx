@@ -70,7 +70,7 @@ export function ConfirmDialog({ request, onResolve }: Props) {
                   <AlertRegular />
                 </span>
               )}
-              <div className="flex min-w-0 flex-col gap-1">
+              <div className="flex min-w-0 flex-col gap-1 [overflow-wrap:anywhere]">
                 <Heading slot="title" className="text-base leading-5 font-medium text-gray-900">
                   {content.message}
                 </Heading>

@@ -34,6 +34,7 @@ import type {
   VersionHistory,
   VersionHistoryState,
 } from "./settings.ts";
+import type { Unsaved } from "./unsaved.ts";
 import { createFileVersionStore } from "./version-store.ts";
 import type { WatchOptions } from "./watch.ts";
 
@@ -106,6 +107,8 @@ export type VaultSetup = {
   indexInBackground?: boolean;
   // With `indexInBackground`: indexing starts once this settles (the host's first screen is up).
   indexAfter?: Promise<unknown>;
+  // See `BridgeOptions.retryMs`.
+  retryMs?: number;
 };
 
 export type Vault = {
@@ -124,6 +127,9 @@ export type Vault = {
   // The Getting started page this open created (`gettingStarted`), else null.
   readonly gettingStartedId: string | null;
   status(): VaultStatus;
+  // Pages the folder would not take, which the database keeps and writes again until it does.
+  // Nothing is lost meanwhile, also when the app is closed.
+  readonly unsaved: { get(): Unsaved | null; subscribe(listener: () => void): () => void };
   // The folder's settings (`.lydie/workspace.json`, then Obsidian's, then defaults).
   settings(): FolderSettings;
   // Validates (SettingsError), stores and applies a change; resolves the new settings. A new
@@ -264,6 +270,7 @@ export async function openVaultWith(setup: VaultSetup): Promise<Vault> {
     actor,
     ...(typeof setup.watch === "object" ? { watch: setup.watch } : {}),
     ...(setup.onError ? { onError: setup.onError } : {}),
+    ...(setup.retryMs !== undefined ? { retryMs: setup.retryMs } : {}),
     ...(setup.extractPool ? { extractPool: setup.extractPool } : {}),
   });
   const listeners = new Set<(events: readonly LydieEvent[]) => void>();
@@ -463,6 +470,10 @@ export async function openVaultWith(setup: VaultSetup): Promise<Vault> {
     indexed,
     gettingStartedId,
     status: () => bridge.status,
+    unsaved: {
+      get: () => bridge.unsaved,
+      subscribe: (listener) => bridge.onUnsaved(listener),
+    },
     settings: () => settings,
     setSettings,
     onSettings(listener) {

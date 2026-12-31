@@ -120,7 +120,7 @@ class SignInWithError extends Error {
 const signInUnavailable = () =>
   new SignInWithError(
     "unavailable",
-    "Signing in with Google needs the installed app (this build cannot receive the sign-in).",
+    "Signing in this way needs the installed app (this build cannot receive the sign-in).",
   );
 
 // Plain JSON key/value file (the scope preference).
@@ -374,7 +374,12 @@ export class HostedManager {
     if (!result || "error" in result) {
       waiting.reject(
         result
-          ? new SignInWithError(result.error, "Sign-in was not completed.")
+          ? new SignInWithError(
+              result.error,
+              result.error === "unavailable"
+                ? "Signing in this way is not available on this server. Sign in another way."
+                : "Sign-in was not completed.",
+            )
           : new SignInWithError("failed", "The sign-in did not return a session."),
       );
       return Promise.resolve("failed");
@@ -686,8 +691,13 @@ export class HostedManager {
           handle: (input) => toWire(() => session.setImage(input.image)),
         },
         signInWith: {
-          input: z.object({ provider: z.literal("google") }),
+          input: z.object({ provider: z.enum(["google", "apple"]) }),
           handle: ({ provider }) => toWire(() => this.signInWith(provider)),
+        },
+        signInProviders: { input: z.null(), handle: () => session.signInProviders() },
+        signInMethods: {
+          input: z.null(),
+          handle: () => toWire(() => session.signInMethods()),
         },
         cancelSignInWith: {
           input: z.null(),

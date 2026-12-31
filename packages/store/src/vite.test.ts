@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,6 +15,8 @@ const MODULE_PATH = join(
 const SOURCE = readFileSync(MODULE_PATH, "utf8");
 
 const SQLITE_OK = 0;
+const SQLITE_IOERR = 10;
+const SQLITE_FULL = 13;
 const SQLITE_IOERR_DELETE = 10 | (10 << 8);
 
 // Load the patched module the way a build would see it.
@@ -28,7 +30,13 @@ plugin({
   },
 });
 
-type FakeHandle = { name: string; size: number; flushed: number; closed: boolean };
+type FakeHandle = {
+  name: string;
+  size: number;
+  flushed: number;
+  closed: boolean;
+  write: (data: Uint8Array) => number;
+};
 
 async function openPatchedVfs() {
   const { SimpleOpfsFileSystem } = (await import(MODULE_PATH)) as {
@@ -40,6 +48,8 @@ async function openPatchedVfs() {
       open(): Promise<void>;
       close(): void;
       jDelete(name: string, syncDir: number): number;
+      jOpen(name: string, fileId: number, flags: number, pOutFlags: DataView): number;
+      jWrite(fileId: number, data: Uint8Array, offset: number): number;
     };
   };
   const handles: FakeHandle[] = [];
@@ -47,10 +57,17 @@ async function openPatchedVfs() {
     async getFileHandle(name: string) {
       return {
         async createSyncAccessHandle() {
-          const state: FakeHandle = { name, size: 4096, flushed: 0, closed: false };
+          const state: FakeHandle = {
+            name,
+            size: 4096,
+            flushed: 0,
+            closed: false,
+            write: (data) => data.byteLength,
+          };
           handles.push(state);
           return {
             truncate: (size: number) => void (state.size = size),
+            write: (data: Uint8Array) => state.write(data),
             flush: () => void state.flushed++,
             close: () => void (state.closed = true),
           };
@@ -86,6 +103,30 @@ describe("powersyncOpfsFix", () => {
     expect(() =>
       patchSimpleOpfs(SOURCE.replace("jDelete(name, syncDir)", "jDelete(n, s)")),
     ).toThrow(/changed/);
+  });
+
+  it("says that the disk is full, and not that it is broken", async () => {
+    const { vfs, handles } = await openPatchedVfs();
+    const database = handles.find((h) => h.name === "database")!;
+    const MAIN_DB = 0x100;
+    expect(vfs.jOpen("/database", 1, MAIN_DB, new DataView(new ArrayBuffer(4)))).toBe(SQLITE_OK);
+    const write = () => vfs.jWrite(1, new Uint8Array(8), 0);
+    expect(write()).toBe(SQLITE_OK);
+    const quiet = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      database.write = () => {
+        throw new DOMException("No room", "QuotaExceededError");
+      };
+      expect(write()).toBe(SQLITE_FULL);
+      database.write = () => 3;
+      expect(write()).toBe(SQLITE_FULL);
+      database.write = () => {
+        throw new DOMException("Gone", "InvalidStateError");
+      };
+      expect(write()).toBe(SQLITE_IOERR);
+    } finally {
+      quiet.mockRestore();
+    }
   });
 
   it("deletes the journal by truncating it, and still refuses to delete the database", async () => {

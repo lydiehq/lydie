@@ -267,6 +267,8 @@ export async function signInWithApple(
       identityToken,
       nonce: nonce.raw,
       email,
+      // Confirming a deletion, the code goes with that instead: Apple takes it once.
+      ...(options.sameUserAs === undefined ? { authorizationCode } : {}),
       firstName: fullName?.givenName ?? null,
       lastName: fullName?.familyName ?? null,
     },
@@ -299,6 +301,8 @@ const REFUSALS: Record<string, string> = {
   INVALID_CODE: "That code is not right. Check the app and try again.",
   INVALID_BACKUP_CODE: "That backup code is not right, or was used already.",
   [DIFFERENT_ACCOUNT]: "That is another account than the one signed in here.",
+  account_not_linked:
+    "There is already an account with this email. Sign in the way you did before.",
   ACCOUNT_TEMPORARILY_LOCKED: "Too many wrong codes. Wait 15 minutes and try again.",
 };
 

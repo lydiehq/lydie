@@ -4,7 +4,7 @@ import { toPlatformError } from "@lydie/platform";
 import type { FolderRef, RecentFolder } from "@lydie/platform";
 import type { HostedApiError, HostedWorkspaceSummary } from "@lydie/plugin-api/hosted";
 import { TWO_FACTOR_REQUIRED } from "@lydie/sync";
-import type { AccountWireState } from "@lydie/sync";
+import type { AccountWireState, AuthProvider } from "@lydie/sync";
 import {
   ArrowRightRegular,
   Button,
@@ -14,10 +14,10 @@ import {
   focusRing,
   FolderOpenRegular,
   FolderWorkspaceIllustration,
-  GoogleIcon,
   Heading,
   LydieMark,
   Modal,
+  ProviderButtons,
   SpaceIcon,
   TextField,
   useAsyncAction,
@@ -358,17 +358,17 @@ function NewWorkspace({ model }: { model: StartModel }) {
   );
 }
 
-// A Google sign-in in the browser that did not come back signed in; null when it was cancelled here.
-function googleMessage(error: unknown): string | null {
+// A provider sign-in in the browser that did not come back signed in; null when it was cancelled here.
+function providerMessage(error: unknown, name: string): string | null {
   const code = (error as { code?: string } | null)?.code ?? "";
   if (code === "cancelled" || code === "superseded") return null;
-  if (code === "access_denied") return "Google sign-in was cancelled.";
+  if (code === "access_denied") return `${name} sign-in was cancelled.`;
   if (code === "timeout") return "The sign-in in your browser took too long. Try again.";
   if (code === "unavailable") return message(error);
   if (code.toLowerCase().includes("account_not_linked")) {
-    return "This Google account could not be linked to your Lydie account. Sign in with your password.";
+    return "There is already a Lydie account with this email. Sign in the way you did before.";
   }
-  return "Signing in with Google did not work. Try again.";
+  return `Signing in with ${name} did not work. Try again.`;
 }
 
 function SignIn({ model }: { model: StartModel }) {
@@ -382,14 +382,18 @@ function SignIn({ model }: { model: StartModel }) {
     send({ type: "done" });
     if (start.info.wanted) window.location.reload();
   };
-  const google = async () => {
+  const continueWith = async (provider: AuthProvider) => {
     if (state.step !== "credentials" || state.pending) return;
     send({ type: "provider" });
-    const failed = await start.client.request("signInWith", { provider: "google" }).then(
+    const failed = await start.client.request("signInWith", { provider }).then(
       (wire) => void unwrap(wire),
       (e: unknown) => ({ error: e }),
     );
-    if (failed) send({ type: "failed", error: googleMessage(failed.error) });
+    if (failed)
+      send({
+        type: "failed",
+        error: providerMessage(failed.error, provider === "apple" ? "Apple" : "Google"),
+      });
     else signedIn();
   };
   const submit = async (event: FormEvent) => {
@@ -476,15 +480,11 @@ function SignIn({ model }: { model: StartModel }) {
           </Button>
         </div>
       ) : (
-        <Button
-          variant="secondary"
-          className="gap-2"
+        <ProviderButtons
+          ask={() => start.client.request("signInProviders", null)}
           isDisabled={busy}
-          onPress={() => void google()}
-        >
-          <GoogleIcon className="size-4 shrink-0" />
-          Continue with Google
-        </Button>
+          onPress={(provider) => void continueWith(provider)}
+        />
       )}
       <div className="flex items-center gap-2 text-xs text-gray-400" aria-hidden>
         <span className="h-px grow bg-gray-950/8" />

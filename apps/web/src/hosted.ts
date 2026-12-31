@@ -355,6 +355,8 @@ export function createAccount(options: AccountOptions): AccountApi {
       // The page is leaving; it signs in when it comes back.
       return new Promise<never>(() => {});
     },
+    signInProviders: () => session.signInProviders(),
+    signInMethods: () => hosted(() => session.signInMethods()),
     // The page has left for the provider: nothing waits here.
     cancelSignInWith() {},
     takeProviderReturn() {

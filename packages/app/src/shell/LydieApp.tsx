@@ -150,13 +150,18 @@ export function LydieApp({ host, banner, framed = false }: Props) {
   // Drawn over the content: peeking, or the drawer.
   const floating = peeking || drawer;
 
-  // A narrow window starts on its page, whatever a wide one left saved; before the first paint,
-  // so the drawer does not flash open.
+  // A window that is or becomes narrow shows its page, not the drawer over it, and has its sidebar
+  // back once it is wide. Before the paint, so the drawer does not flash open.
+  const reopens = useRef(false);
   useLayoutEffect(() => {
-    if (typeof matchMedia === "function" && matchMedia(NARROW).matches) {
+    if (narrow) {
+      if (!reopens.current) reopens.current = host.shell.get().sidebarOpen;
       host.shell.set((s) => (s.sidebarOpen ? { ...s, sidebarOpen: false } : s));
+    } else if (reopens.current) {
+      reopens.current = false;
+      host.shell.set((s) => ({ ...s, sidebarOpen: true }));
     }
-  }, [host]);
+  }, [host, narrow]);
 
   useEffect(() => guardFileDrops(window), []);
 

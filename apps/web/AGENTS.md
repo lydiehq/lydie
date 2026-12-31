@@ -405,6 +405,9 @@ images); folder and browser workspaces keep the header's `https:`, since there i
   screen with a `Reading` in `e2e/screens/` (the trash, search, signing in, deleting the account, comments). The page is a window over a remote backend; the store, its seed and
   what is held or fails are the recording's (`scripts/screens/harness.ts`), in the test.
   Recordings altered in one place are played too, and each has to be caught.
+- `bun run test:e2e:apple`: "Continue with Apple" through a hosted core (`LYDIE_CORE_URL`) that is set
+  up with a stand-in for Apple, whose page has the fields "Apple Account", "Address to share" and "Name".
+  The core must take `LYDIE_WEB_ORIGIN` (default `http://localhost:3000`). Not in CI.
 - `bun run test:perf`: `e2e/perf.e2e.ts` against the seeded workspace in a reused profile on a
   fixed port (`LYDIE_PERF_PORT`, default 5197); writes `/tmp/lydie-web-perf.json`. `LYDIE_PERF_ALLOWANCE` multiplies the
   time budgets (nightly.yml: 8).

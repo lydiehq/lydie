@@ -667,6 +667,9 @@ describe("external changes (watcher)", () => {
         () => "refused",
       );
       expect(added).toBe("refused");
+      expect(vault.unsaved.get()?.reason).toBe(
+        "The folder cannot be reached. Is its disk connected?",
+      );
       expect(existsSync(folder) ? readdirSync(folder) : []).toEqual([]);
       await vault.bridge.rescan();
       expect(await titles(vault)).toEqual(["Folder", "  Other", "Note", "Made"]);
@@ -680,6 +683,7 @@ describe("external changes (watcher)", () => {
       await vault.runtime.ops.doc.updateBody({ id: other, markdown: "other, too\n" });
       expect(readFileSync(join(folder, "Note.md"), "utf8")).toBe("written meanwhile\n");
       expect(existsSync(join(folder, "Made.md"))).toBe(true);
+      expect(vault.unsaved.get()).toBeNull();
       const now = (await vault.runtime.ops.doc.listVersions({ id })).versions;
       expect(now.map((v) => v.id)).toEqual(expect.arrayContaining(versions.map((v) => v.id)));
     });

@@ -176,10 +176,15 @@ test("Apple gets the nonce's hash and the server the nonce, with the name Apple 
     idToken: {
       token: "identity",
       nonce: expect.any(String),
+      authorizationCode: "authorization",
       user: { name: { firstName: "Maya" }, email: "maya@example.com" },
     },
   } as never);
   expect(hashed).toBe(sha256(body!.idToken.nonce, "hex"));
+
+  // Apple takes a code once: one that confirms a deletion is left for it.
+  await signInWithApple(session, async () => credential, { sameUserAs: user.id });
+  expect(bodies[1]).not.toHaveProperty("idToken.authorizationCode");
 });
 
 test("closing Apple's sheet is no failure, and what Apple or the server refuses is said plainly", async () => {

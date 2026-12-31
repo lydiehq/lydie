@@ -246,7 +246,7 @@ pen, shape?)` make a picture as an SVG `data:` URL (to save as someone's or a wo
   `data-drawn` once drawn).
 - **Settings** (`src/layout/Settings.tsx`): SettingsSections, SettingsSection, SettingsCard,
   SettingsRow, SettingsCardHeader, SettingsCardBlock, SettingsCardEmpty, SettingsListItem (whole
-  item is one button with `onPress`; `meta` facts on one line, a `note` under them that wraps), SettingsDetailsPanel (non-modal, right of the settings
+  item is one button with `onPress`; `meta` facts on one line (more with `wrap`), a `note` under them that wraps), SettingsDetailsPanel (non-modal, right of the settings
   content; registers with `SettingsEscapeContext`/`createEscapeStack` so Escape closes it first),
   SettingsDetailsList, useSettingsSave + SettingsSaveStatus, SettingsTextInput (saves on blur or
   Enter, Escape reverts). `Modal` has a `size="screen"` for the settings window, which stays
@@ -321,7 +321,9 @@ pen, shape?)` make a picture as an SVG `data:` URL (to save as someone's or a wo
   `AddRegular`, `FileRegular`, `Search2Regular`, `Heading1Regular`, …; types `Icon`, `IconProps`).
   Brand marks, filled in `currentColor` at 1em: `GitHubIcon` and `WordPressIcon` (connected folders), `NotionIcon`,
   `EvernoteIcon` and `MarkdownIcon` (the importers; paths from Simple Icons, CC0). `GoogleIcon` keeps Google's
-  colours ("Continue with Google").
+  colours ("Continue with Google"). "Continue with Apple" is a whole button, `AppleButton`, since Apple
+  decides its look. Forms use both through `ProviderButtons`, which keeps Apple's place until the
+  server has said whether it offers it, and moves nothing once the person has begun.
   The drag grip is `DotsVerticalRegular` turned 90°. `@lydie/editor`'s callout inlines MingCute's
   "information" and "right" paths (it cannot import this package).
 - **Motion** (`src/motion.ts`): motion is reduced when the system asks for it or the person does

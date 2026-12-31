@@ -75,6 +75,7 @@ import {
   openMemoryFolder,
   openOpfsFolder,
   opfsRoot,
+  strandedFolder,
 } from "./local-folder.ts";
 import type { FolderOptions, LocalFolder } from "./local-folder.ts";
 import { createWebPlatform } from "./platform.ts";
@@ -183,12 +184,14 @@ function mirrorWorkspaceName(backend: Backend): void {
   });
 }
 
-function localWorkspace(): WorkspaceRecord & { created: boolean } {
+async function localWorkspace(): Promise<WorkspaceRecord & { created: boolean }> {
   const existing = existingLocalWorkspace();
   if (existing) return { ...existing, created: false };
-  const record: WorkspaceRecord = { id: uuid(), name: "My notes", folder: true };
+  const root = await opfsRoot();
+  const stranded = root ? await strandedFolder(root, readList(DISCARDED_FOLDERS_KEY)) : null;
+  const record: WorkspaceRecord = { id: stranded ?? uuid(), name: "My notes", folder: true };
   localStorage.setItem(WORKSPACE_KEY, JSON.stringify(record));
-  return { ...record, created: true };
+  return { ...record, created: stranded === null };
 }
 
 function saveWorkspace(record: WorkspaceRecord) {
@@ -432,7 +435,7 @@ export async function composeBrowser(
   await holdLocalLock();
   const workspace: WorkspaceRecord & { created: boolean } = options.benchmark
     ? { id: BENCH_WORKSPACE, name: "Benchmark", folder: true, created: false }
-    : localWorkspace();
+    : await localWorkspace();
   // Another tab takes over: what the editors hold is saved and every operation's files land
   // first, and this tab writes nothing after.
   const { vault, persistent, backend } = await openUnderLock({
@@ -458,6 +461,7 @@ export async function composeBrowser(
           port: { publish() {} },
           subscribe: (listener) => folder.vault.subscribe(listener),
         },
+        unsaved: folder.vault.unsaved,
         info: {
           workspaceId: workspace.id,
           persistent: folder.persistent,

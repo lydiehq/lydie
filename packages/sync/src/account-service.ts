@@ -78,6 +78,8 @@ export type AccountServiceContract = {
     // Opens the system browser to sign in with a provider; answers once the app's deep link brings
     // the session back, or the attempt is cancelled, superseded or times out.
     signInWith: { input: { provider: AuthProvider }; output: Wire<SessionUser> };
+    signInProviders: { input: null; output: AuthProvider[] };
+    signInMethods: { input: null; output: Wire<string[]> };
     cancelSignInWith: { input: null; output: null };
     signOut: { input: null; output: null };
     // Deletes the account on the server, then forgets it on this device like a sign-out, and
