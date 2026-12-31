@@ -56,6 +56,24 @@ afterAll(async () => {
   server?.stop();
 });
 
+// They have not proved the address is theirs, so the invitation waits there.
+async function accept(user: User): Promise<void> {
+  let token: string | undefined;
+  await until(
+    async () => {
+      const { messages } = await api<{ messages: { data: { kind?: string; token?: string } }[] }>(
+        `/dev/outbox?to=${encodeURIComponent(user.email)}`,
+        null,
+      );
+      token = messages.find((m) => m.data.kind !== "verify_email" && m.data.token)?.data.token;
+      return token !== undefined;
+    },
+    10_000,
+    "the invitation",
+  );
+  await api("/v1/invitations/accept", user.token, { token });
+}
+
 // A fresh browser: sign in, which opens the workspace.
 async function signInAndOpen(email: string, workspaceName: string): Promise<Page> {
   await fetch(`${CORE_URL}/dev/rate-limits/reset`, { method: "POST" }).catch(() => {});
@@ -122,22 +140,7 @@ describe("notes and comments, hosted", () => {
       email: guest.email,
       level: "comment",
     });
-    // The guest has not proved the address is theirs, so the invitation waits there.
-    let invitation: string | undefined;
-    await until(
-      async () => {
-        const { messages } = await api<{ messages: { data: { kind?: string; token?: string } }[] }>(
-          `/dev/outbox?to=${encodeURIComponent(guest.email)}`,
-          null,
-        );
-        invitation = messages.find((m) => m.data.kind !== "verify_email" && m.data.token)?.data
-          .token;
-        return invitation !== undefined;
-      },
-      10_000,
-      "the invitation",
-    );
-    await api("/v1/invitations/accept", guest.token, { token: invitation });
+    await accept(guest);
 
     const page = await signInAndOpen(guest.email, name);
     await page.getByRole("treeitem").filter({ hasText: "Sync scope" }).first().click();
@@ -185,5 +188,73 @@ describe("notes and comments, hosted", () => {
       owner.token,
     );
     expect(body.markdown).toBe(BODY);
+  });
+
+  test("two people talk about a passage while one of them edits around it", async () => {
+    const ada = await createUser("ada");
+    const bob = await createUser("bob");
+    const name = `Pair ${run}`;
+    const workspace = await api<{ id: string }>("/v1/workspaces", ada.token, { name });
+    const { teamspaces } = await api<{ teamspaces: { id: string; isDefault: boolean }[] }>(
+      `/v1/workspaces/${workspace.id}/teamspaces`,
+      ada.token,
+    );
+    await api("/v1/documents", ada.token, {
+      workspaceId: workspace.id,
+      teamspaceId: teamspaces.find((t) => t.isDefault)!.id,
+      title: "Shared plan",
+      markdown: BODY,
+    });
+    await api(`/v1/workspaces/${workspace.id}/invitations`, ada.token, { email: bob.email });
+    await accept(bob);
+    const open = async (user: User) => {
+      const page = await signInAndOpen(user.email, name);
+      await page.getByRole("treeitem").filter({ hasText: "Shared plan" }).first().click();
+      await activeEditor(page).getByText("This is a filter").waitFor({ timeout: 30_000 });
+      return page;
+    };
+    const [a, b] = [await open(ada), await open(bob)];
+    const soon = { timeout: 20_000 };
+    const passage = (page: Page) => activeEditor(page).locator("[data-thread]");
+    const card = (page: Page) =>
+      page
+        .getByRole("complementary", { name: "Comments" })
+        .getByRole("article", { name: /^Comment by/ });
+
+    await select(a, "cloud sync peer");
+    await a.getByRole("button", { name: "Comment", exact: true }).click();
+    const draft = a.getByRole("region", { name: "New comment" });
+    await draft.getByRole("textbox", { name: "Comment" }).fill("Which peer?");
+    await draft.getByRole("button", { name: "Comment", exact: true }).click();
+    await card(b).getByText("Which peer?").waitFor(soon);
+
+    // Bob writes in front of it: the mark stays on its words for both.
+    await activeEditor(b)
+      .getByText("This is a filter")
+      .click({ position: { x: 4, y: 8 } });
+    await b.keyboard.press("ControlOrMeta+ArrowUp");
+    await b.keyboard.type("Read this first. ", { delay: 10 });
+    // Not the whole sentence: Bob's caret, with his name, stands where his words end.
+    for (const page of [b, a]) await activeEditor(page).getByText("Read this first.").waitFor(soon);
+    for (const page of [a, b]) expect(await passage(page).textContent()).toBe("cloud sync peer");
+
+    await passage(b).click();
+    await card(b).getByRole("textbox", { name: "Reply" }).fill("The hosted one.");
+    await card(b).getByRole("button", { name: "Reply", exact: true }).click();
+    await card(a).getByText("The hosted one.").waitFor(soon);
+
+    // Each edits what they wrote, and the other reads it.
+    await passage(a).click();
+    const edits = (page: Page) => card(page).getByRole("button", { name: "Edit" });
+    await edits(a).first().waitFor();
+    expect([await edits(a).count(), await edits(b).count()]).toEqual([1, 1]);
+    await edits(a).click();
+    await card(a).getByRole("textbox", { name: "Edit comment" }).fill("Which **sync** peer?");
+    await a.keyboard.press("ControlOrMeta+Enter");
+    await card(b).locator("strong", { hasText: "sync" }).waitFor(soon);
+    await b.screenshot({ path: "/tmp/lydie-threads-hosted-pair.png" });
+
+    await card(b).getByRole("button", { name: "Resolve" }).click();
+    await until(async () => (await passage(a).count()) === 0, 20_000, "resolved for the other");
   });
 });
