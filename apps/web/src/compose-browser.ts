@@ -268,8 +268,11 @@ function seedBenchmark(workspaceId: string, onProgress: (label: string) => void)
       blocks: 2_000,
       bigFolder: 5_000,
     });
+    onProgress("Writing the seeded folder");
     await writeFolderFrom({ store: seeded, workspaceId }, files, versionFiles);
+    onProgress("Closing the seed");
     await seeded.close();
+    onProgress("Opening the seeded folder");
   };
 }
 async function requestPersistentStorage(): Promise<void> {

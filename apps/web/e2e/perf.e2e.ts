@@ -17,6 +17,10 @@ import type { Server } from "./helpers.ts";
 const ALLOWANCE = Number(process.env.LYDIE_PERF_ALLOWANCE ?? 1);
 const budget = (ms: number) => ms * ALLOWANCE;
 
+// Below the suite's own limit (15 minutes), which would end it without a word. Seeding takes two to
+// four minutes.
+const FIRST_OPEN_LIMIT = 10 * 60_000;
+
 const PROFILE = process.env.LYDIE_PERF_PROFILE ?? "/tmp/lydie-perf-profile";
 let server: Server;
 let context: BrowserContext;
@@ -37,10 +41,20 @@ beforeAll(async () => {
   });
   page = await context.newPage();
   page.on("pageerror", (error) => console.error("pageerror", error.message));
+  const said: string[] = [];
+  page.on("console", (message) => said.push(`${message.type()}: ${message.text()}`));
   // Seeding runs once per profile; later runs find the workspace already there.
   const started = Date.now();
   await page.goto(`${server.url}?seed=large`);
-  await page.getByTestId("app-shell").waitFor({ timeout: 20 * 60_000 });
+  await page
+    .getByTestId("app-shell")
+    .waitFor({ timeout: FIRST_OPEN_LIMIT })
+    .catch(async () => {
+      const shows = await page.locator("body").innerText({ timeout: 5000 }).catch(String);
+      throw new Error(
+        `The seeded workspace did not open. The page shows: ${shows}\nIts console: ${said.slice(-20).join("\n")}`,
+      );
+    });
   results.firstOpenMs = Date.now() - started;
   // Cold start: a new browser process on the seeded profile (no shared worker running yet).
   await context.close();
