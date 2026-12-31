@@ -84,7 +84,8 @@ export async function placePage(
         back: moving?.sortKey,
       };
     }
-    const anchor = await docs.get(afterId ?? beforeId ?? "");
+    const anchorId = afterId ?? beforeId;
+    const anchor = anchorId ? await docs.get(anchorId) : null;
     if (anchor?.parentId === parentId && !anchor.deletedAt) {
       const tied = await (docs.withSortKey ?? withSortKey(ctx.tx))(
         workspaceId,

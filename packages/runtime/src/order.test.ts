@@ -35,6 +35,28 @@ const move = (title: string, slot: { after?: string; before?: string }) =>
     ...(slot.before ? { beforeId: id(slot.before) } : {}),
   });
 
+test("a page made without a place looks no page up by an empty id", async () => {
+  // Postgres refuses one: an id there is a uuid.
+  const { db } = ports;
+  const strict: typeof db = {
+    ...db,
+    write: (fn) =>
+      db.write((tx) => {
+        const { get } = tx.docs;
+        tx.docs.get = (docId) => {
+          if (docId === "") throw new Error("invalid input syntax for type uuid");
+          return get.call(tx.docs, docId);
+        };
+        return fn(tx);
+      }),
+  };
+  const page = await createRuntime({ ...ports, db: strict, actor }).ops.doc.create({
+    workspaceId: W,
+    title: "New",
+  });
+  expect(page.title).toBe("New");
+});
+
 describe("a page put among siblings with one sort key (LYD-780)", () => {
   test.each([
     ["Z", { after: "A" }, "XAZBC"],
