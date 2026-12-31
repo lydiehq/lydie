@@ -112,6 +112,34 @@ class AppTest {
     }
 
     @Test
+    fun `a page put in the trash from its own menu goes back to where it was opened`() = withApp { app ->
+        fun chooseHere(action: String) {
+            assertTrue(hand.tap("page menu"))
+            assertTrue("the page's menu offers $action", hand.appears("menu:$action"))
+            assertTrue(hand.tap("menu:$action"))
+        }
+        newPage()
+        rename("Untitled", "Trip")
+        val home = app.shell.path.toList()
+        assertTrue(hand.tap(row("Trip")))
+        assertTrue(hand.appears("title"))
+        val trip = app.shell.path.toList()
+
+        chooseHere("New page inside")
+        hand.waitFor("the page inside") { app.shell.path.size == trip.size + 1 }
+        chooseHere("Move to trash")
+        hand.waitFor("the page around it") { app.shell.path.toList() == trip }
+        assertTrue("the toast names it", hand.appears(named("Moved “Untitled” to trash")))
+
+        chooseHere("Move to trash")
+        hand.waitFor("Home") { app.shell.path.toList() == home && hand.has("trash") }
+        assertFalse(hand.has(row("Trip")))
+        assertTrue("the toast names it", hand.appears(named("Moved “Trip” to trash")))
+        assertTrue(hand.tapNamed("Undo"))
+        assertTrue("it is back", hand.appears(row("Trip")))
+    }
+
+    @Test
     fun `an Undo works after its list was left`() = withApp {
         newPage()
         rename("Untitled", "Trip")
