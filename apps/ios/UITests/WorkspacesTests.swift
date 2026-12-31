@@ -22,6 +22,7 @@ private struct WorkspacesReading: Reading {
         case .signIn: return press("signIn", hand)
         case .signOut: return press("signOut", hand)
         case .openCaptures: return press("captures", hand)
+        case .deleteAccount: return press("deleteAccount", hand)
         case .answer(let answer): return hand.answer(answer.yes)
         case .unknown: return nil
         }
@@ -49,7 +50,7 @@ private struct WorkspacesReading: Reading {
         case .confirm(let ask): hand.showsQuestion(ask.message, ask.detail, ask.confirm)
         case .toast(let toast): hand.showsToast(toast.message, toast.detail)
         // Home is under a sheet, which a recording does not have, and it opens no other app.
-        case .goHome, .openStore, .unknown: break
+        case .goHome, .openStore, .openLink, .unknown: break
         }
     }
 
@@ -74,6 +75,7 @@ private struct WorkspacesReading: Reading {
             seen.says("captures", state.waiting)
             seen.want((seen.byId["diagnostics"] != nil) == !state.diagnostics.isEmpty, "whether there are diagnostics")
         }
+        if state.deleteAccount == nil || seen.byId["deleteAccount"] != nil { seen.says("deleteAccount", state.deleteAccount) }
         // What is under the edge of the screen is not there to read.
         let isCut = seen.byId["sharing"] == nil
         for (id, text) in texts where !(isCut && ["account", "signOut"].contains(id) && seen.byId[id] == nil) { seen.says(id, text) }

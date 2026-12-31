@@ -36,6 +36,8 @@ export type WorkspacesPorts = {
     subscribe(listener: () => void): () => void;
     discard(documentId: string): Promise<void>;
   } | null;
+  // The web app, which has the settings of an account; null for a build that names none.
+  webUrl: string | null;
   report(what: string, error: unknown): void;
 };
 export type WorkspacesScreen = Screen<WorkspacesState, WorkspacesAction, WorkspacesEffect>;
@@ -67,7 +69,11 @@ function retryLine({ state, reason, pendingOperations, rejected }: SyncState): s
 }
 
 export function workspacesScreen(ports: WorkspacesPorts): WorkspacesScreen {
-  const { context, kept: texts, report } = ports;
+  const { context, kept: texts, webUrl, report } = ports;
+  const deletion = () =>
+    webUrl && context.getSnapshot().account?.status === "signed-in"
+      ? `${webUrl.replace(/\/$/, "")}/settings/account`
+      : null;
   return createScreen<WorkspacesState, WorkspacesAction, WorkspacesEffect>(({ send, changed }) => {
     const questions = createQuestions(send);
     let listed: Listed = { kind: "loading" };
@@ -187,6 +193,7 @@ export function workspacesScreen(ports: WorkspacesPorts): WorkspacesScreen {
             waiting > 0
               ? `${waiting} shared ${waiting === 1 ? "item is" : "items are"} not saved`
               : null,
+          deleteAccount: deletion() && "Delete account…",
         };
       },
       dispatch(action) {
@@ -256,6 +263,11 @@ export function workspacesScreen(ports: WorkspacesPorts): WorkspacesScreen {
             return;
           case "openCaptures":
             if (context.getSnapshot().waiting > 0) send({ type: action.type });
+            return;
+          case "deleteAccount": {
+            const url = deletion();
+            if (url) send({ type: "openLink", url, failed: "Could not open the page" });
+          }
         }
       },
       connect() {

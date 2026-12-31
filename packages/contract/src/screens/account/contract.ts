@@ -55,6 +55,9 @@ export const WorkspacesState = named(
     waiting: maybe(z.string()).describe(
       "What the button says that shows what came and is not saved: the action `openCaptures`.",
     ),
+    deleteAccount: maybe(z.string()).describe(
+      "What the last button says, which opens the page where the account is deleted. Only for who is signed in.",
+    ),
   }),
 );
 export type WorkspacesState = z.output<typeof WorkspacesState>;
@@ -71,6 +74,7 @@ export const WorkspacesAction = named(
     act("signIn", {}),
     act("signOut", {}),
     act("openCaptures", {}),
+    act("deleteAccount", {}),
     answer,
   ]),
 );
@@ -84,6 +88,9 @@ export const WorkspacesEffect = named(
     act("openCaptures", {}),
     act("openStore", {}),
     act("share", { text: z.string() }),
+    act("openLink", { url: z.string(), failed: z.string() }).describe(
+      "In the system's browser; `failed` is said when nothing opens it.",
+    ),
     confirm,
     toast,
   ]),
@@ -92,7 +99,7 @@ export type WorkspacesEffect = z.output<typeof WorkspacesEffect>;
 
 export const workspacesContract = {
   name: "workspaces",
-  version: 2,
+  version: 3,
   state: WorkspacesState,
   action: WorkspacesAction,
   effect: WorkspacesEffect,

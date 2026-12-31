@@ -69,6 +69,7 @@ export function openAccountScreen({
           subscribe: context((from) => from).subscribe,
           discard: async (id) => set({ kept: keptNow().filter((text) => text.documentId !== id) }),
         },
+        webUrl: "https://notes.example",
         report() {},
       });
     case "signIn":

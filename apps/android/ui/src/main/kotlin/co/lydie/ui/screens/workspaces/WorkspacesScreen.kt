@@ -66,6 +66,7 @@ fun WorkspacesScreen() {
                 WorkspacesEffect.SignIn -> shell.present(Route.SignIn)
                 WorkspacesEffect.OpenCaptures -> shell.present(Route.Captures)
                 WorkspacesEffect.OpenStore -> shell.openStore()
+                is WorkspacesEffect.OpenLink -> shell.open(effect.url, effect.failed)
                 is WorkspacesEffect.Share -> shell.share(effect.text)
                 is WorkspacesEffect.Confirm -> shell.ask(effect.message, effect.detail, effect.confirm, effect.destructive) { dispatch(WorkspacesAction.Answer(effect.ask, it)) }
                 is WorkspacesEffect.Toast -> shell.say(Shell.Said(effect.style, effect.message, effect.detail, effect.durationMs, effect.key))
@@ -121,6 +122,7 @@ private fun WorkspacesList(state: WorkspacesState, dispatch: Dispatch<Workspaces
             state.waiting?.let { Does(it, "captures") { dispatch(WorkspacesAction.OpenCaptures) } }
             Note(state.sharing, "sharing")
         }
+        state.deleteAccount?.let { Does(it, "deleteAccount", isDestructive = true) { dispatch(WorkspacesAction.DeleteAccount) } }
     }
 }
 

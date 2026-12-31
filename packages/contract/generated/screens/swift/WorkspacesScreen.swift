@@ -31,8 +31,10 @@ public struct WorkspacesState: Codable, Equatable, Sendable {
     public var sharing: String
     /// What the button says that shows what came and is not saved: the action `openCaptures`.
     public var waiting: String?
+    /// What the last button says, which opens the page where the account is deleted. Only for who is signed in.
+    public var deleteAccount: String?
 
-    public init(workspaces: [WorkspacesEntry], heading: String? = nil, loading: Bool, message: String? = nil, retry: String? = nil, update: LydieAccountUpdate? = nil, sync: String? = nil, refused: WorkspacesRefused? = nil, kept: [WorkspacesKept], account: String? = nil, signIn: String? = nil, canSignOut: Bool, signingOut: Bool, diagnostics: [String], sharing: String, waiting: String? = nil) {
+    public init(workspaces: [WorkspacesEntry], heading: String? = nil, loading: Bool, message: String? = nil, retry: String? = nil, update: LydieAccountUpdate? = nil, sync: String? = nil, refused: WorkspacesRefused? = nil, kept: [WorkspacesKept], account: String? = nil, signIn: String? = nil, canSignOut: Bool, signingOut: Bool, diagnostics: [String], sharing: String, waiting: String? = nil, deleteAccount: String? = nil) {
         self.workspaces = workspaces
         self.heading = heading
         self.loading = loading
@@ -49,6 +51,7 @@ public struct WorkspacesState: Codable, Equatable, Sendable {
         self.diagnostics = diagnostics
         self.sharing = sharing
         self.waiting = waiting
+        self.deleteAccount = deleteAccount
     }
 }
 
@@ -97,6 +100,7 @@ public enum WorkspacesAction: Codable, Equatable, Sendable {
     case signIn
     case signOut
     case openCaptures
+    case deleteAccount
     case answer(Answer)
     /// One this build does not know.
     case unknown(String)
@@ -150,6 +154,7 @@ public enum WorkspacesAction: Codable, Equatable, Sendable {
         case "signIn": self = .signIn
         case "signOut": self = .signOut
         case "openCaptures": self = .openCaptures
+        case "deleteAccount": self = .deleteAccount
         case "answer": self = .answer(try Answer(from: decoder))
         default: self = .unknown(value)
         }
@@ -179,6 +184,8 @@ public enum WorkspacesAction: Codable, Equatable, Sendable {
             try container.encode("signOut", forKey: .type)
         case .openCaptures:
             try container.encode("openCaptures", forKey: .type)
+        case .deleteAccount:
+            try container.encode("deleteAccount", forKey: .type)
         case .answer(let held):
             try container.encode("answer", forKey: .type)
             try held.encode(to: encoder)
@@ -193,6 +200,7 @@ public enum WorkspacesEffect: Codable, Equatable, Sendable {
     case openCaptures
     case openStore
     case share(Share)
+    case openLink(OpenLink)
     case confirm(Confirm)
     case toast(Toast)
     /// One this build does not know.
@@ -203,6 +211,16 @@ public enum WorkspacesEffect: Codable, Equatable, Sendable {
 
         public init(text: String) {
             self.text = text
+        }
+    }
+
+    public struct OpenLink: Codable, Equatable, Sendable {
+        public var url: String
+        public var failed: String
+
+        public init(url: String, failed: String) {
+            self.url = url
+            self.failed = failed
         }
     }
 
@@ -254,6 +272,7 @@ public enum WorkspacesEffect: Codable, Equatable, Sendable {
         case "openCaptures": self = .openCaptures
         case "openStore": self = .openStore
         case "share": self = .share(try Share(from: decoder))
+        case "openLink": self = .openLink(try OpenLink(from: decoder))
         case "confirm": self = .confirm(try Confirm(from: decoder))
         case "toast": self = .toast(try Toast(from: decoder))
         default: self = .unknown(value)
@@ -273,6 +292,9 @@ public enum WorkspacesEffect: Codable, Equatable, Sendable {
             try container.encode("openStore", forKey: .type)
         case .share(let held):
             try container.encode("share", forKey: .type)
+            try held.encode(to: encoder)
+        case .openLink(let held):
+            try container.encode("openLink", forKey: .type)
             try held.encode(to: encoder)
         case .confirm(let held):
             try container.encode("confirm", forKey: .type)
