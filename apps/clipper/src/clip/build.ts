@@ -1,7 +1,7 @@
 // What a page becomes when clipped as each type: a title, a Markdown body and properties, which
 // the popup previews and `inbox.capture` saves. Pure: the HTML-to-Markdown step is passed in.
 import type { CaptureType, Properties } from "@lydie/contract";
-import { schema, serialize } from "@lydie/markdown";
+import { extract, parse, schema, serialize } from "@lydie/markdown";
 
 import type { ClipAttachment } from "../images.ts";
 import type { PageData } from "../page/extract.ts";
@@ -121,9 +121,15 @@ export function buildClip(page: PageData, type: CaptureType, toMarkdown: ToMarkd
   } catch {
     clip = convert(page, "bookmark", toMarkdown);
   }
-  const markdown = fitMarkdown(clip.markdown, () => restNote(clip.url));
+  const markdown = fitMarkdown(withoutTags(clip.markdown), () => restNote(clip.url));
   return { ...clip, markdown, properties: fitProperties(clip.properties) };
 }
+
+// A page's hashtags and colours are not tags of the workspace it is saved to.
+const withoutTags = (markdown: string) =>
+  extract(markdown).tags.length > 0
+    ? serialize(parse(markdown).doc, null, { plainTags: true })
+    : markdown;
 
 // A capture refuses a longer property value, which a badly marked-up page can produce.
 const PROPERTY_TEXT_MAX = 2_000;

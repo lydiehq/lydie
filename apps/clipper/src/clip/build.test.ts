@@ -145,6 +145,16 @@ describe("buildClip", () => {
     expect(markdown.trimEnd().split("\n").at(-3)).toMatch(lastLine);
   });
 
+  it("a page's hashtags and colours are no tags of the workspace", () => {
+    const contentHtml =
+      '<p>#food <b>#love</b> set <code>#fff</code> to #000abc, see <a href="https://x.test/#part">#part</a></p>';
+    const { markdown } = buildClip(page({ contentHtml }), "article", htmlToMarkdown);
+    expect(markdown).toBe(
+      "\\#food **\\#love** set `#fff` to \\#000abc, see [\\#part](https://x.test/#part)\n",
+    );
+    expect(extract(markdown).tags).toEqual([]);
+  });
+
   it("a recipe takes its name and its own properties", () => {
     const clip = buildClip(page({ jsonLd: [recipeLd] }), "recipe", htmlToMarkdown);
     expect(clip.title).toBe("Pancakes");

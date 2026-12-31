@@ -166,7 +166,7 @@ is authoritative.
   post's title is the caption's first line that is not only hashtags (80 characters, cut at a word),
   else "@handle on Instagram"; Author is "@handle", Published the day the reader's clock gives it.
   Its body is the pictures, the caption, a line for a video or for slides that were not loaded, and
-  the link. Hashtags stay in the caption, where Lydie reads them as tags.
+  the link. Hashtags stay in the caption as text: `buildClip` escapes every `#word` of a page (LYD-713).
 - **Every clip's text** (`clip/text.ts`). Markdown over the capture limit
   (`CAPTURE_MARKDOWN_MAX`) is cut between blocks and ends with a link to the page.
 - **Recipes** (`clip/recipe.ts`, `clip/recipe-text.ts`). From schema.org/Recipe JSON-LD: the

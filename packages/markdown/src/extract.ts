@@ -8,6 +8,7 @@ import type { Properties } from "./frontmatter";
 import { bodyLinksOf, parse, parseAll, parseWikiTarget } from "./parse";
 import type { ParseResult } from "./parse";
 import { schema } from "./schema";
+import { escapedTags, TAG } from "./tags";
 
 export type LinkKind = "wikilink" | "embed" | "markdown" | "image";
 
@@ -57,7 +58,6 @@ export type Extracted = {
 
 const BLOCK_ID_TRAILING = /(?:^|[ \t])\^([A-Za-z0-9-]+)[ \t]*$/;
 const BLOCK_ID_ALONE = /^\^([A-Za-z0-9-]+)$/;
-const TAG = /(?:^|[\s(,;])#([\p{L}\p{N}_/-]+)/gu;
 
 // A text's parse and the links in its body.
 function parsed(source: string): { result: ParseResult; body: LinkRef[] } {
@@ -139,10 +139,7 @@ function tagsIn(block: Node, source: string): string[] {
   const words = prose(block);
   const found = [...words.matchAll(TAG)].map((m) => m[1]!);
   if (!found.length || !source.includes("\\#")) return found;
-  const escaped = new Map<string, number>();
-  const written = source.replace(/\\([!-/:-@[-`{-~])/g, (_, mark) => (mark === "#" ? "\0" : mark));
-  for (const m of written.matchAll(/\0([\p{L}\p{N}_/-]+)/gu))
-    escaped.set(m[1]!, (escaped.get(m[1]!) ?? 0) + 1);
+  const escaped = escapedTags(source);
   // The words do not say which of them was escaped: a tag is one that is there more often than that.
   const count = (tag: string) => found.filter((each) => each === tag).length;
   return found.filter((tag) => count(tag) > (escaped.get(tag) ?? 0));

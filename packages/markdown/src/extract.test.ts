@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { assignBlockId, extract, rewriteLinks } from "./extract";
+import { parse, serialize } from "./index";
 
 const note = `---
 tags: [project, "area/work"]
@@ -88,6 +89,18 @@ describe("extract", () => {
     ["| a |\n| --- |\n| #cell `#x` |\n", ["cell"]],
   ])("tags are not looked for in code, nor where the # is escaped: %j", (source, tags) => {
     expect(extract(source).tags).toEqual(tags as string[]);
+  });
+
+  test.each([
+    ["#food (#love) #1 a#b c # d\n", "\\#food (\\#love) #1 a#b c # d\n"],
+    ["- **#bold** *x* #em\n", "- **\\#bold** *x* \\#em\n"],
+    ["Set `#fff` to #color/red.\n", "Set `#fff` to \\#color/red.\n"],
+    ["| a |\n| --- |\n| #cell |\n", "| a |\n| --- |\n| \\#cell |\n"],
+  ])("plainTags writes %j so that no word is a tag", (source, written) => {
+    const out = serialize(parse(source).doc, null, { plainTags: true });
+    expect(out).toBe(written);
+    expect(extract(out).tags).toEqual([]);
+    expect(parse(out).doc.eq(parse(source).doc)).toBe(true);
   });
 
   test("rewriteLinks touches only target bytes", () => {

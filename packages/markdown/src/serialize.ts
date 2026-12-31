@@ -9,6 +9,8 @@ import { asParagraph, normalizeForMarkdown } from "./normalize";
 import type { Hints } from "./parse";
 import { schema } from "./schema";
 import { formatTableWidths, tableColumnWidths } from "./table-widths";
+import { isLiteralTag } from "./tags";
+import type { LiteralTags } from "./tags";
 
 export type SerializeCtx = {
   eol: string;
@@ -22,6 +24,7 @@ export type SerializeCtx = {
   avoidMarkers?: string[];
   // The block starts the file, where `---` would open frontmatter.
   atFileStart?: boolean;
+  literalTags?: LiteralTags | undefined;
 };
 
 export function joinLines(lines: string[], prefix: string, eol: string): string {
@@ -91,8 +94,9 @@ function isItem(node: Node): boolean {
   return node.type === schema.nodes.listItem || node.type === schema.nodes.taskItem;
 }
 
-export function serializeBody(doc: Node, eol: string): string {
-  const body = serializeChildren(normalizeForMarkdown(doc), { eol, prefix: "", atFileStart: true });
+export function serializeBody(doc: Node, eol: string, literalTags?: LiteralTags): string {
+  const ctx = { eol, prefix: "", atFileStart: true, literalTags };
+  const body = serializeChildren(normalizeForMarkdown(doc), ctx);
   return body === "" ? "" : body + eol;
 }
 
@@ -667,6 +671,11 @@ export function escapeText(
         break;
       case "!":
         esc = next === "[";
+        break;
+      case "#":
+        esc =
+          ctx.literalTags !== undefined &&
+          isLiteralTag(ctx.literalTags, i > 0 ? prev : null, text.slice(i) + after);
         break;
     }
     out += esc ? "\\" + ch : ch;
