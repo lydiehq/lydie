@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, win32 } from "node:path";
 
 import { readCases } from "./cases";
 import { edited, Stale } from "./edits";
@@ -10,6 +10,7 @@ import { mutants } from "./mutants";
 import { clipboard, loading, working } from "./mutants-plume";
 import { sharedMutants } from "./mutants-shared";
 import { yjsMutants } from "./mutants-yjs";
+import { packageDir } from "./package-dir";
 import { withoutPaths } from "./paths";
 import { loadPlume } from "./plume";
 
@@ -32,6 +33,16 @@ test("what is saved of an error does not say whose machine it was", () => {
     "at node_modules/yjs/dist/yjs.mjs:3:4",
     "at other.ts:1:2",
   ]);
+});
+
+test("a package's folder is found on Windows too, and one that is not there is an error", () => {
+  const modules = "D:\\a\\lydie\\node_modules";
+  expect(packageDir(`${modules}\\zod\\v4\\index.js`, "zod", win32)).toBe(`${modules}\\zod`);
+  expect(
+    packageDir(`${modules}\\@tiptap\\y-tiptap\\dist\\index.js`, "@tiptap/y-tiptap", win32),
+  ).toBe(`${modules}\\@tiptap\\y-tiptap`);
+  expect(() => packageDir(`${modules}\\zod\\index.js`, "yjs", win32)).toThrow("is not in");
+  expect(() => packageDir("/work/index.js", "yjs")).toThrow("is not in");
 });
 
 test("a copy of Plume is gone from the disk once it is loaded", async () => {

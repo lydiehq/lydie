@@ -7,7 +7,9 @@ import { join } from "node:path";
 const OURS = /^(?:cargo-mutants-)?plume-(?:rs|yjs|case|mutants)-(?:(\d+)-)?/;
 const HOUR = 3_600_000;
 
-export const remove = (path: string) => rmSync(path, { recursive: true, force: true });
+// Windows refuses while a virus scanner reads what was just written: a second of tries, and then the error.
+export const remove = (path: string) =>
+  rmSync(path, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 });
 
 function isRunning(pid: number) {
   try {
