@@ -126,11 +126,16 @@ function Result({ hit, dispatch }: ResultProps) {
     >
       {preview}
       <span className="flex max-w-full items-baseline gap-2">
-        <span className="truncate text-sm font-medium text-gray-900">{hit.title}</span>
+        {/* The path gives way first: a short title is shown whole beside a long one. */}
+        <span
+          className={`truncate text-sm font-medium text-gray-900 ${hit.where ? "max-w-[70%] shrink-0" : ""}`}
+        >
+          {hit.title}
+        </span>
         {hit.where && <span className="truncate text-xs text-gray-500">{hit.where}</span>}
       </span>
       {hit.snippet.length > 0 && (
-        <span className="line-clamp-2 text-xs text-gray-500">
+        <span dir="auto" className="line-clamp-2 text-xs [overflow-wrap:anywhere] text-gray-500">
           <Snippet hit={hit} />
         </span>
       )}
