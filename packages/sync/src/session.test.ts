@@ -145,6 +145,30 @@ describe("session", () => {
     expect(core.sessions.has("older")).toBe(true);
   });
 
+  test("the server's providers: what it lists, and none from an older or absent server", async () => {
+    const asked: string[] = [];
+    let answer: () => Response = () => {
+      throw new TypeError("offline");
+    };
+    const session = createSession({
+      baseUrl: "http://core.test",
+      secrets: memorySecrets(),
+      fetch: async (url) => {
+        asked.push(url);
+        return answer();
+      },
+    });
+    expect(await session.signInProviders()).toEqual([]);
+    answer = () => Response.json({ error: { code: "not_found", message: "No" } }, { status: 404 });
+    expect(await session.signInProviders()).toEqual([]);
+    answer = () => Response.json({ providers: ["apple", "google", "somebody"] });
+    expect(await session.signInProviders()).toEqual(["google", "apple"]);
+    const before = asked.length;
+    await session.signInProviders();
+    expect(asked).toHaveLength(before);
+    expect(new Set(asked)).toEqual(new Set(["http://core.test/v1/auth/social"]));
+  });
+
   test("a wrong password fails without touching the stored session", async () => {
     const core = createFakeCore();
     const session = createSession({

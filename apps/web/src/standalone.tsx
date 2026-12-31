@@ -4,7 +4,8 @@
 import { LYDIE_VERSION } from "@lydie/contract";
 import { createApiCaller } from "@lydie/sdk";
 import { createSession, TWO_FACTOR_REQUIRED } from "@lydie/sync";
-import { Button, TextField } from "@lydie/ui";
+import type { AuthProvider } from "@lydie/sync";
+import { AppleButton, Button, TextField } from "@lydie/ui";
 import { useEffect, useReducer, useState, useSyncExternalStore } from "react";
 import type { FormEvent } from "react";
 
@@ -23,17 +24,25 @@ export const session = createSession({
   client: WEB_CLIENT,
 });
 
-// Back from signing in with Google on this page: the token becomes the session (the page then
+// Back from signing in with a provider on this page: the token becomes the session (the page then
 // renders signed in); an error code is shown by the form. Resolves to that code or null. Only a
 // sign-in this browser started counts, and never over a signed-in session (see acceptProviderReturn).
 const providerReturn: Promise<string | null> = finishSignIn(session).then(
   (finished) => finished?.error ?? null,
 );
 
-const GOOGLE_ERRORS: Record<string, string> = {
-  access_denied: "Google sign-in was cancelled.",
-  unavailable: "Signing in with Google is not available right now.",
+const PROVIDER_ERRORS: Record<string, string> = {
+  access_denied: "The sign-in was cancelled.",
+  unavailable: "Signing in this way is not available right now.",
+  account_not_linked:
+    "There is already a Lydie account with this email. Sign in the way you did before.",
 };
+
+// Comes back to this page (the invitation or consent request) signed in.
+const continueWith = (provider: AuthProvider) =>
+  window.location.assign(
+    beginSignIn(session, provider, { returnTo: window.location.href, intent: null }).url,
+  );
 
 export const api = createApiCaller(async (request) => {
   try {
@@ -60,12 +69,20 @@ export function AuthForm({ initialMode = "sign-up" }: { initialMode?: AuthMode }
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
+  const [offersApple, setOffersApple] = useState(false);
+  useEffect(() => {
+    let isLive = true;
+    void session.signInProviders().then((all) => isLive && setOffersApple(all.includes("apple")));
+    return () => {
+      isLive = false;
+    };
+  }, []);
   useEffect(() => {
     void providerReturn.then((code) => {
       if (code) {
         send({
           type: "failed",
-          error: GOOGLE_ERRORS[code] ?? "Signing in with Google did not work. Try again.",
+          error: PROVIDER_ERRORS[code] ?? "Signing in did not work. Try again.",
         });
       }
     });
@@ -148,18 +165,10 @@ export function AuthForm({ initialMode = "sign-up" }: { initialMode?: AuthMode }
   const busy = state.pending !== null;
   return (
     <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-3">
-      {/* Comes back to this page (the invitation or consent request) signed in. */}
-      <Button
-        variant="secondary"
-        isDisabled={busy}
-        onPress={() =>
-          window.location.assign(
-            beginSignIn(session, "google", { returnTo: window.location.href, intent: null }).url,
-          )
-        }
-      >
+      <Button variant="secondary" isDisabled={busy} onPress={() => continueWith("google")}>
         Continue with Google
       </Button>
+      {offersApple && <AppleButton isDisabled={busy} onPress={() => continueWith("apple")} />}
       <TextField
         label="Email"
         type="email"

@@ -1,5 +1,5 @@
 import type { RejectedChange } from "@lydie/plugin-api";
-import type { HostedApiError } from "@lydie/plugin-api/hosted";
+import type { AuthProvider, HostedApiError } from "@lydie/plugin-api/hosted";
 
 // What a piece of work failed with, or null when it did not. Instead of `try` in components: the
 // React Compiler skips a component whose `try` has a `finally`, a `throw` or a condition in it.
@@ -80,29 +80,47 @@ export function twoFactorMessage(error: unknown): string {
   return errorMessage(error);
 }
 
-// A provider sign-in that did not complete, in plain words; null when the user cancelled it.
-export function providerMessage(errorOrCode: unknown): string | null {
+// A provider sign-in that did not complete (`provider`), in plain words; null when the
+// user cancelled it. A window it came back to does not know the provider: null.
+export function providerMessage(
+  errorOrCode: unknown,
+  provider: AuthProvider | null = null,
+): string | null {
   const code = (
     typeof errorOrCode === "string"
       ? errorOrCode
       : ((errorOrCode as HostedApiError | null)?.code ?? "")
   ).toLowerCase();
+  const name = provider && PROVIDER_NAMES[provider];
   if (code === "cancelled" || code === "superseded") return null;
   if (code === "unable_to_create_user") {
-    return "Lydie could not create an account for this Google account. Try again later.";
+    return `Lydie could not create an account for ${name ? `this ${name} account` : "that account"}. Try again later.`;
   }
-  if (code === "access_denied") return "Google sign-in was cancelled.";
+  if (code === "access_denied") return `${name ? `${name} sign-in` : "The sign-in"} was cancelled.`;
   if (code.includes("account_not_linked")) {
-    return "This Google account could not be linked to your Lydie account. Sign in with your password.";
+    return "There is already a Lydie account with this email. Sign in the way you did before.";
   }
   if (code === "timeout") return "The sign-in in your browser took too long. Try again.";
   if (code === "unavailable") {
     const message = (errorOrCode as Error | null)?.message;
     return typeof errorOrCode !== "string" && message
       ? message
-      : "Signing in with Google is not available right now.";
+      : `Signing in ${name ? `with ${name}` : "this way"} is not available right now.`;
   }
-  return "Signing in with Google did not work. Try again.";
+  return `Signing in ${name ? `with ${name} ` : ""}did not work. Try again.`;
+}
+
+export const PROVIDER_NAMES: Readonly<Record<AuthProvider, string>> = {
+  google: "Google",
+  apple: "Apple",
+};
+
+// The providers among an account's sign-in methods, by name: "Google", "Google and Apple".
+export function providerNames(methods: readonly string[]): string | null {
+  const names = (["google", "apple"] as const)
+    .filter((provider) => methods.includes(provider))
+    .map((provider) => PROVIDER_NAMES[provider]);
+  return names.length > 0 ? names.join(" and ") : null;
 }
 
 const VERBS: Record<string, string> = {

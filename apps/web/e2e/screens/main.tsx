@@ -66,6 +66,8 @@ const api = {
   signIn: (input: unknown) => ask("answer", input),
   verifySignIn: (input: unknown) => ask("answer", input),
   signInWith: () => ask("answer"),
+  signInProviders: async () => ["google", "apple"],
+  signInMethods: async () => [],
   cancelSignInWith() {},
   takeProviderReturn: () => null,
   twoFactor: {

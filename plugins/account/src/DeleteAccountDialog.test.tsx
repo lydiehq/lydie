@@ -21,6 +21,7 @@ function show(options: { hasPassword?: boolean; twoFactor?: boolean; refuse?: st
   const backend = { info } as unknown as Backend;
   const account = {
     state: { get: () => state, subscribe: () => () => {} },
+    signInMethods: async () => (options.hasPassword === false ? ["apple"] : ["credential"]),
     twoFactor: { hasPassword: async () => options.hasPassword ?? true },
     deleteAccount: async (input: Input) => {
       sent.push(input);
@@ -65,7 +66,7 @@ test("an account without a password confirms with a recent sign-in", async () =>
   const sent = show({ hasPassword: false });
   await button();
   expect(screen.queryByLabelText(/^Password/)).toBeNull();
-  expect(screen.getByText(/within 10 minutes of signing in/)).toBeTruthy();
+  expect(screen.getByText(/You sign in with Apple: this works within 10 minutes/)).toBeTruthy();
   const press = await button();
   await act(async () => void fireEvent.click(press));
   expect(sent).toEqual([{}]);

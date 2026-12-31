@@ -25,6 +25,7 @@ function show(account: Record<string, unknown>) {
           scope: { kind: "local", workspaceId: null },
           state: { get: () => SIGNED_OUT, subscribe: () => () => {} },
           wanted: null,
+          signInProviders: async () => ["google", "apple"],
           ...account,
         },
       },
@@ -63,6 +64,52 @@ test("a second submit while signing in is refused", async () => {
   expect(calls).toEqual(["sign-in"]);
   await act(async () => fail(new Error("wrong password")));
   expect(screen.getByRole("alert")).toBeTruthy();
+});
+
+test("Apple's button is there only when the server offers Apple", async () => {
+  let answer!: (providers: string[]) => void;
+  show({ signInProviders: () => new Promise((resolve) => (answer = resolve)) });
+  const apple = () => screen.queryByRole("button", { name: "Continue with Apple" });
+  expect(apple()).toBeNull();
+  await act(async () => answer(["google", "apple"]));
+  expect(apple()).toBeTruthy();
+  cleanup();
+  // An older server, or none.
+  show({ signInProviders: async () => [] });
+  await act(async () => {});
+  expect(apple()).toBeNull();
+  expect(screen.getByRole("button", { name: "Continue with Google" })).toBeTruthy();
+});
+
+test("Apple's button signs in with Apple, also where an account is made", async () => {
+  const asked: unknown[] = [];
+  show({
+    signInWith: (provider: string) => {
+      asked.push(provider);
+      return Promise.reject(Object.assign(new Error("Refused"), { code: "account_not_linked" }));
+    },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Create an account" }));
+  await act(async () => {
+    fireEvent.click(await screen.findByRole("button", { name: "Continue with Apple" }));
+  });
+  expect(asked).toEqual(["apple"]);
+  expect(screen.getByRole("alert").textContent).toBe(
+    "There is already a Lydie account with this email. Sign in the way you did before.",
+  );
+});
+
+test("a server without Apple says so, and its button goes", async () => {
+  const message = "Signing in this way is not available on this server. Sign in another way.";
+  show({
+    signInWith: () => Promise.reject(Object.assign(new Error(message), { code: "unavailable" })),
+  });
+  await act(async () => {
+    fireEvent.click(await screen.findByRole("button", { name: "Continue with Apple" }));
+  });
+  expect(screen.getByRole("alert").textContent).toBe(message);
+  expect(screen.queryByRole("button", { name: "Continue with Apple" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Continue with Google" })).toBeTruthy();
 });
 
 test("a cancelled Google sign-in shows no error when it gives up", async () => {

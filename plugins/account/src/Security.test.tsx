@@ -10,7 +10,7 @@ afterEach(cleanup);
 
 const at = "2026-11-13T04:00:00.000Z";
 
-function show(options: { offline?: string; refuse?: boolean } = {}) {
+function show(options: { offline?: string; refuse?: boolean; methods?: string[] } = {}) {
   const calls: { id: string; input: Record<string, string> }[] = [];
   const confirms: { message: string; detail?: string }[] = [];
   const state = {
@@ -60,6 +60,7 @@ function show(options: { offline?: string; refuse?: boolean } = {}) {
   const account = {
     state: { get: () => state, subscribe: () => () => {} },
     twoFactor: { hasPassword: async () => true },
+    signInMethods: async () => options.methods ?? ["credential"],
     workspaces: async () => [
       { id: "w1", name: "Home" },
       { id: "w2", name: "Studio" },
@@ -99,6 +100,13 @@ function show(options: { offline?: string; refuse?: boolean } = {}) {
 }
 
 const press = async (name: string) => fireEvent.click(await screen.findByRole("button", { name }));
+
+test("says that the account signs in with Apple, and offers no password to change", async () => {
+  show({ methods: ["apple"] });
+  await screen.findByText("Using Sign in with Apple.");
+  screen.getByText("You sign in with Apple, so your account there protects Lydie.");
+  expect(screen.queryByRole("button", { name: "Change password…" })).toBeNull();
+});
 
 test("lists tokens and apps of every workspace, with what each may do", async () => {
   show();

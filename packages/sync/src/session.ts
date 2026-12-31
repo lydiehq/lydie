@@ -31,7 +31,8 @@ export const TWO_FACTOR_REQUIRED = "two_factor_required";
 const TWO_FACTOR_HEADER = "lydie-two-factor";
 
 // Identity providers the core can sign in with.
-export type AuthProvider = "google" | "apple";
+const PROVIDERS = ["google", "apple"] as const;
+export type AuthProvider = (typeof PROVIDERS)[number];
 
 // Apple's answer to a native sign-in. `nonce` is the raw one; Apple was given its SHA-256
 // (`createNonce`). Apple tells the name and the address only the first time.
@@ -260,6 +261,8 @@ export type Session = {
   // or the desktop app's lydie://auth/callback) with `login=<one-time token>` or `login_error`.
   // `challenge`: from `createPkce`; the token is then exchanged with its verifier only.
   socialUrl(provider: AuthProvider, returnTo: string, challenge?: string): string;
+  // The providers this server says it signs in with. Empty when it cannot be reached or does not say.
+  signInProviders(): Promise<AuthProvider[]>;
   // Exchanges the one-time token from a provider sign-in for the session.
   signInWithToken(
     token: string,
@@ -492,6 +495,8 @@ export function createSession(options: SessionOptions): Session {
   type Listing = { token: string | null; list: Promise<WorkspaceSummary[]> };
   let listing: Listing | null = null;
 
+  let providers: Promise<AuthProvider[]> | null = null;
+
   // A password sign-in waiting for its second factor.
   let challenge: { value: string; expiresAt: number } | null = null;
 
@@ -671,6 +676,24 @@ export function createSession(options: SessionOptions): Session {
       return pkce
         ? `${url}&code_challenge=${encodeURIComponent(pkce)}&code_challenge_method=S256`
         : url;
+    },
+
+    signInProviders() {
+      providers ??= api
+        .get<{ providers?: unknown }>("/v1/auth/social", {
+          auth: false,
+          timeoutMs: CHECK_TIMEOUT_MS,
+        })
+        .then(
+          ({ providers: all }) =>
+            PROVIDERS.filter((provider) => Array.isArray(all) && all.includes(provider)),
+          () => {
+            // Asked again the next time.
+            providers = null;
+            return [];
+          },
+        );
+      return providers;
     },
 
     async signInWithToken(oneTime, { verifier, ...again } = {}) {

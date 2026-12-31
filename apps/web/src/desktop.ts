@@ -204,6 +204,8 @@ export async function desktopAccount(
     setImage: async (image) => unwrap(await client.request("setImage", { image })),
     signUp: async (input) => unwrap(await client.request("signUp", input)),
     signInWith: async (provider) => unwrap(await client.request("signInWith", { provider })),
+    signInProviders: () => client.request("signInProviders", null),
+    signInMethods: async () => unwrap(await client.request("signInMethods", null)),
     cancelSignInWith: () => void client.request("cancelSignInWith", null),
     // The desktop app signs in without leaving the window.
     takeProviderReturn: () => null,

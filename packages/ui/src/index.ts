@@ -1,3 +1,4 @@
+export * from "./components/AppleButton";
 export * from "./components/AdminBadge";
 export * from "./components/Autocomplete";
 export * from "./components/Breadcrumbs";

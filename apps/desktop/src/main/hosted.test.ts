@@ -502,6 +502,18 @@ describe("sign in with Google from the desktop app", () => {
     expect(await done).toEqual({ ...user, admin: false });
   });
 
+  test("Apple goes the same way", async () => {
+    const opened: string[] = [];
+    const m = googleManager(opened);
+    const done = m.signInWith("apple");
+    await until(() => opened.length > 0);
+    expect(new URL(opened[0]!).pathname).toBe("/v1/auth/social/apple");
+    const back = returnTo(opened);
+    back.searchParams.set("login", "ott-1");
+    expect(m.takeSignInLink(back.toString())).toBe(true);
+    expect(await done).toEqual({ ...user, admin: false });
+  });
+
   test("a build that cannot receive the deep link says so", async () => {
     const m = googleManager([], null);
     const error = (await m.signInWith("google").catch((e: unknown) => e)) as { code: string };

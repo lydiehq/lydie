@@ -15,7 +15,7 @@ import { useEffect, useState } from "react";
 
 import { AccessSections } from "./Access.tsx";
 import { ChangePasswordDialog } from "./ChangePasswordDialog.tsx";
-import { errorMessage } from "./format.ts";
+import { errorMessage, providerNames } from "./format.ts";
 import { TwoFactorDialog } from "./TwoFactorDialog.tsx";
 import type { TwoFactorAction } from "./TwoFactorDialog.tsx";
 
@@ -24,7 +24,7 @@ import type { TwoFactorAction } from "./TwoFactorDialog.tsx";
 export function SecurityPage() {
   const app = useApp();
   const { api, state } = useAccount();
-  const hasPassword = useHasPassword();
+  const methods = useSignInMethods();
   if (!api) return <EmptyState title="Accounts are not available in this window" />;
   if (state.status !== "signed-in") {
     return (
@@ -41,44 +41,48 @@ export function SecurityPage() {
   }
   return (
     <SettingsSections>
-      <PasswordSection hasPassword={hasPassword} />
+      <PasswordSection methods={methods} />
       <DevicesSection />
       <AccessSections key={state.user.id} api={api} />
     </SettingsSections>
   );
 }
 
-// Whether the account has a password (one made with Google may not): null while unknown (or
-// offline), when the rows offer nothing they might have to take back.
-function useHasPassword(): boolean | null {
+// How the account can sign in: null while unknown (or offline), when the rows offer nothing they
+// might have to take back.
+export function useSignInMethods(): readonly string[] | null {
   const { api, state } = useAccount();
-  const twoFactor = api?.twoFactor ?? null;
   const user = state.status === "signed-in" ? state.user.id : null;
-  const [hasPassword, setHasPassword] = useState<boolean | null>(null);
+  const [methods, setMethods] = useState<readonly string[] | null>(null);
   useEffect(() => {
-    if (!twoFactor || !user) return;
+    if (!api || !user) return;
     let live = true;
-    twoFactor.hasPassword().then(
-      (has) => live && setHasPassword(has),
+    api.signInMethods().then(
+      (all) => live && setMethods(all),
       () => {},
     );
     return () => {
       live = false;
     };
-  }, [twoFactor, user]);
-  return hasPassword;
+  }, [api, user]);
+  return methods;
 }
 
-function PasswordSection({ hasPassword }: { hasPassword: boolean | null }) {
+function PasswordSection({ methods }: { methods: readonly string[] | null }) {
   const { api, state } = useAccount();
   const [action, setAction] = useState<TwoFactorAction | "password" | null>(null);
   const twoFactor = api?.twoFactor ?? null;
   if (!twoFactor || state.status !== "signed-in") return null;
   const on = state.user.twoFactorEnabled === true;
+  const hasPassword = methods?.includes("credential") ?? null;
+  const providers = providerNames(methods ?? []);
   return (
     <SettingsSection title="Signing in">
       <SettingsCard>
-        {/* An account that signs in only with Google has no password to change. */}
+        {providers && (
+          <SettingsRow label="Sign-in" description={`Using Sign in with ${providers}.`} />
+        )}
+        {/* An account that signs in only with a provider has no password to change. */}
         {hasPassword && (
           <SettingsRow label="Password" description="The password you sign in with.">
             <Button size="sm" variant="secondary" onPress={() => setAction("password")}>
@@ -90,9 +94,9 @@ function PasswordSection({ hasPassword }: { hasPassword: boolean | null }) {
           label="Two-step verification"
           description={
             hasPassword === false
-              ? "You sign in with Google, so your Google account's own security protects Lydie."
+              ? `You sign in with ${providers ?? "another service"}, so your account there protects Lydie.`
               : on
-                ? "On. Signing in with your password also asks for a code from your authenticator app. Signing in with Google relies on your Google account."
+                ? "On. Signing in with your password also asks for a code from your authenticator app. Signing in with Google or Apple relies on your account there."
                 : "Ask for a code from an authenticator app when you sign in with your password."
           }
         >

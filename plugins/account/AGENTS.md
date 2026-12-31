@@ -29,7 +29,9 @@ whose `try` has a `finally`, a `throw` or a condition in it.
 
 ## What it does
 
-Signing in (with its code step) and deleting the account are the shared screens `signIn` and `deleteAccount`
+"Continue with Google" and "Continue with Apple" (`AppleButton`, whose look Apple decides, and which
+shows only once the server lists Apple: `api.signInProviders`) sign in or make an
+account through `api.signInWith`; Security says which of them the account uses. Signing in (with its code step) and deleting the account are the shared screens `signIn` and `deleteAccount`
 (`@lydie/plugin-api/screens`), over this window's `AccountApi` in `src/screens.ts`: steps, what is asked for and what is said when
 it fails are their drivers'. Creating an account and resetting a password are only here. The workspace menu is not the phones'
 screen `workspaces`: it lists this device's workspaces and folders too, and signing out is a row of another menu.
@@ -76,14 +78,14 @@ Passwords: "Forgot password?" under the password in the sign-in dialog switches 
 alone (prefilled) and `api.requestPasswordReset`, which ends on the same message whether or not
 there is an account (`RESET_SENT`); the emailed link finishes on the web app's
 `/reset-password` page. The Security & access page has "Change password…" for an account with a
-password (`twoFactor.hasPassword`; Google-only accounts see no row): `ChangePasswordDialog`
+password (`signInMethods`; an account that signs in only with Google or Apple sees that and no row): `ChangePasswordDialog`
 (current, new twice, "Sign out my other devices"), `api.changePassword`. The rules and messages
 are `format.ts` (`newPasswordProblem`, `passwordMessage`, unit-tested).
 
 Two-step verification (LYD-384): the sign-in dialog asks for a code from the authenticator app (or
 a backup code) when `signIn` rejects with "two_factor_required". The Security & access page
 (`Security.tsx`) turns it on (`TwoFactorDialog`: password → QR code and setup key → code → backup
-codes), off, or makes new backup codes; accounts without a password (Google only) see why it does
+codes), off, or makes new backup codes; accounts without a password (Google or Apple only) see why it does
 not apply. Its dialog is rendered by the page, not opened as an overlay, which would close
 Settings. "Signed-in devices" lists `authSession.list` (this device first) with sign-out per
 device and for all others. The page's other lists (`Access.tsx`) are the person's API tokens and
@@ -93,7 +95,7 @@ workspace's. Nothing ends another kind of access: a reset or signing out devices
 apps, and the page and the reset page say so.
 
 "Delete account" (`DeleteAccountSection.tsx`, the page's last section; `DeleteAccountDialog`,
-rendered by the page) runs `api.deleteAccount`: the password, or for a Google-only account a
+rendered by the page) runs `api.deleteAccount`: the password, or for an account without one a
 sign-in in the last 10 minutes, plus a code with two-step verification. Refusals are in plain
 words (`deleteAccountMessage`): an owner of a workspace with other members is told which ones to
 hand over or delete first. The account then signs out and its copy leaves the device.

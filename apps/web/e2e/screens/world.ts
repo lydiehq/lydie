@@ -124,7 +124,7 @@ function accountOf(screen: string, context: Record<string, unknown>): unknown {
 const CODES: Record<SignInFailure["kind"], string | undefined> = {
   "code-required": "two_factor_required",
   "start-over": "two_factor_expired",
-  "no-apple": undefined,
+  "no-apple": "unavailable",
   refused: undefined,
 };
 

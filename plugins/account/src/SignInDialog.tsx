@@ -1,7 +1,16 @@
 import { useApp } from "@lydie/plugin-api";
 import { useAccount } from "@lydie/plugin-api/hosted";
+import type { AuthProvider } from "@lydie/plugin-api/hosted";
 import { useScreen } from "@lydie/plugin-api/screens";
-import { Button, Dialog, GoogleIcon, Heading, Modal, TextField } from "@lydie/plugin-api/ui";
+import {
+  AppleButton,
+  Button,
+  Dialog,
+  GoogleIcon,
+  Heading,
+  Modal,
+  TextField,
+} from "@lydie/plugin-api/ui";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 
@@ -60,6 +69,16 @@ export function SignInDialog({ close, props }: { close: () => void; props: unkno
     };
   }, []);
 
+  // Only once the server says so: one that has no Apple would send the person away for nothing.
+  const [offersApple, setOffersApple] = useState(false);
+  useEffect(() => {
+    let isLive = true;
+    void api?.signInProviders().then((all) => isLive && setOffersApple(all.includes("apple")));
+    return () => {
+      isLive = false;
+    };
+  }, [api]);
+
   if (!api) return null;
 
   const error = problem ?? (isPast ? null : state.error);
@@ -77,6 +96,12 @@ export function SignInDialog({ close, props }: { close: () => void; props: unkno
     setIsPast(beside !== null);
     if (beside?.kind === "sign-up") void signUp();
     else dispatch({ type: "signIn", email, password });
+  };
+
+  const continueWith = (provider: AuthProvider) => {
+    setProblem(null);
+    setIsPast(false);
+    dispatch({ type: "useProvider", provider });
   };
 
   const signUp = async () => {
@@ -232,7 +257,7 @@ export function SignInDialog({ close, props }: { close: () => void; props: unkno
             {options.reason ??
               "Lydie Cloud keeps your notes on all your devices and lets you write with your team."}
           </p>
-          {state.pending === "google" ? (
+          {state.pending === "google" || state.pending === "apple" ? (
             <div className="flex items-center justify-between gap-3 rounded-lg bg-gray-950/3 px-3 py-2.5 text-sm text-gray-700">
               <span>Continue in your browser…</span>
               <Button variant="ghost" size="xs" onPress={() => api.cancelSignInWith()}>
@@ -240,20 +265,24 @@ export function SignInDialog({ close, props }: { close: () => void; props: unkno
               </Button>
             </div>
           ) : (
-            <Button
-              variant="secondary"
-              size="sm"
-              className="w-full gap-2"
-              isDisabled={pending}
-              onPress={() => {
-                setProblem(null);
-                setIsPast(false);
-                dispatch({ type: "useProvider", provider: "google" });
-              }}
-            >
-              <GoogleIcon className="size-4 shrink-0" />
-              Continue with Google
-            </Button>
+            <div className="flex flex-col gap-2">
+              <Button
+                variant="secondary"
+                className="w-full gap-2"
+                isDisabled={pending}
+                onPress={() => continueWith("google")}
+              >
+                <GoogleIcon className="size-4 shrink-0" />
+                Continue with Google
+              </Button>
+              {offersApple && state.providers.includes("apple") && (
+                <AppleButton
+                  className="w-full"
+                  isDisabled={pending}
+                  onPress={() => continueWith("apple")}
+                />
+              )}
+            </div>
           )}
           <div className="flex items-center gap-2 text-xs text-gray-400" aria-hidden>
             <span className="h-px grow bg-gray-950/8" />

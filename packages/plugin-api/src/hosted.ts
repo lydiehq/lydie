@@ -147,15 +147,15 @@ export type HostedApiError = Error & {
 };
 
 // Identity providers the hosted service can sign in with.
-export type AuthProvider = "google";
+export type AuthProvider = "google" | "apple";
 
 // What to do once a sign-in completes: carry this window's notes over, or nothing.
 export type SignInFollowUp = "handoff" | null;
 
 // Two-step verification of the signed-in account (an authenticator app plus backup codes). It
-// applies to password sign-ins; Google sign-in relies on the Google account.
+// applies to password sign-ins; a provider's relies on the account there.
 export type TwoFactorApi = {
-  // Whether the account has a password (one that only signs in with Google has none).
+  // Whether the account has a password (one that only signs in with a provider has none).
   hasPassword(): Promise<boolean>;
   // Starts the setup: the otpauth:// link for the app and new backup codes. Two-step verification
   // is on once `confirm` gets a code from the app. Rejects with code INVALID_PASSWORD.
@@ -205,6 +205,10 @@ export type AccountApi = {
     provider: AuthProvider,
     options?: { then?: SignInFollowUp; at?: string | null },
   ): Promise<AccountUser>;
+  // The providers the server says it signs in with; empty when it does not say. Never rejects.
+  signInProviders(): Promise<AuthProvider[]>;
+  // How the signed-in account can sign in: "credential" (a password), "google", "apple".
+  signInMethods(): Promise<string[]>;
   // Stops waiting for a provider sign-in started from this window (desktop, and a framed web app
   // whose sign-in went on in a new tab; a no-op elsewhere).
   cancelSignInWith(): void;

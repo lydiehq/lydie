@@ -10,6 +10,8 @@ import type {
 
 import type { Hand, Reading, Seen } from "./replay.ts";
 
+const NAMES = { google: "Continue with Google", apple: "Continue with Apple" };
+
 const dialogs = ({ page }: Hand) => ({
   password: page.getByRole("dialog", { name: "Sign in", exact: true }),
   code: page.getByRole("dialog", { name: "Two-step verification" }),
@@ -33,9 +35,7 @@ export const signIn: Reading<SignInState, SignInAction, SignInEffect> = {
     const off = state.pending !== null;
     switch (action.type) {
       case "useProvider": {
-        if (action.provider !== "google") return "absent";
-        const google = password.getByRole("button", { name: "Continue with Google" });
-        await hand.press(google, off);
+        await hand.press(password.getByRole("button", { name: NAMES[action.provider] }), off);
         return;
       }
       case "signIn":
@@ -72,8 +72,16 @@ export const signIn: Reading<SignInState, SignInAction, SignInEffect> = {
     seen.want((await code.count()) === (isPassword ? 0 : 1), `the code at ${state.step}`);
     if (seen.wrong.length > 0) return;
     if (isPassword) {
-      const google = password.getByRole("button", { name: "Continue with Google" });
-      seen.want((await google.isDisabled()) === (state.pending !== null), "whether Google is off");
+      for (const [provider, name] of Object.entries(NAMES)) {
+        const button = password.getByRole("button", { name });
+        const isOffered = (state.providers as string[]).includes(provider);
+        seen.want((await button.count()) === (isOffered ? 1 : 0), `whether it is there: ${name}`);
+        if (!isOffered || (await button.count()) === 0) continue;
+        seen.want(
+          (await button.isDisabled()) === (state.pending !== null),
+          `whether it is off: ${name}`,
+        );
+      }
       if (state.email) {
         const email = password.getByRole("textbox", { name: /^Email/ });
         seen.same("the email", await email.inputValue(), state.email);
