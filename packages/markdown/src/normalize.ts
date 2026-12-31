@@ -318,19 +318,27 @@ function trimMarkEdges(input: Piece[]): Piece[] {
     const out: Piece[] = [];
     for (let i = 0; i < pieces.length; i++) {
       const p = pieces[i]!;
-      if (!p.node.isText || p.marks.some((m) => m.type === schema.marks.code)) {
+      const isBreak = p.node.type === schema.nodes.hardBreak;
+      if ((!p.node.isText && !isBreak) || p.marks.some((m) => m.type === schema.marks.code)) {
         out.push(p);
         continue;
       }
       const prev = pieces[i - 1];
       const next = pieces[i + 1];
-      const text = p.node.text!;
+      const text = p.node.text ?? "";
       const opening = p.marks.filter(
         (m) => WS_MARKS.has(m.type.name) && !prev?.marks.some((x) => x.eq(m)),
       );
       const closing = p.marks.filter(
         (m) => WS_MARKS.has(m.type.name) && !next?.marks.some((x) => x.eq(m)),
       );
+      // A space or a line break is at both edges at once.
+      if (isBreak || !text.trim()) {
+        const marks = p.marks.filter((m) => !opening.includes(m) && !closing.includes(m));
+        if (marks.length < p.marks.length) changed = true;
+        out.push({ node: p.node.mark(marks), marks });
+        continue;
+      }
       const lead = /^\s+/.exec(text)?.[0] ?? "";
       const trail = text.length > lead.length ? (/\s+$/.exec(text)?.[0] ?? "") : "";
       if ((lead && opening.length) || (trail && closing.length)) {

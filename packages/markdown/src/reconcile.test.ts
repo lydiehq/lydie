@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
 import { Fragment, Slice } from "prosemirror-model";
-import type { Node } from "prosemirror-model";
+import type { Mark, Node } from "prosemirror-model";
 import { Transform } from "prosemirror-transform";
 
 import { plainText } from "./extract";
+import { serialize } from "./index";
 import { merge3 } from "./merge";
 import { fingerprint, normalizeForMarkdown } from "./normalize";
 import { parse } from "./parse";
@@ -342,4 +343,34 @@ describe("reconcile fuzz", () => {
     console.log(`reconcile fuzz: ${clean} clean merges, ${conflicts} conflicts, 0 lost edits`);
     expect(clean).toBeGreaterThan(500);
   });
+});
+
+const { bold, italic } = schema.marks;
+const words = (text: string, ...marks: Mark[]) => schema.text(text, marks);
+const lineBreak = (...marks: Mark[]) => schema.nodes.hardBreak.create(null, null, marks);
+const written = (...content: Node[]) => {
+  const doc = schema.node("doc", null, [schema.node("paragraph", null, content)]);
+  const source = serialize(doc);
+  return { source, isRead: parse(source).doc.eq(normalizeForMarkdown(doc)) };
+};
+
+test.each([
+  [
+    "a soft break",
+    [words("one "), words("here\n", bold.create()), words("on")],
+    "one **here**\non\n",
+  ],
+  ["one it begins with", [words("one"), words("\nhere", bold.create())], "one\n**here**\n"],
+  [
+    "a hard break",
+    [words("here", bold.create()), lineBreak(bold.create()), words("on")],
+    "**here**\\\non\n",
+  ],
+  [
+    "one of two marks",
+    [words("here\n", bold.create(), italic.create()), words("x", italic.create())],
+    "***here**\nx*\n",
+  ],
+])("bold that ends at %s stays bold", (_name, content, source) => {
+  expect(written(...content)).toEqual({ source, isRead: true });
 });
