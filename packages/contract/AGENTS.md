@@ -272,7 +272,7 @@ contract only stores it: what a connector does is client code, and settings are 
 collection a plugin shows through a page of its own (Tasks, Clips; LYD-712). The plugin finds it
 by this, never by its title, and reads properties through `roles` (role → property id), so
 everything can be renamed. `database.ensureOwned({ workspaceId, owner, plan })` finds it or makes
-it from an `OwnedPlan` (`database/owned.ts`) with ids derived from the workspace (`ownedId`), adds
+it from an `OwnedPlan` (`database/owned.ts`) with ids derived from the workspace and the person (`ownedId`), adds
 back a planned property a role has lost, and returns one in the trash as `trashed` without making
 a second. `database.setOwner` binds, rebinds or releases. While owned, a property a role names
 cannot be deleted or change type and the collection cannot be turned back into a page

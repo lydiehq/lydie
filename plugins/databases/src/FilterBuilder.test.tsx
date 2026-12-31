@@ -1,5 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 
+import { BackendProvider } from "@lydie/plugin-api";
+import type { Backend } from "@lydie/plugin-api";
 import type {
   DatabaseProperty,
   FilterCondition,
@@ -15,7 +17,23 @@ afterEach(cleanup);
 
 const property = (id: string, type: DatabaseProperty["type"]) =>
   ({ id, name: id, key: id, type, config: {} }) as DatabaseProperty;
-const properties = [property("Name", "text"), property("Points", "number")];
+const properties = [
+  property("Name", "text"),
+  property("Points", "number"),
+  property("Owner", "person"),
+  property("Files", "files"),
+  { ...property("Late", "formula"), config: { expression: "Points > 3" } },
+];
+
+const members = {
+  data: [{ userId: "u2", userName: "Anna" }],
+  isLoading: false,
+  error: undefined,
+};
+const backend = {
+  info: { mode: "synced", workspaceId: "ws", userId: "u1" },
+  live: () => ({ key: "members", getSnapshot: () => members, subscribe: () => () => {} }),
+} as unknown as Backend;
 
 const condition = (
   propertyId: string,
@@ -43,7 +61,11 @@ function setup(initial: FilterNode | null) {
       />
     );
   }
-  render(<View />);
+  render(
+    <BackendProvider backend={backend}>
+      <View />
+    </BackendProvider>,
+  );
   return applied;
 }
 
@@ -75,6 +97,30 @@ test("a range of numbers takes both ends, written as in a cell", () => {
   type("To", "many");
   expect(screen.getByLabelText("To").getAttribute("aria-invalid")).toBe("true");
   expect(applied).toHaveLength(2);
+});
+
+// No layout here: what wraps is the parts of the condition, and the button is not among them.
+test("the remove button stays beside a condition that wraps", () => {
+  setup(group("and", condition("Points", "between", [1, 2])));
+  const wrapping = screen.getByLabelText("To").closest(".flex-wrap")!;
+  expect(wrapping).not.toBeNull();
+  expect(wrapping.contains(screen.getByRole("button", { name: "Remove filter" }))).toBe(false);
+});
+
+test("a person is picked by name and kept by id", () => {
+  const applied = setup(group("and", condition("Owner", "contains", { me: true })));
+  fireEvent.click(screen.getByRole("button", { name: "Value: Me" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Anna" }));
+  expect(applied).toEqual([group("and", condition("Owner", "contains", "u2"))]);
+  expect(screen.getByRole("button", { name: "Value: Anna", hidden: true })).toBeTruthy();
+});
+
+test("a formula that gives a checkbox is filtered as one, files only by whether there are any", () => {
+  setup(group("and", condition("Late", "eq", true), condition("Files", "isEmpty", null)));
+  const said = screen.getAllByTestId("filter-condition").map((el) => el.textContent);
+  expect(said[0]).toContain("Checked");
+  expect(said[1]).toContain("is empty");
+  expect(screen.getAllByLabelText("Value")).toHaveLength(1);
 });
 
 test("a group of excluded conditions does not read as one that has to hold", () => {

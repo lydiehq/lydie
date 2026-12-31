@@ -416,3 +416,9 @@ export function parseActorRef(ref: ActorRef): Actor {
   }
   return { type: "user", id: ref };
 }
+
+// The person behind an actor: an agent acts for one; the system for nobody.
+export function personBehind(actor: Actor): string | null {
+  if (actor.type === "user") return actor.id;
+  return actor.type === "agent" ? actor.onBehalfOf : null;
+}

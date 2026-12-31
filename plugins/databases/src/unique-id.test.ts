@@ -28,6 +28,6 @@ describe("uniqueId in views", () => {
 
   test("a new page never gets an id from the filter", () => {
     const filter: FilterNode = { type: "condition", propertyId: ID, op: "eq", value: 4 };
-    expect(impliedValues(filter, [issueId], null)).toEqual({});
+    expect(impliedValues(filter, [issueId], { me: null, now: 0, today: "1970-01-01" })).toEqual({});
   });
 });

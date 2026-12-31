@@ -2,6 +2,7 @@
 // it.
 import { intentCase, schemaOf } from "./generate-intents";
 import type { PlumeCase, PlumeOp } from "./intents";
+import { JOINED, TYPED } from "./peer";
 import type { PeerEdit } from "./peer";
 import { mixSeed, Random } from "./random";
 import type { Json } from "./runner";
@@ -20,9 +21,44 @@ function emptiedContainer(random: Random): PlumeOp[] {
   ];
 }
 
+// A caret between two characters that someone else makes one of: it is not to be left inside. The session sees to that
+// for their change; where an undo puts the caret back, only the binding does.
+export function joinedCase(seed: number): PlumeCase {
+  const random = new Random(mixSeed(seed, 8));
+  const { words, caret } = random.pick(JOINED);
+  const before = random.pick(["", "a", "see "]);
+  const line: Json = {
+    type: "paragraph",
+    content: [{ type: "text", text: before + words + random.pick(["", " end"]) }],
+  };
+  const list: Json = { type: "bulletList", content: [{ type: "listItem", content: [line] }] };
+  const at = before.length + caret;
+  const key = (name: string): PlumeOp => ({ do: "intent", intent: { type: "key", key: name } });
+  const isUndone = random.chance(0.75);
+  const anchor = !isUndone && random.chance(0.3) ? 0 : at;
+  return {
+    definition: random.pick(["standard", "lydie", "hosted", "hosted commented"]),
+    doc: {
+      type: "doc",
+      content: [random.pick([line, list, { type: "blockquote", content: [line] }])],
+    },
+    open: { mac: true },
+    ops: [
+      { do: "select", anchor: [0, anchor], head: [0, at] },
+      ...(isUndone ? [{ do: "type", text: TYPED } satisfies PlumeOp] : []),
+      { do: "peer", edit: "join", seed: 0 },
+      { do: "deliver", to: "phone" },
+      ...(isUndone ? [key("Mod-z")] : []),
+      random.pick<PlumeOp>([{ do: "type", text: "x" }, key("Backspace")]),
+    ],
+    shared: { client: random.pick([5, 4_000_000_000]), focused: true },
+  };
+}
+
 // Something is selected on a small page, others change what is around it, and it is used: a random walk on a page of
 // any size seldom has the two meet.
 export function heldCase(seed: number): PlumeCase {
+  if (new Random(mixSeed(seed, 9)).chance(0.05)) return joinedCase(seed);
   const random = new Random(mixSeed(seed, 6));
   const definition = random.pick(["standard", "lydie", "hosted", "hosted commented"]);
   const { nodes } = schemaOf(definition);

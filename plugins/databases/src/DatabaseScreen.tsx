@@ -84,15 +84,13 @@ export function DatabaseScreen({
     // The query takes the saved view by id and the personal changes (and search) over it.
     const uniqueIds = definition.properties.filter((p) => p.type === "uniqueId");
     const filter = withSearch(view.config.filter, title?.id ?? null, search, uniqueIds);
-    const config: NonNullable<DatabaseViewParams["view"]>["config"] = { ...overlay };
-    if (filter !== view.config.filter) config.filter = filter;
-    const { subGroupBy } = queriedGroups(view, true);
-    if (subGroupBy !== view.config.subGroupBy) config.subGroupBy = subGroupBy;
-    return {
-      ...base,
-      viewId: view.id,
-      ...(Object.keys(config).length > 0 ? { view: { config } } : {}),
+    // The groups are always said: a result is only drawn in the groups it was asked for.
+    const config: NonNullable<DatabaseViewParams["view"]>["config"] = {
+      ...overlay,
+      ...queriedGroups(view, true),
     };
+    if (filter !== view.config.filter) config.filter = filter;
+    return { ...base, viewId: view.id, view: { config } };
   })();
 
   // Any view as this device shows it (its personal changes, not the search).

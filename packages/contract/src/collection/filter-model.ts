@@ -3,16 +3,16 @@
 // each change into one `database.updateView`.
 import { operatorsFor } from "../database/index.ts";
 import type {
-  DatabaseProperty,
   FilterCondition,
   FilterGroup,
   FilterNode,
   FilterOp,
   FilterScalar,
+  FilterType,
   FilterValue,
-  PropertyType,
   RelativeDate,
 } from "../database/index.ts";
+import { parseBooleanText } from "./parse.ts";
 
 export type Path = readonly number[];
 
@@ -166,8 +166,8 @@ export function countConditions(node: FilterNode | null | undefined): number {
 }
 
 // A new condition on a property: its first operator and a neutral value.
-export function defaultCondition(property: { id: string; type: PropertyType }): FilterCondition {
-  const op = operatorsFor(property.type)[0] ?? "eq";
+export function defaultCondition(property: { id: string; type: FilterType }): FilterCondition {
+  const op = filterOps(property.type)[0] ?? "eq";
   if (property.type === "checkbox")
     return { type: "condition", propertyId: property.id, op, value: true };
   if (op === "isEmpty" || op === "isNotEmpty")
@@ -177,9 +177,9 @@ export function defaultCondition(property: { id: string; type: PropertyType }): 
 
 // How a condition's value is picked; "presence": only whether there is one.
 export type FilterKind =
-  "options" | "people" | "checkbox" | "date" | "text" | "number" | "presence";
+  "options" | "people" | "pages" | "checkbox" | "date" | "text" | "number" | "presence";
 
-export function filterKind(type: PropertyType): FilterKind {
+export function filterKind(type: FilterType): FilterKind {
   switch (type) {
     case "select":
     case "status":
@@ -189,27 +189,44 @@ export function filterKind(type: PropertyType): FilterKind {
     case "createdBy":
     case "updatedBy":
       return "people";
+    case "relation":
+      return "pages";
     case "checkbox":
       return "checkbox";
     case "date":
     case "createdTime":
     case "updatedTime":
       return "date";
-    case "title":
-    case "text":
-    case "url":
-    case "email":
-    case "phone":
-      return "text";
     case "number":
     case "uniqueId":
       return "number";
-    default:
+    case "files":
+    case "button":
       return "presence";
+    default:
+      return "text";
   }
 }
 
-export function defaultValue(type: PropertyType, op: FilterOp): FilterValue {
+// The operators a filter offers: those of the type that its kind has a value for.
+export function filterOps(type: FilterType): readonly FilterOp[] {
+  const ops = operatorsFor(type);
+  return filterKind(type) === "presence" ? ops.filter((op) => !needsValue(op)) : ops;
+}
+
+// A checkbox's value, also as typed ("no").
+export const isUnchecked = (value: unknown): boolean =>
+  value !== undefined && value !== null && parseBooleanText(String(value)) === false;
+
+const sameValue = (a: FilterScalar, b: FilterScalar) => JSON.stringify(a) === JSON.stringify(b);
+
+export const hasValue = (values: readonly FilterScalar[], value: FilterScalar) =>
+  values.some((each) => sameValue(each, value));
+
+export const toggledValue = (values: readonly FilterScalar[], value: FilterScalar) =>
+  hasValue(values, value) ? values.filter((each) => !sameValue(each, value)) : [...values, value];
+
+export function defaultValue(type: FilterType, op: FilterOp): FilterValue {
   const kind = filterKind(type);
   switch (arityOf(op)) {
     case "none":
@@ -225,11 +242,11 @@ export function defaultValue(type: PropertyType, op: FilterOp): FilterValue {
   }
 }
 
-const DATE_TYPES = new Set<PropertyType>(["date", "createdTime", "updatedTime"]);
-const LIST_TYPES = new Set<PropertyType>(["multiSelect", "person", "relation", "files"]);
+const DATE_TYPES = new Set<FilterType>(["date", "createdTime", "updatedTime"]);
+const LIST_TYPES = new Set<FilterType>(["multiSelect", "person", "relation", "files"]);
 
 // How an operator reads for a property type (dates read before/after, lists contain).
-export function opLabel(op: FilterOp, type: PropertyType): string {
+export function opLabel(op: FilterOp, type: FilterType): string {
   const date = DATE_TYPES.has(type);
   switch (op) {
     case "eq":

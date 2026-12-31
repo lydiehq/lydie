@@ -1,4 +1,4 @@
-import { findScore } from "@lydie/plugin-api";
+import { compareNames, findScore } from "@lydie/plugin-api";
 import type { FindCandidate } from "@lydie/plugin-api";
 
 export type Usage = Record<string, { count: number; last: number }>;
@@ -56,7 +56,7 @@ export function rank(
     // Heavy recent use can lift a substring match above a prefix match of an unused document.
     scored.push({ c, score: s + 250 * frecency(usage[c.id], now) });
   }
-  scored.sort((a, b) => b.score - a.score || a.c.title.localeCompare(b.c.title));
+  scored.sort((a, b) => b.score - a.score || compareNames(a.c.title, b.c.title));
   return scored.slice(0, limit).map((x) => x.c);
 }
 

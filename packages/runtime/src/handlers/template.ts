@@ -1,11 +1,10 @@
 // template.install (LYD-502): a template's pages written through ordinary operations, as steps of
 // one composite, so it is one undo step, lands the same in a folder, this browser's database or
 // the core, and each step is logged with the ids it made (a replay does not need the template).
-import { isUuid, LydieError } from "@lydie/contract";
+import { isUuid, linkKey, LydieError } from "@lydie/contract";
 import type { DatabaseDefinition, Operations, TemplateBundle, TemplatePage } from "@lydie/contract";
 
 import type { Handlers } from "../runtime.ts";
-import { linkKey } from "../text.ts";
 import { requireLive } from "./doc.ts";
 
 export const templateHandlers: Handlers<Operations> = {

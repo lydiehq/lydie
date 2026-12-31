@@ -463,6 +463,7 @@ pageRowViewParams(definition, { id }) → DatabaseViewParams   // the view a pag
   // (computed values: relation titles, rollups, formulas) is read from: the properties panel's,
   // and what prefetchDoc starts
 useMembers() → Map<userId, WorkspaceMemberRow>
+personLabel(type, ref, members), useGroupLabel() → (key, property, label?)   // who a cell or a group names
 PropertyEditor({ property: PropertyLike, value, related?, initialText?, rowId?, onChange(value),
   onClose("commit" | "cancel" | "tab" | "shiftTab") })   // per-type editors, shared by every plugin
   // (the relation picker offers only the pages `relation.filter` matches, with "Show all"; the
@@ -497,7 +498,7 @@ PropertyLike { id, name, type, key, config, databaseId? }; rowValue(property, ro
 // parseExpression, ExpressionError, tryParseExpression, isStoredType, isUuid, normalizeId, COLORS, PROPERTY_TYPES,
 // VIEW_TYPES, ROLLUP_FUNCTIONS, SUMMARY_FUNCTIONS, LIST_TYPES, STORED_TYPES + database entity types,
 // CAPTURE_TYPES, CAPTURE_FIELDS, clipProperty (web clips a collection takes: ClipRule)
-// for a collection a plugin owns: sameOwner, ownedId, statusGroupOf, TASKS_OWNER, TASKS_PLAN
+// for a collection a plugin owns: sameOwner, ownedBy, ownedId, statusGroupOf, TASKS_OWNER, TASKS_PLAN
 ```
 
 ## Adding a feature as a plugin
@@ -606,13 +607,14 @@ table; boards and lists can share its selection and keyboard model). Plain TypeS
 co-located tests, plus one React hook.
 
 ```ts
-createGridStore() → GridStore { getState, subscribe, dispatch(GridEvent), setLayout(geometry, order, scroll),
+createGridStore() → GridStore { getState, subscribe, dispatch(GridEvent), setLayout(geometry, order, columns, scroll),
   scrolled(scroll) /* moves the rendered window only when it changes */, revealTarget(cell, scroll) }
 useStoreSelector(store, selector, isEqual?)   // re-renders only when the selected slice changes
 reduce(state, event)   // modes: idle | selecting | editing | filling | resizing | rowDragging | columnDragging;
                        // selection { anchor, focus }; rows (picked ids + anchor); escape unwinds one step.
                        // Edits, drags, the selection and the pick anchor hold rows (`RowRef`: id + group);
-                       // "layout" (the rows now shown) moves their indexes, and ends them when a row is gone
+                       // "layout" (the rows and columns now shown) moves their
+                       // indexes, and ends them when the row, or the column being edited, is gone
 keyCommand(key, state, { page, editable, checkbox, isBlank }) → GridCommand | null   // select, edit,
   // toggle, open, peek, clear, toggleRow (X), selectAllRows (Mod+A), escape, filter (Shift+F),
   // fill { source, target } (Mod+D down / Mod+R right), ignore (Mod+D/R with nothing to copy:

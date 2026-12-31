@@ -11,9 +11,11 @@ import { Portal, useApp, useBackend, useOps, useTab } from "@lydie/plugin-api";
 import {
   activeSorts,
   allColumns,
+  allPagesView,
   dataWindow,
   EditorPopover,
   FIRST_WINDOW,
+  groupsSpanYears,
   isEditableType,
   isEmptyValue,
   movedColumns,
@@ -210,6 +212,8 @@ export function TableView({ flow = false }: { flow?: boolean }) {
   const [columns, setColumns] = useState(shown);
   if (shown !== columns && !sameColumns(shown, columns)) setColumns(shown);
 
+  const columnIds = columns.map((c) => c.property.id);
+
   const grouped = view.config.groupBy !== null;
   const groupProperty = definition.properties.find((p) => p.id === view.config.groupBy?.propertyId);
   const manual = activeSorts(view.config, definition.properties).length === 0;
@@ -220,6 +224,10 @@ export function TableView({ flow = false }: { flow?: boolean }) {
   const items = shape.pending
     ? placeholderItems(PLACEHOLDERS)
     : tableItems(shape.total, shape.groups, grouped, view.config.groupBy?.collapsed ?? []);
+  const spansYears = groupsSpanYears(
+    groupProperty,
+    shape.groups.map((g) => g.key),
+  );
   const rowItems: RowItem[] = [];
   items.forEach((item, itemIndex) => {
     if (item.kind === "row")
@@ -319,10 +327,10 @@ export function TableView({ flow = false }: { flow?: boolean }) {
 
   useLayoutEffect(() => {
     const wasEditing = isEditing(store.getState());
-    store.setLayout(geometry, order, readScroll());
+    store.setLayout(geometry, order, columnIds, readScroll());
     if (wasEditing && !isEditing(store.getState())) refocusGrid();
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- these read refs only
-  }, [store, geometry, order]);
+  }, [store, geometry, order, columnIds]);
 
   // At most one window update per frame, in the frame's animation callbacks (rendering inside
   // every scroll event measured slower: p95 frame 21 ms against 17 ms).
@@ -497,7 +505,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
       for (let offset = 0; offset < 20_000; offset += 1000) {
         const page = await backend.query("database.view", {
           databaseId: target,
-          view: { config: { filter: null, groupBy: null, subGroupBy: null } },
+          view: allPagesView(),
           window: { offset, limit: 1000 },
         });
         const rows = page.filter((i) => i.kind === "row");
@@ -585,7 +593,8 @@ export function TableView({ flow = false }: { flow?: boolean }) {
   useEffect(() => () => cancelAnimationFrame(editFrame.current), []);
 
   // Delete/Backspace: the range's editable cells (or the active column of every picked page).
-  async function clearRange(selection: GridSelection) {
+  // `read`: the range's rows, when a cut has them: read again, other pages could stand there.
+  async function clearRange(selection: GridSelection, read?: readonly (ViewRow | undefined)[]) {
     const rect = rectOf(selection);
     const unset = columns
       .slice(rect.left, rect.right + 1)
@@ -602,7 +611,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
       );
       return;
     }
-    const rows = await rowsBetween(rect.top, rect.bottom);
+    const rows = read ?? (await rowsBetween(rect.top, rect.bottom));
     const updates = rows.flatMap((row) => (row ? [{ rowId: row.id, unset }] : []));
     if (updates.length)
       await ops.database.setValues({ databaseId, updates }, { label: "Clear cells" });
@@ -676,7 +685,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
     if (definition.properties.some((p) => p.type !== "title")) return false;
     const any = await backend.query("database.view", {
       databaseId,
-      view: { config: { filter: null, groupBy: null, subGroupBy: null } },
+      view: allPagesView(),
       window: { offset: 0, limit: 1 },
     });
     if (any.some((item) => item.kind === "row")) return false;
@@ -939,25 +948,26 @@ export function TableView({ flow = false }: { flow?: boolean }) {
     const rect = rectOf(selection);
     const loaded: (ViewRow | undefined)[] = [];
     for (let r = rect.top; r <= rect.bottom; r++) loaded.push(rowAt(r));
-    const clear = () => (cut ? clearRange(selection) : undefined);
+    const clear = (rows: readonly (ViewRow | undefined)[]) =>
+      cut ? clearRange(selection, rows) : undefined;
     if (loaded.every(Boolean)) {
       const matrix = matrixOf(rect, loaded);
       event.clipboardData.setData("text/plain", toTsv(matrix));
       event.clipboardData.setData("text/html", toHtmlTable(matrix));
-      void clear()?.catch(failed);
+      void clear(loaded)?.catch(failed);
     } else {
       void rowsBetween(rect.top, rect.bottom)
-        .then((rows) => {
+        .then(async (rows) => {
           const matrix = matrixOf(rect, rows);
-          return navigator.clipboard.write([
+          await navigator.clipboard.write([
             new ClipboardItem({
               "text/plain": new Blob([toTsv(matrix)], { type: "text/plain" }),
               "text/html": new Blob([toHtmlTable(matrix)], { type: "text/html" }),
             }),
           ]);
+          // Not before: the browser can refuse the clipboard, and the cells would be nowhere.
+          return clear(rows);
         })
-        // Not before: the browser can refuse the clipboard, and the cells would be nowhere.
-        .then(clear)
         .catch(failed);
     }
   };
@@ -1366,6 +1376,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
             manual={manual || grouped}
             peekedId={peekedId}
             groupProperty={groupProperty}
+            spansYears={spansYears}
             onAdd={async (group) => {
               const id = await ctx.createRow(group === undefined ? {} : { group });
               setPendingEdit({
@@ -1491,6 +1502,7 @@ type BodyProps = {
   manual: boolean;
   peekedId: string | null;
   groupProperty: DatabaseProperty | undefined;
+  spansYears: boolean;
   onAdd: (group: GroupKey | undefined) => void;
 };
 
@@ -1509,6 +1521,7 @@ function Body({
   manual,
   peekedId,
   groupProperty,
+  spansYears,
   onAdd,
 }: BodyProps) {
   const viewport = useStoreSelector(store, (s) => s.viewport);
@@ -1530,6 +1543,7 @@ function Body({
           top={top}
           height={geometry.rowHeight}
           groupProperty={groupProperty}
+          spansYears={spansYears}
           onAdd={onAdd}
         />,
       );
@@ -1562,6 +1576,8 @@ function Body({
   return out;
 }
 
+const NOWHERE = { row: null, col: null };
+
 // The one editor, over the active cell while editing (the shared PropertyEditor).
 function CellEditor({
   store,
@@ -1581,13 +1597,13 @@ function CellEditor({
   onClose: (reason: EditorCloseReason) => void;
 }) {
   const mode = useStoreSelector(store, (s) => s.mode);
-  const at = mode.kind === "editing" ? mode.cell.row : null;
-  // A popover follows its anchor on a window resize only, not when the anchor's row moves.
+  const { row: atRow, col: atCol } = mode.kind === "editing" ? mode.cell : NOWHERE;
+  // A popover follows its anchor on a window resize only, not when the anchor's cell moves.
   useLayoutEffect(() => {
-    if (at !== null) window.dispatchEvent(new Event("resize"));
-  }, [at]);
+    if (atRow !== null) window.dispatchEvent(new Event("resize"));
+  }, [atRow, atCol]);
   if (mode.kind !== "editing") return null;
-  const column = columns[mode.cell.col];
+  const column = columns.find((c) => c.property.id === mode.column);
   const row = rowById(mode.ref.id);
   if (!column || !row) return null;
   return (

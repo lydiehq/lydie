@@ -5,10 +5,12 @@ import type { Backend, DatabaseViewItem, HostBridge, LiveState } from "@lydie/pl
 import type {
   DatabaseDefinition,
   DatabaseView,
+  DatabaseViewParams,
   ViewGroup,
   ViewRow,
 } from "@lydie/plugin-api/databases";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { ComponentType } from "react";
 
 import { ViewProvider } from "./context.tsx";
 import { ListView } from "./ListView.tsx";
@@ -151,11 +153,19 @@ function collection(initial: number, inClosed?: number) {
   };
 }
 
-function show(backend: Backend, View: () => React.ReactNode, shown = view) {
+type Store = (key: string, value: unknown) => void;
+
+function page(
+  backend: Backend,
+  View: ComponentType,
+  shown = view,
+  store: Store = () => {},
+  params: DatabaseViewParams = { databaseId: "db", viewId: "v" },
+) {
   const host = {
     app: {
       backend,
-      storage: { get: () => null, set() {} },
+      storage: { get: () => null, set: store },
       historyScope: () => "default",
       notify() {},
       href: (path: string) => path,
@@ -166,7 +176,7 @@ function show(backend: Backend, View: () => React.ReactNode, shown = view) {
     contributions: { list: () => NONE, subscribe: () => () => {} },
     tabs: { get: () => null, subscribe: () => () => {}, setState() {} },
   } as unknown as HostBridge;
-  return render(
+  return (
     <BackendProvider backend={backend}>
       <HostProvider host={host}>
         <ViewProvider
@@ -175,16 +185,19 @@ function show(backend: Backend, View: () => React.ReactNode, shown = view) {
           view={shown}
           overlay={{}}
           overlayKey="overlay"
-          params={{ databaseId: "db", viewId: "v" }}
+          params={params}
           compact={false}
           fullWidth={false}
         >
           <View />
         </ViewProvider>
       </HostProvider>
-    </BackendProvider>,
+    </BackendProvider>
   );
 }
+
+const show = (backend: Backend, View: ComponentType, shown = view, store?: Store) =>
+  render(page(backend, View, shown, store));
 
 afterEach(cleanup);
 
@@ -248,4 +261,79 @@ for (const [name, View] of [
     await resize(53, 3);
     expect(screen.getByText("Page 3")).toBeTruthy();
     expect(screen.queryByText("Page 600")).toBeNull();
+  });
+
+test("a group closed in the table opens again in the list", async () => {
+  const { backend } = collection(5, 2);
+  const stored: unknown[] = [];
+  show(
+    backend,
+    () => <ListView />,
+    grouped,
+    (_, value) => stored.push(value),
+  );
+  await frames();
+  fireEvent.click(screen.getByRole("button", { expanded: false }));
+  expect(stored.at(-1)).toMatchObject({ groupBy: { collapsed: [] } });
+});
+
+// Two views of one collection: grouped, where page 0 is in both groups, and one that has only page
+// 2, whose answer waits for `answer`.
+function twoViews() {
+  const items = (rows: number[], groups: ViewGroup[]): DatabaseViewItem[] => [
+    ...rows.map((i, at) => ({ kind: "row", key: `${at}`, row: row(i) }) as const),
+    ...groups.map((group) => ({ kind: "group", key: `${group.key}`, group }) as const),
+    { kind: "meta", key: "meta", total: rows.length, offset: 0, viewType: "table" },
+  ];
+  const loaded = (data: DatabaseViewItem[]) => ({ data, isLoading: false, error: undefined });
+  const groups = [
+    { key: "a", subKey: null, count: 2, start: 0 },
+    { key: "b", subKey: null, count: 1, start: 2 },
+  ];
+  const states: Record<string, LiveState<DatabaseViewItem>> = {
+    none: loaded([]),
+    v: loaded(items([0, 1, 0], groups)),
+    w: { data: NONE, isLoading: true, error: undefined },
+  };
+  const listeners = new Set<() => void>();
+  const backend = {
+    info: { mode: "local", workspaceId: "ws", persistent: true },
+    live: (name: string, params: DatabaseViewParams) => ({
+      key: JSON.stringify([name, params]),
+      getSnapshot: () => states[name === "database.view" ? params.viewId! : "none"],
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => void listeners.delete(listener);
+      },
+    }),
+  } as unknown as Backend;
+  const answer = () => {
+    states.w = loaded(items([2], []));
+    for (const listener of [...listeners]) listener();
+  };
+  return { backend, answer };
+}
+
+for (const [name, View] of [
+  ["table", TableView],
+  ["list", ListView],
+] as const)
+  test(`a ${name} left for one without groups leaves none of its pages behind`, async () => {
+    const { backend, answer } = twoViews();
+    const byTitle = {
+      ...view,
+      config: { ...view.config, groupBy: { propertyId: "title" } },
+    } as unknown as DatabaseView;
+    const { rerender, container } = show(backend, View, byTitle);
+    await frames();
+    expect(screen.getAllByText("Page 0")).toHaveLength(2);
+
+    rerender(page(backend, View, view, undefined, { databaseId: "db", viewId: "w" }));
+    await frames();
+    expect(screen.queryByText("Page 0")).toBeNull();
+    expect(container.querySelector("[aria-busy=true]")).not.toBeNull();
+
+    act(answer);
+    await frames();
+    expect(screen.getAllByText(/^Page \d$/).map((el) => el.textContent)).toEqual(["Page 2"]);
   });

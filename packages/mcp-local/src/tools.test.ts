@@ -1,6 +1,6 @@
 // Every tool the server lists, called in process (the SDK's in-memory transport) against a real
 // vault: minimal valid inputs succeed with a well-formed result, bad inputs are tool errors.
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -99,6 +99,30 @@ test("the server names itself, sends the instructions and lists only tools with 
   }
   expect(names).toContain("whoami");
   expect(names).toContain("update_doc");
+});
+
+test("a query that names no time zone goes by the device's days", async () => {
+  const zone = process.env.TZ;
+  cleanups.push(() => {
+    setSystemTime();
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  });
+  process.env.TZ = "Europe/Copenhagen";
+  setSystemTime(new Date("2026-02-28T23:30:00.000Z"));
+  const { out } = await setup();
+  const { database } = await out<{ database: { id: string } }>("create_database", { title: "Log" });
+  const databaseId = database.id;
+  await out("change_database_schema", {
+    databaseId,
+    add: [{ name: "Created", type: "createdTime" }],
+  });
+  await out("write_database_rows", { databaseId, rows: [{ title: "Row" }] });
+  const { groups } = await out<{ groups: { key: string }[] }>("query_database", {
+    databaseId,
+    view: { config: { groupBy: { propertyId: "Created", dateBucket: "day" } } },
+  });
+  expect(groups.map((g) => g.key)).toEqual(["2026-03-01"]);
 });
 
 test("every listed tool runs with a minimal valid input and returns a well-formed result", async () => {

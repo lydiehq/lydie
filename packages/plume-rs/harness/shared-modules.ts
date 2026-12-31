@@ -5,6 +5,7 @@ import { cpSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "nod
 import { dirname, join } from "node:path";
 
 import { edited } from "./edits";
+import { packageDir } from "./package-dir";
 import type { YjsEdit } from "./yjs";
 import { yjsSource } from "./yjs";
 
@@ -38,10 +39,8 @@ const installed = join(dirname(here), "../../plume-yjs");
 const { PLUME_SOURCE } = process.env;
 const yjsPackage = PLUME_SOURCE ? join(PLUME_SOURCE, "../../plume-yjs") : installed;
 const packageOf = (specifier: string, from: string) => {
-  let dir = dirname(Bun.resolveSync(specifier, from));
   const name = specifier.startsWith("@") ? specifier : specifier.split("/")[0]!;
-  while (!dir.endsWith(`node_modules/${name}`)) dir = dirname(dir);
-  return dir;
+  return packageDir(Bun.resolveSync(specifier, from), name);
 };
 
 const fails = (flag: string, what: string) =>
@@ -122,6 +121,7 @@ export async function copyShared(dir: string, edits: SharedEdits): Promise<Share
     symlinkSync(
       packageOf(name === "lib0" ? "lib0/encoding" : name, installed),
       join(modules, name),
+      "junction",
     );
   const web = join(dir, "web.mjs");
   // Without its timers: they never came in the middle of a case, and those of every case so far were kept,

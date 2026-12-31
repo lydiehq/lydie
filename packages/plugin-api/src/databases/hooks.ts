@@ -1,5 +1,5 @@
 import type { DatabaseDefinition, ViewGroup, ViewRow } from "@lydie/contract";
-import { createWindowCache, toWindow } from "@lydie/contract/collection";
+import { canStandIn, createWindowCache, toWindow } from "@lydie/contract/collection";
 import type { ViewWindowState } from "@lydie/contract/collection";
 import { useState, useSyncExternalStore } from "react";
 
@@ -30,7 +30,8 @@ const IDLE_HANDLE: LiveHandle<DatabaseViewItem> = {
 };
 
 // A live window of a database view. When the params change (scrolling to another window, a new
-// filter) the previous result stays until the new one arrives, so nothing flashes empty.
+// filter) the previous result stays until the new one arrives, so nothing flashes empty; not that
+// of another view or other groups (`canStandIn`).
 // Unchanged rows keep their identity across emissions.
 export function useDatabaseView(params: DatabaseViewParams | null): ViewWindowState {
   const backend = useBackend();
@@ -47,8 +48,8 @@ export type ViewRowsState = {
   rows: readonly ViewRow[];
   total: number;
   groups: readonly ViewGroup[];
-  // Nothing to show yet (first load); afterwards the last complete result stays while a new
-  // query loads.
+  // Nothing to show yet; afterwards the last complete result stays while a new query of the same
+  // groups loads.
   isLoading: boolean;
   error: Error | undefined;
 };
@@ -65,8 +66,9 @@ function createRowsCache() {
   let shape: ViewWindowState | null = null;
   let states: readonly LiveState<DatabaseViewItem>[] = [];
   let result = LOADING_ROWS;
-  let ready: ViewRowsState | null = null;
+  let ready: { params: DatabaseViewParams; rows: ViewRowsState } | null = null;
   return (
+    params: DatabaseViewParams,
     nextShape: ViewWindowState,
     handles: readonly LiveHandle<DatabaseViewItem>[],
   ): ViewRowsState => {
@@ -81,7 +83,7 @@ function createRowsCache() {
     states = next;
     const error = nextShape.error ?? next.find((state) => state.error)?.error;
     if (!error && (nextShape.isLoading || next.some((state) => state.isLoading))) {
-      result = ready ?? LOADING_ROWS;
+      result = ready && canStandIn(ready.params, params) ? ready.rows : LOADING_ROWS;
       return result;
     }
     const windows = next.map((state) => toWindow(state, null));
@@ -92,7 +94,7 @@ function createRowsCache() {
       isLoading: false,
       error,
     };
-    if (!error) ready = result;
+    if (!error) ready = { params, rows: result };
     return result;
   };
 }
@@ -121,6 +123,6 @@ export function useViewRows(params: DatabaseViewParams | null): ViewRowsState {
       for (const off of offs) off();
     };
   };
-  const getSnapshot = () => (params ? snapshotOf(shape, handles) : LOADING_ROWS);
+  const getSnapshot = () => (params ? snapshotOf(params, shape, handles) : LOADING_ROWS);
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }

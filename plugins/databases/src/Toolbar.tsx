@@ -10,8 +10,8 @@ import {
   chartKind,
   chartMeasure,
   COLORS,
-  groupEntries,
-  groupLabel,
+  groupChoices,
+  groupsSpanYears,
   heatmapDateProperty,
   MAX_WEEKS,
   measureCandidates,
@@ -22,6 +22,7 @@ import {
   sortable,
   TypeIcon,
   useDatabaseView,
+  useGroupLabel,
   withBucket,
   withColumn,
   withOrder,
@@ -35,6 +36,7 @@ import type {
   GroupBy,
   GroupKey,
   Sort,
+  ViewGroup,
 } from "@lydie/plugin-api/databases";
 import {
   Button,
@@ -378,7 +380,9 @@ function GroupPicker({
   onChange: (value: GroupBy | null) => void;
 }) {
   const property = candidates.find((p) => p.id === value?.propertyId);
-  const automatic = useAutomaticGroups(value);
+  const groups = useGroups(value, false);
+  const listed = useGroups(value?.order ? value : null, true);
+  const automatic = groups?.map((g) => g.key);
   return (
     <div className="flex flex-col gap-1">
       <SettingRow label={label}>
@@ -450,7 +454,8 @@ function GroupPicker({
             <GroupOrderList
               value={value}
               property={property}
-              automatic={automatic ?? []}
+              automatic={groups ?? []}
+              listed={listed ?? []}
               onChange={onChange}
             />
           )}
@@ -466,8 +471,9 @@ function GroupPicker({
   );
 }
 
-// Every group the view would show without a manual order, empty ones included (null while loading).
-function useAutomaticGroups(value: GroupBy | null): GroupKey[] | null {
+// Every group the view shows, empty ones included, with or without its manual order (null while
+// loading).
+function useGroups(value: GroupBy | null, ordered: boolean): readonly ViewGroup[] | null {
   const { params } = useViewContext();
   const shape = useDatabaseView(
     value
@@ -477,7 +483,7 @@ function useAutomaticGroups(value: GroupBy | null): GroupKey[] | null {
             ...params.view,
             config: {
               ...params.view?.config,
-              groupBy: { ...withOrder(value, null), hideEmpty: false },
+              groupBy: { ...(ordered ? value : withOrder(value, null)), hideEmpty: false },
               subGroupBy: null,
             },
           },
@@ -486,7 +492,7 @@ function useAutomaticGroups(value: GroupBy | null): GroupKey[] | null {
       : null,
   );
   if (!value || shape.isLoading) return null;
-  return shape.groups.map((g) => g.key);
+  return shape.groups;
 }
 
 const GROUP_MIME = "application/x-lydie-db-group";
@@ -496,23 +502,30 @@ function GroupOrderList({
   value,
   property,
   automatic,
+  listed,
   onChange,
 }: {
   value: GroupBy;
   property: DatabaseProperty;
-  automatic: readonly GroupKey[];
+  automatic: readonly ViewGroup[];
+  listed: readonly ViewGroup[];
   onChange: (value: GroupBy) => void;
 }) {
-  const order = value.order ?? [];
-  const entries = groupEntries(value, automatic);
+  const groupLabel = useGroupLabel();
+  const entries = groupChoices(value, property, automatic, listed);
+  const order = entries.flatMap(({ key, shown }) => (shown ? [key] : []));
+  const spansYears = groupsSpanYears(
+    property,
+    entries.map(({ key }) => key),
+  );
   const [over, setOver] = useDragState<string>();
   const set = (next: GroupKey[]) => onChange(withOrder(value, next));
   return (
     <div className="-mx-2 flex flex-col">
       <ul aria-label="Groups in this view">
-        {entries.map(({ key, shown }, i) => {
+        {entries.map(({ key, label: name, shown }, i) => {
           const id = JSON.stringify(key);
-          const label = groupLabel(key, property);
+          const label = groupLabel(key, property, name, spansYears);
           return (
             <li
               key={id}

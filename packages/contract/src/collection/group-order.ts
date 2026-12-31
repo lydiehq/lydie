@@ -5,7 +5,9 @@ import type {
   GroupBy,
   GroupKey,
   PropertyType,
+  ViewGroup,
 } from "../database/index.ts";
+import { MONTHS } from "./values.ts";
 
 const NOT_GROUPED = new Set<PropertyType>([
   "title",
@@ -20,6 +22,31 @@ const NOT_GROUPED = new Set<PropertyType>([
 export const canGroupBy = ({ type }: Pick<DatabaseProperty, "type">): boolean =>
   !NOT_GROUPED.has(type);
 
+const DATE_TYPES = new Set<PropertyType>(["date", "createdTime", "updatedTime"]);
+
+export function isDateGrouping(property: DatabaseProperty | undefined): boolean {
+  return !!property && DATE_TYPES.has(property.type);
+}
+
+// Whether a view's groups are dates of more than one year, so their labels have to say which.
+export function groupsSpanYears(
+  property: DatabaseProperty | undefined,
+  keys: readonly GroupKey[],
+): boolean {
+  if (!isDateGrouping(property)) return false;
+  return new Set(keys.flatMap((key) => (key === null ? [] : [key.slice(0, 4)]))).size > 1;
+}
+
+// A date group by its key: a year, a month (YYYY-MM), or a day (YYYY-MM-DD), which for a week is its
+// Monday.
+export function bucketLabel(key: string, spansYears: boolean): string {
+  const [year = "", month, day] = key.split("-");
+  if (month === undefined) return key;
+  const name = MONTHS[Number(month) - 1] ?? key;
+  const label = day === undefined ? name : `${name} ${Number(day)}`;
+  return spansYears ? `${label} ’${year.slice(2)}` : label;
+}
+
 export type GroupEntry = { key: GroupKey; shown: boolean };
 
 // The groups to offer: the shown ones in order, then the rest. `automatic` is every group the
@@ -32,6 +59,28 @@ export function groupEntries(groupBy: GroupBy, automatic: readonly GroupKey[]): 
     ...order.map((key) => ({ key, shown: true })),
     ...all.filter((key) => !order.includes(key)).map((key) => ({ key, shown: false })),
   ];
+}
+
+// The same with the groups' labels. `listed`: the groups the view shows in its manual order, empty
+// ones included, for the labels of those `automatic` has no pages for. A page that is gone has none
+// in either, and is left out.
+export function groupChoices(
+  groupBy: GroupBy,
+  property: Pick<DatabaseProperty, "type">,
+  automatic: readonly ViewGroup[],
+  listed: readonly ViewGroup[],
+): (GroupEntry & { label?: string })[] {
+  const labels = new Map(
+    [...listed, ...automatic].flatMap(({ key, label }) =>
+      label === undefined ? [] : [[key, label]],
+    ),
+  );
+  const keys = [...new Set(automatic.map(({ key }) => key))];
+  return groupEntries(groupBy, keys).flatMap((entry) => {
+    const label = labels.get(entry.key);
+    if (label !== undefined) return [{ ...entry, label }];
+    return property.type === "relation" && entry.key !== null ? [] : [entry];
+  });
 }
 
 // `null` goes back to the automatic order (and shows every group).

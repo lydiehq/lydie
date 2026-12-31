@@ -334,13 +334,6 @@ export function extractLinks(markdown: string): ExtractedLink[] {
   return extract(markdown).links;
 }
 
-// Normalises a link target or a title to the key used for title-based resolution:
-// last path segment, no `.md`, trimmed, lower-cased.
-export function linkKey(refOrTitle: string): string {
-  const last = refOrTitle.split("/").pop() ?? refOrTitle;
-  return last.replace(/\.md$/i, "").trim().normalize("NFC").toLowerCase();
-}
-
 function safeDecode(value: string): string {
   try {
     return decodeURIComponent(value);

@@ -7,8 +7,12 @@
 // MAX_HOPS relations from the view's rows, with a cycle guard (related.ts loads those rows).
 //
 // Semantics, per property type:
-// - Text compares are exact for eq/neq/in and ASCII-case-insensitive for contains/startsWith/
-//   endsWith (SQLite's lower() folds ASCII only, so both engines do the same).
+// - Text compares ignore ASCII case (SQLite's lower() folds ASCII only, so both engines do the
+//   same), but for eq/neq/in on options, people and pages (`foldsCase`), and lt/lte/gt/gte.
+// - What a condition compares with is read as the type of the values (`comparands`); a range takes
+//   its bounds in either order.
+// - A formula or rollup is compared as what it gave (`resultType`): a number, a day, a checkbox or
+//   text; a list has an item that matches, a page in it by its title or id.
 // - A condition without the value its operator compares with (still being written) is left out.
 // - neq, notContains and notIn are the negation of eq, contains and in: rows without a value match.
 // - lt/lte/gt/gte/between never match a missing value. Dates compare by day (the first 10
@@ -16,15 +20,21 @@
 // - Created and updated times are instants: their day is the one in `ctx.timeZone` (`dateText`), in
 //   filters by day, groups and calendar ranges alike.
 // - Checkboxes are true only when stored as true.
+// - A select or status is the name of an option, also where a file has a number.
 // - Lists (multiSelect, person, files, relation): contains = has the item; in = has any of them.
 // - Sorting: empty values last in both directions; select/status by option order; multiSelect by
-//   its first option; relation by the titles of its live pages, in the order listed (none: empty);
-//   person/files by item count; text ASCII-case-insensitively; then (sortKey, id).
+//   its options, one after the other; relation by the titles of its live pages, in the order
+//   listed (none: empty); person and created/updated by by name (the id of someone unknown); files
+//   by item count; text ASCII-case-insensitively; then (sortKey, id).
+// - A relation holds its live pages, as its cell shows: with none it is empty and in no page's group.
 // - Keys of different kinds (a formula's results) order as numbers, then text, then lists; lists
-//   compare item by item; text by code point.
+//   compare item by item; text by code point (order.ts, which formulas sort by too).
 // - Grouping explodes list values (a row with two tags is in both groups; an item listed twice
-//   counts once). Groups are ordered like sorts with "no value" last, then by the key itself; select/status show every option (unless hideEmpty); dates group
-//   by bucket (default month; weeks start on Monday).
+//   counts once). Groups are ordered like sorts with "no value" last, then by the key itself; pages
+//   and people by the label shown for them; text in a number property after the numbers;
+//   select/status show every option (unless hideEmpty); dates group by bucket (default month;
+//   weeks start on Monday), and what does not start with a day (`validDay`) has no value.
+// - Rollups order values as sorts do, and tell them apart by `equals` (evaluate.ts).
 import {
   engineSummarizes,
   ownValue,
@@ -39,11 +49,11 @@ import type {
   Expr,
   FilterNode,
   FilterScalar,
+  FilterType,
   FilterValue,
   GroupBy,
   GroupKey,
   RelatedRow,
-  RelativeDate,
   ViewConfig,
   ViewGroup,
   ViewResult,
@@ -51,21 +61,38 @@ import type {
   ViewSummaries,
   ViewWindow,
 } from "@lydie/contract";
-import { completeFilter, dateText } from "@lydie/contract/collection";
+import {
+  completeFilter,
+  dateText,
+  filterKind,
+  filterType,
+  parseBooleanText,
+  parseDateText,
+  parseNumberText,
+  resolveScalar,
+} from "@lydie/contract/collection";
+import type { FilterKind, FilterLookup } from "@lydie/contract/collection";
 
 import {
   DateValue,
+  equals,
   EvalError,
   evaluate,
   fileField,
   FileValue,
   isEmptyValue,
+  keyOf,
   LinkValue,
   parseDate,
   toJson,
+  toText,
   truthy,
 } from "./evaluate.ts";
 import type { Scope, Value } from "./evaluate.ts";
+import { compareKeys, compareText } from "./order.ts";
+import type { Key } from "./order.ts";
+
+export { resolveScalar };
 
 export type PropertyLike = Pick<DatabaseProperty, "id" | "type" | "key" | "config">;
 
@@ -90,6 +117,8 @@ export type ViewContext = {
   // rollup of (that target is evaluated in its own collection, LYD-487), and those whose pages a
   // formula reads as files (`link.asFile().properties`, typed by them). Absent: none.
   schemas?: ReadonlyMap<string, readonly PropertyLike[]>;
+  // Names of the workspace's people, by user id. Absent: people go by their id.
+  people?: ReadonlyMap<string, string>;
   // Hops from the view's rows to these rows, and the rollups being evaluated on the way (the
   // cycle guard). Absent: the view's own rows.
   depth?: number;
@@ -106,19 +135,8 @@ export type ViewContext = {
 export const asciiLower = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
 
 const LIST = new Set(["multiSelect", "person", "files", "relation"]);
-const TEXT = new Set([
-  "title",
-  "text",
-  "url",
-  "email",
-  "phone",
-  "select",
-  "status",
-  "createdBy",
-  "updatedBy",
-  "button",
-]);
 const DATES = new Set(["date", "createdTime", "updatedTime"]);
+export const PEOPLE: ReadonlySet<string> = new Set(["person", "createdBy", "updatedBy"]);
 
 // The stored or column value of a property, normalised to its type's shape.
 export function cellValue(row: RowDoc, p: PropertyLike): unknown {
@@ -145,6 +163,8 @@ export function cellValue(row: RowDoc, p: PropertyLike): unknown {
     return items.filter((x) => x !== null && x !== undefined).map(itemText);
   }
   if (p.type === "checkbox") return raw === true;
+  // An option is a name, also where a file has it as a number.
+  if (p.type === "select" || p.type === "status") return itemText(raw);
   // Values of the wrong shape (hand-edited files) read the way SQLite's `->>` reports them, so
   // both engines agree: booleans as 1/0, lists and objects as JSON text.
   if (typeof raw === "boolean") return raw ? 1 : 0;
@@ -163,34 +183,6 @@ const itemText = (x: unknown) =>
 
 const empty = (v: unknown) =>
   v === null || v === undefined || v === "" || (Array.isArray(v) && v.length === 0);
-
-function addToDay(today: string, amount: number, unit: NonNullable<RelativeDate["unit"]>): string {
-  const d = new Date(`${today}T00:00:00Z`);
-  if (unit === "year") d.setUTCFullYear(d.getUTCFullYear() + amount);
-  else if (unit === "month") d.setUTCMonth(d.getUTCMonth() + amount);
-  else if (unit === "week") d.setUTCDate(d.getUTCDate() + 7 * amount);
-  else if (unit === "day") d.setUTCDate(d.getUTCDate() + amount);
-  else return today;
-  return d.toISOString().slice(0, 10);
-}
-
-// A filter value with `me` and relative dates resolved: a string, number or boolean.
-export function resolveScalar(
-  v: FilterScalar,
-  ctx: Pick<ViewContext, "me" | "now" | "today">,
-): string | number | boolean | null {
-  if (typeof v !== "object") return v;
-  if ("me" in v) return ctx.me;
-  const amount = v.amount ?? 0;
-  const unit = v.unit ?? "day";
-  if (v.relative === "today") return amount ? addToDay(ctx.today, amount, unit) : ctx.today;
-  const ms = { minute: 60_000, hour: 3_600_000, day: 86_400_000, week: 604_800_000 }[unit as "day"];
-  if (ms) return new Date(ctx.now + amount * ms).toISOString();
-  const d = new Date(ctx.now);
-  if (unit === "month") d.setUTCMonth(d.getUTCMonth() + amount);
-  else d.setUTCFullYear(d.getUTCFullYear() + amount);
-  return d.toISOString();
-}
 
 export function scalarsOf(value: FilterValue | undefined): FilterScalar[] {
   if (value === undefined || value === null) return [];
@@ -247,39 +239,37 @@ export function rollupValue(row: RowDoc, p: PropertyLike, ctx: ViewContext): Val
   if (config.function === "count") return docs.length;
   const { target, schema } = rollupTarget(relation, config.targetPropertyId, ctx);
   if (!target) return null;
-  let values: Value[];
-  if (isComputed(target.type)) {
-    // A formula or rollup of the related collection, evaluated there: its own properties, and
-    // its own relations one hop further.
-    if (!schema) return null;
-    const sub: ViewContext = {
-      ...ctx,
-      properties: schema,
-      depth: depth + 1,
-      chain: new Set([...(ctx.chain ?? []), p.id]),
-    };
-    values = docs.map((d) =>
-      toJson(target.type === "rollup" ? rollupValue(d, target, sub) : formulaValue(d, target, sub)),
-    ) as Value[];
-  } else values = docs.map((d) => cellValue(d, target) as Value);
+  if (isComputed(target.type) && !schema) return null;
+  // The related collection's own properties, and its own relations one hop further.
+  const sub: ViewContext = {
+    ...ctx,
+    properties: schema ?? [],
+    depth: depth + 1,
+    chain: new Set([...(ctx.chain ?? []), p.id]),
+  };
+  const values = docs.map((d): Value => {
+    if (target.type === "relation") return linksOf(d, target, sub);
+    if (!isComputed(target.type)) return cellValue(d, target) as Value;
+    const v = target.type === "rollup" ? rollupValue(d, target, sub) : formulaValue(d, target, sub);
+    return typeof v === "number" && !Number.isFinite(v) ? null : v;
+  });
   const flat = values.flatMap((v) => (Array.isArray(v) ? v : empty(v) ? [] : [v]));
   const numbers = flat.filter((v): v is number => typeof v === "number");
   const n = docs.length;
   const ratio = (k: number) => (n === 0 ? null : k / n);
-  const textOf = (x: Value) =>
-    typeof x === "object" && x !== null ? JSON.stringify(x) : String(x);
-  const sorted = [...flat].sort((a, b) =>
-    textOf(a) < textOf(b) ? -1 : textOf(a) > textOf(b) ? 1 : 0,
-  );
+  // What min, max and range measure: numbers, or dates where there are none.
+  const dated = DATES.has(target.type);
+  const measured = dated ? [] : numbers;
+  const dates = dated ? flat : flat.filter((v) => v instanceof DateValue);
   switch (config.function) {
     case "showOriginal":
       return flat;
     case "showUnique":
-      return [...new Set(flat.map(String))];
+      return distinct(flat);
     case "countValues":
       return flat.length;
     case "countUnique":
-      return new Set(flat.map(String)).size;
+      return distinct(flat).length;
     case "countEmpty":
       return values.filter(empty).length;
     case "countNotEmpty":
@@ -299,24 +289,18 @@ export function rollupValue(row: RowDoc, p: PropertyLike, ctx: ViewContext): Val
       return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
     }
     case "min":
-      return numbers.length ? Math.min(...numbers) : null;
+      return measured.length ? Math.min(...measured) : first(dates);
     case "max":
-      return numbers.length ? Math.max(...numbers) : null;
+      return measured.length ? Math.max(...measured) : first(dates, -1);
     case "range": {
-      if (DATES.has(target.type)) {
-        const days = flat
-          .map((v) => parseDate(textOf(v))?.ms)
-          .filter((x): x is number => x !== undefined);
-        return days.length
-          ? Math.round((Math.max(...days) - Math.min(...days)) / 86_400_000)
-          : null;
-      }
-      return numbers.length ? Math.max(...numbers) - Math.min(...numbers) : null;
+      if (measured.length) return Math.max(...measured) - Math.min(...measured);
+      const days = dates.flatMap((v) => parseDate(toText(v))?.ms ?? []);
+      return days.length ? Math.round((Math.max(...days) - Math.min(...days)) / 86_400_000) : null;
     }
     case "earliest":
-      return sorted[0] ?? null;
+      return first(flat);
     case "latest":
-      return sorted.at(-1) ?? null;
+      return first(flat, -1);
     case "checked":
       return values.filter((v) => v === true).length;
     case "unchecked":
@@ -326,6 +310,34 @@ export function rollupValue(row: RowDoc, p: PropertyLike, ctx: ViewContext): Val
     case "percentUnchecked":
       return ratio(values.filter((v) => v !== true).length);
   }
+}
+
+function distinct(values: readonly Value[]): Value[] {
+  const seen = new Set<Value>();
+  const objects: Value[] = [];
+  return values.filter((v) => {
+    const held =
+      typeof v === "object" && v !== null ? objects.some((o) => equals(o, v)) : seen.has(v);
+    if (!held) {
+      if (typeof v === "object" && v !== null) objects.push(v);
+      else seen.add(v);
+    }
+    return !held;
+  });
+}
+
+// The value a sort puts first (last with -1); of values it ties ("Foo", "foo"), by their text.
+function first(values: readonly Value[], direction: 1 | -1 = 1): Value {
+  let best: { v: Value; key: Key } | null = null;
+  for (const v of values) {
+    if (v === null) continue;
+    const key = keyOf(v, asciiLower);
+    const c = best
+      ? compareKeys(key, best.key) || compareText(toText(v), toText(best.v))
+      : -direction;
+    if (c * direction < 0) best = { v, key };
+  }
+  return best?.v ?? null;
 }
 
 const parsed = new Map<string, Expr | null>();
@@ -507,22 +519,162 @@ export function computeCells(row: RowDoc, ctx: ViewContext): Record<string, unkn
   return out;
 }
 
-// The value a filter, sort or group reads: stored/column values as they are, computed ones
+// The value a sort or group reads: stored/column values as they are, computed ones
 // evaluated (as plain JSON).
 function readValue(row: RowDoc, p: PropertyLike, ctx: ViewContext): unknown {
-  if (p.type === "rollup") return toJson(rollupValue(row, p, ctx));
-  if (p.type === "formula") return toJson(formulaValue(row, p, ctx));
-  return cellValue(row, p);
+  return isComputed(p.type) ? toJson(computedValue(row, p, ctx)) : cellValue(row, p);
 }
 
-// A filter value as the number a number or uniqueId cell is compared with: unique ids may be
-// written as the property shows them ("LYD-12"). NaN matches nothing.
+const computedValue = (row: RowDoc, p: PropertyLike, ctx: ViewContext): Value =>
+  p.type === "rollup" ? rollupValue(row, p, ctx) : formulaValue(row, p, ctx);
+
+// A filter value as the number a cell is compared with, written as it may be typed into one ("50%").
+// Unique ids may be written as the property shows them ("LYD-12"). NaN matches nothing.
 export function filterNumber(p: PropertyLike, x: unknown): number {
   if (typeof x === "number") return x;
   if (p.type === "uniqueId") {
     return typeof x === "string" ? (parseUniqueId(x, p.config.prefix) ?? Number.NaN) : Number.NaN;
   }
-  return Number(x);
+  return typeof x === "string" ? (parseNumberText(x) ?? Number.NaN) : Number(x);
+}
+
+// Text someone wrote, unlike the names of options and the ids of people and pages.
+const FREE_TEXT = new Set<FilterType>(["title", "text", "url", "email", "phone"]);
+export const foldsCase = (type: FilterType) => FREE_TEXT.has(type);
+
+const ORDERS = new Set(["lt", "lte", "gt", "gte", "between"]);
+const COMPARES = new Set(["eq", "in", ...ORDERS]);
+
+type Comparand = string | number | boolean;
+
+// What a condition compares values of `type` with, for every engine: "me" and relative dates
+// resolved, text read as the type writes it, the lower bound of a range first. What the type cannot
+// read is left out, and a range needs both ends: with none left, nothing matches.
+export function comparands(
+  p: PropertyLike,
+  type: FilterType,
+  op: string,
+  value: FilterValue | undefined,
+  ctx: Pick<ViewContext, "me" | "now" | "today">,
+): Comparand[] {
+  const read = COMPARES.has(op) ? readerOf(p, filterKind(type)) : (x: Comparand) => x;
+  const found = scalarsOf(value).flatMap((s) => {
+    const scalar = resolveScalar(s, ctx);
+    return scalar === null ? [] : (read(scalar) ?? []);
+  });
+  if (op !== "between") return found;
+  const [a, b] = found;
+  if (a === undefined || b === undefined) return [];
+  return a <= b ? [a, b] : [b, a];
+}
+
+function readerOf(p: PropertyLike, kind: FilterKind): (x: Comparand) => Comparand | null {
+  switch (kind) {
+    case "number":
+      return (x) => {
+        const n = filterNumber(p, x);
+        return Number.isNaN(n) ? null : n;
+      };
+    case "checkbox":
+      return (x) => parseBooleanText(String(x));
+    case "date":
+      // ISO as it is, also the start of a date ("2026").
+      return (x) => (/^\d{4}(-|$)/.test(String(x)) ? String(x) : parseDateText(String(x)));
+    default:
+      return (x) => x;
+  }
+}
+
+// Dates compare by day unless the value they are compared with has a time.
+export function dayComparands(targets: readonly Comparand[]): { withTime: boolean; to: string[] } {
+  const withTime = hasTime(targets[0]);
+  return { withTime, to: targets.map((x) => (withTime ? String(x) : String(x).slice(0, 10))) };
+}
+
+function compares<T extends string | number>(v: T, op: string, targets: readonly T[]): boolean {
+  const first = targets[0]!;
+  switch (op) {
+    case "eq":
+      return v === first;
+    case "lt":
+      return v < first;
+    case "lte":
+      return v <= first;
+    case "gt":
+      return v > first;
+    case "gte":
+      return v >= first;
+    case "between":
+      return v >= first && v <= targets[1]!;
+    case "in":
+      return targets.includes(v);
+    default:
+      return false;
+  }
+}
+
+function matchText(s: string, op: string, targets: readonly Comparand[], folds: boolean): boolean {
+  const first = String(targets[0]);
+  const lower = asciiLower(s);
+  const same = (t: Comparand) => (folds ? lower === asciiLower(String(t)) : s === String(t));
+  switch (op) {
+    case "eq":
+      return same(first);
+    case "in":
+      return targets.some(same);
+    case "contains":
+      return lower.includes(asciiLower(first));
+    case "startsWith":
+      return lower.startsWith(asciiLower(first));
+    case "endsWith":
+      return lower.endsWith(asciiLower(first));
+    default:
+      return op !== "between" && compares(s, op, [first]);
+  }
+}
+
+// Views whose computed properties were typed, by property id.
+const filterTypes = new WeakMap<ViewContext, Map<string, FilterType>>();
+
+function typeOf(p: PropertyLike, ctx: ViewContext): FilterType {
+  let types = filterTypes.get(ctx);
+  if (!types) filterTypes.set(ctx, (types = new Map()));
+  let type = types.get(p.id);
+  if (type === undefined) types.set(p.id, (type = filterType(p, lookupIn(ctx.properties, ctx))));
+  return type;
+}
+
+function lookupIn(properties: readonly PropertyLike[], ctx: ViewContext): FilterLookup {
+  return {
+    properties,
+    target(rollup) {
+      const config = rollup.config.rollup;
+      const relation = properties.find((x) => x.id === config?.relationPropertyId);
+      if (!config || !relation) return null;
+      const { target, schema } = rollupTarget(relation, config.targetPropertyId, ctx);
+      return target ? { property: target, lookup: lookupIn(schema ?? [], ctx) } : null;
+    },
+  };
+}
+
+// What a formula or rollup gave for a row says how it is compared. Only a date a rollup read from
+// storage is text that has to be told apart by the property.
+function resultType(v: Value, p: PropertyLike, ctx: ViewContext): FilterType {
+  if (Array.isArray(v)) return "list";
+  if (typeof v === "number") return "number";
+  if (typeof v === "boolean") return "checkbox";
+  if (v instanceof DateValue) return "date";
+  return typeof v === "string" && typeOf(p, ctx) === "date" ? "date" : "text";
+}
+
+// An item of a result: a page goes by its title, and is still found by its id.
+function matchItem(x: unknown, op: string, targets: readonly Comparand[]): boolean {
+  if (isLink(x)) {
+    const byId = op === "eq" || op === "contains" || op === "in";
+    return (byId && targets.includes(x.id)) || matchText(x.title, op, targets, true);
+  }
+  const s = typeof x === "object" && x !== null ? JSON.stringify(x) : String(x);
+  return matchText(s, op, targets, true);
 }
 
 export function matchCondition(
@@ -532,104 +684,46 @@ export function matchCondition(
   value: FilterValue | undefined,
   ctx: ViewContext,
 ): boolean {
-  const v = readValue(row, p, ctx);
-  const targets = scalarsOf(value).map((s) => resolveScalar(s, ctx));
-  const first = targets[0];
-  // A checkbox is on or off, also where nobody has touched it.
-  if (p.type === "checkbox" && (op === "isEmpty" || op === "isNotEmpty")) return op !== "isEmpty";
-  if (op === "isEmpty") return empty(v);
-  if (op === "isNotEmpty") return !empty(v);
   if (op === "neq") return !matchCondition(row, p, "eq", value, ctx);
   if (op === "notContains") return !matchCondition(row, p, "contains", value, ctx);
   if (op === "notIn") return !matchCondition(row, p, "in", value, ctx);
-  if (first === undefined || first === null) return false;
-
-  if (LIST.has(p.type) || Array.isArray(v)) {
-    const items = Array.isArray(v)
-      ? v.map((x) => (typeof x === "object" && x ? ((x as RelatedRow).id ?? String(x)) : String(x)))
-      : [];
-    if (op === "contains" || op === "eq") return items.includes(String(first));
-    if (op === "in") return targets.some((t) => t !== null && items.includes(String(t)));
-    return false;
+  const computed = isComputed(p.type);
+  const result = !computed
+    ? null
+    : p.type === "rollup"
+      ? rollupValue(row, p, ctx)
+      : formulaValue(row, p, ctx);
+  const v = computed ? toJson(result) : cellValue(row, p);
+  if (op === "isEmpty" || op === "isNotEmpty") {
+    // A checkbox is on or off, also where nobody has touched it.
+    const isEmpty =
+      p.type !== "checkbox" && empty(p.type === "relation" ? relatedOf(row, p, ctx) : v);
+    return isEmpty === (op === "isEmpty");
   }
-  if (p.type === "checkbox") return op === "eq" ? (v === true) === (first === true) : false;
-  if (DATES.has(p.type)) {
-    const withTime = hasTime(first);
+  const type = computed ? resultType(result, p, ctx) : p.type;
+  const targets = comparands(p, type, op, value, ctx);
+  if (targets.length === 0) return false;
+
+  if (LIST.has(type)) {
+    const items = (v ?? []) as string[];
+    if (op === "contains" || op === "eq") return items.includes(String(targets[0]));
+    return op === "in" && targets.some((t) => items.includes(String(t)));
+  }
+  if (type === "checkbox" && !computed) return op === "eq" && (v === true) === targets[0];
+  if (DATES.has(type) && (!computed || COMPARES.has(op))) {
+    const { withTime, to } = dayComparands(targets);
     const k = dateKey(withTime ? v : dateText(p.type, v, ctx.timeZone), withTime);
-    if (k === null) return false;
-    const t = (x: unknown) => (typeof x === "string" ? (withTime ? x : x.slice(0, 10)) : String(x));
-    switch (op) {
-      case "eq":
-        return k === t(first);
-      case "lt":
-        return k < t(first);
-      case "lte":
-        return k <= t(first);
-      case "gt":
-        return k > t(first);
-      case "gte":
-        return k >= t(first);
-      case "between": {
-        const second = targets[1];
-        return second !== undefined && second !== null && k >= t(first) && k <= t(second);
-      }
-      default:
-        return false;
-    }
+    return k !== null && compares(k, op, to);
   }
   if (v === null || v === undefined) return false;
-  const computed = p.type === "formula" || p.type === "rollup";
-  if (p.type === "number" || p.type === "uniqueId" || (computed && typeof v === "number")) {
+  if (type === "number" || type === "uniqueId") {
     // A number property only matches numbers (a hand-written "12" in a file does not).
     if (typeof v !== "number") return false;
-    const n = v;
-    const num = (x: unknown) => filterNumber(p, x);
-    switch (op) {
-      case "eq":
-        return n === num(first);
-      case "lt":
-        return n < num(first);
-      case "lte":
-        return n <= num(first);
-      case "gt":
-        return n > num(first);
-      case "gte":
-        return n >= num(first);
-      case "between": {
-        const second = targets[1];
-        return second !== undefined && second !== null && n >= num(first) && n <= num(second);
-      }
-      case "in":
-        return targets.some((t) => num(t) === n);
-      default:
-        break;
-    }
+    if (COMPARES.has(op)) return compares(v, op, targets as number[]);
   }
-  const s =
-    typeof v === "string" ? v : typeof v === "object" ? JSON.stringify(v) : String(v as number);
-  const lower = asciiLower(s);
-  switch (op) {
-    case "eq":
-      return s === String(first);
-    case "in":
-      return targets.some((t) => t !== null && s === String(t));
-    case "contains":
-      return lower.includes(asciiLower(String(first)));
-    case "startsWith":
-      return lower.startsWith(asciiLower(String(first)));
-    case "endsWith":
-      return lower.endsWith(asciiLower(String(first)));
-    case "lt":
-      return s < String(first);
-    case "lte":
-      return s <= String(first);
-    case "gt":
-      return s > String(first);
-    case "gte":
-      return s >= String(first);
-    default:
-      return false;
-  }
+  if (type === "list")
+    return !ORDERS.has(op) && (v as unknown[]).some((x) => matchItem(x, op, targets));
+  return computed ? matchItem(v, op, targets) : matchText(String(v), op, targets, foldsCase(type));
 }
 
 export function matchFilter(row: RowDoc, node: FilterNode, ctx: ViewContext): boolean {
@@ -659,12 +753,10 @@ export function matchFilter(row: RowDoc, node: FilterNode, ctx: ViewContext): bo
   }
 }
 
-// What a rank orders by: a number, text, or a list of those compared item by item.
-export type Key = number | string | readonly Key[];
 export type Rank = [number, Key];
 
-// Between the titles of a relation's sort key: below every character a title holds, so the key
-// compares title by title.
+// Between the titles or names of a sort key: below every character they hold, so the key compares
+// title by title.
 export const TITLE_SEPARATOR = "\u0001";
 
 const optionIndex = (p: PropertyLike, name: unknown) => {
@@ -675,7 +767,11 @@ const optionIndex = (p: PropertyLike, name: unknown) => {
 
 // [empty, key]: empty values sort last in both directions.
 export function sortRank(row: RowDoc, p: PropertyLike, ctx: ViewContext): Rank {
-  const v = readValue(row, p, ctx);
+  if (isComputed(p.type)) {
+    const v = computedValue(row, p, ctx);
+    return empty(toJson(v)) ? [1, 0] : [0, keyOf(v, asciiLower)];
+  }
+  const v = cellValue(row, p);
   if (p.type === "checkbox") return [0, v === true ? 1 : 0];
   if (empty(v)) return [1, 0];
   switch (p.type) {
@@ -683,83 +779,46 @@ export function sortRank(row: RowDoc, p: PropertyLike, ctx: ViewContext): Rank {
     case "status":
       return [0, optionIndex(p, v)];
     case "multiSelect":
-      return [0, optionIndex(p, (v as string[])[0])];
+      return [0, (v as string[]).map((name) => optionIndex(p, name))];
     case "relation": {
       const titles = relatedOf(row, p, ctx).map((d) => asciiLower(d.title));
       return titles.length > 0 ? [0, titles.join(TITLE_SEPARATOR)] : [1, 0];
     }
     case "person":
+      return [0, (v as string[]).map((id) => personKey(id, ctx)).join(TITLE_SEPARATOR)];
+    case "createdBy":
+    case "updatedBy":
+      return [0, personKey(String(v), ctx)];
     case "files":
       return [0, (v as unknown[]).length];
     case "number":
     case "uniqueId":
       return typeof v === "number" ? [0, v] : [1, 0];
     default:
-      if (TEXT.has(p.type)) return [0, asciiLower(String(v))];
-      if (DATES.has(p.type)) return [0, String(v)];
-      return [0, computedKey(v)];
+      return [0, DATES.has(p.type) ? String(v) : asciiLower(String(v))];
   }
 }
 
-// The key of a formula's or rollup's value: a list by its items, a page by its title.
-function computedKey(v: unknown): Key {
-  if (typeof v === "number") return v;
-  if (typeof v === "boolean") return v ? 1 : 0;
-  if (Array.isArray(v)) return v.map(computedKey);
-  if (typeof v === "object" && v !== null) {
-    const title = (v as { title?: unknown }).title;
-    return asciiLower(typeof title === "string" ? title : JSON.stringify(v));
-  }
-  return asciiLower(String(v));
-}
+const personKey = (id: string, ctx: ViewContext) => asciiLower(ctx.people?.get(id) ?? id);
 
-// UTF-16 units in code point order: surrogates above the rest of the plane they follow.
-const unit = (u: number) => (u >= 0xe000 ? u - 0x800 : u >= 0xd800 ? u + 0x2000 : u);
-
-// Text by code point, as SQLite orders it (UTF-8 bytes); `<` on strings orders UTF-16 units.
-export function compareText(a: string, b: string): number {
-  const n = Math.min(a.length, b.length);
-  for (let i = 0; i < n; i++) {
-    const x = a.charCodeAt(i);
-    const y = b.charCodeAt(i);
-    if (x !== y) return unit(x) - unit(y);
-  }
-  return a.length - b.length;
-}
-
-const kind = (k: Key) => (typeof k === "number" ? 0 : typeof k === "string" ? 1 : 2);
-
-// A total order over keys: numbers, then text, then lists (SQLite puts numbers before text too).
-function cmp(a: Key, b: Key): number {
-  if (typeof a === "number" && typeof b === "number") return a - b;
-  if (typeof a === "string" && typeof b === "string") return compareText(a, b);
-  if (typeof a === "object" && typeof b === "object") {
-    const n = Math.min(a.length, b.length);
-    for (let i = 0; i < n; i++) {
-      const c = cmp(a[i]!, b[i]!);
-      if (c !== 0) return c;
-    }
-    return a.length - b.length;
-  }
-  return kind(a) - kind(b);
+// The day a date value starts on, or null when it starts with none: "2026", "now", February 30th.
+export function validDay(value: string): string | null {
+  const day = value.split("/")[0]!.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const d = new Date(`${day}T00:00:00Z`);
+  // An engine either refuses a day its month does not have or moves it to the next month.
+  return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(day) ? day : null;
 }
 
 function weekStart(day: string): string {
   const d = new Date(`${day}T00:00:00Z`);
-  if (Number.isNaN(d.getTime())) return day;
   d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
   return d.toISOString().slice(0, 10);
 }
 
-// Whether a value starts with a day of the calendar.
-function isDay(value: string): boolean {
-  const day = dateKey(value, false) ?? "";
-  const d = new Date(`${day}T00:00:00Z`);
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === day;
-}
-
-export function bucketOf(value: string, bucket: DateBucket): string {
-  const day = value.split("/")[0]!.slice(0, 10);
+export function bucketOf(value: string, bucket: DateBucket): string | null {
+  const day = validDay(value);
+  if (day === null) return null;
   switch (bucket) {
     case "day":
       return day;
@@ -772,33 +831,92 @@ export function bucketOf(value: string, bucket: DateBucket): string {
   }
 }
 
-// The group keys of a row (several for list values; [null] for no value).
-export function groupKeys(row: RowDoc, g: GroupBy, p: PropertyLike, ctx: ViewContext): GroupKey[] {
-  const v = readValue(row, p, ctx);
+// What is shown for a group whose key is an id: a live page's title, a known person's name.
+function labelOf(p: PropertyLike, key: string, ctx: Pick<ViewContext, "related" | "people">) {
+  if (p.type === "relation") return ctx.related.get(key)?.title;
+  return PEOPLE.has(p.type) ? ctx.people?.get(key) : undefined;
+}
+
+export type GroupLabels = ReadonlyMap<GroupKey, string>;
+
+// The labels of a view's groups: those `found` with its rows, and of the keys an explicit order
+// lists, which may have none.
+export function groupLabels(
+  g: GroupBy,
+  p: PropertyLike,
+  found: GroupLabels,
+  ctx: Pick<ViewContext, "related" | "people">,
+): GroupLabels {
+  const labels = new Map(found);
+  for (const key of g.order ?? []) {
+    const label = key === null || labels.has(key) ? undefined : labelOf(p, key, ctx);
+    if (label !== undefined) labels.set(key, label);
+  }
+  return labels;
+}
+
+const isLink = (v: unknown): v is RelatedRow =>
+  typeof v === "object" && v !== null && "id" in v && "title" in v;
+
+// The group keys of a row (several for list values; [null] for no value). The labels of keys that
+// are ids are added to `labels`.
+export function groupKeys(
+  row: RowDoc,
+  g: GroupBy,
+  p: PropertyLike,
+  ctx: ViewContext,
+  labels?: Map<GroupKey, string>,
+): GroupKey[] {
+  if (p.type === "relation") {
+    const pages = relatedOf(row, p, ctx);
+    for (const d of pages) labels?.set(d.id, d.title);
+    return pages.length > 0 ? [...new Set(pages.map((d) => d.id))] : [null];
+  }
+  const value = readValue(row, p, ctx);
+  const v = isLink(value) ? [value] : value;
   if (p.type === "checkbox") return [v === true ? "true" : "false"];
   if (empty(v)) return [null];
   if (Array.isArray(v)) {
-    const keys = [
-      ...new Set(
-        v.map((x) => (typeof x === "object" && x ? String((x as RelatedRow).id) : String(x))),
-      ),
-    ];
-    return keys.length > 0 ? keys : [null];
+    const keys = v.map((x) => {
+      const key =
+        typeof x === "object" && x ? (isLink(x) ? x.id : JSON.stringify(x)) : String(x as string);
+      const label = isLink(x) ? x.title : labelOf(p, key, ctx);
+      if (label !== undefined) labels?.set(key, label);
+      return key;
+    });
+    return [...new Set(keys)];
   }
-  // What is not a date is in no period.
   if (DATES.has(p.type)) {
     const date = dateText(p.type, v, ctx.timeZone);
-    const isDate = typeof date === "string" && isDay(date);
-    return [isDate ? bucketOf(date, g.dateBucket ?? "month") : null];
+    return [typeof date === "string" ? bucketOf(date, g.dateBucket ?? "month") : null];
   }
   if (typeof v === "number") return [String(v)];
   if (typeof v === "object") return [JSON.stringify(v)];
-  return [String(v as string | boolean)];
+  const key = String(v as string | boolean);
+  const label = labelOf(p, key, ctx);
+  if (label !== undefined) labels?.set(key, label);
+  return [key];
+}
+
+// A group key that is a number as JSON writes it, which is what SQLite's json_valid tells too.
+function keyNumber(key: string): number | null {
+  try {
+    const n: unknown = JSON.parse(key);
+    return typeof n === "number" ? n : null;
+  } catch {
+    return null;
+  }
 }
 
 // Order of a group key: [tier, key] with tier 0 for values, 1 for select values that are not an
-// option, 2 for no value. Returns null for keys an explicit order hides.
-export function groupRank(key: GroupKey, g: GroupBy, p: PropertyLike): Rank | null {
+// option and text in a number property, 2 for no value. Returns null for keys an explicit order
+// hides.
+export function groupRank(
+  key: GroupKey,
+  g: GroupBy,
+  p: PropertyLike,
+  labels?: GroupLabels,
+): Rank | null {
   if (g.order) {
     const i = g.order.indexOf(key);
     return i === -1 ? null : [0, i];
@@ -809,8 +927,11 @@ export function groupRank(key: GroupKey, g: GroupBy, p: PropertyLike): Rank | nu
     return i === (p.config.options ?? []).length ? [1, key] : [0, i];
   }
   if (p.type === "checkbox") return [0, key === "true" ? 1 : 0];
-  if (p.type === "number" || p.type === "uniqueId") return [0, Number(key)];
-  return [0, asciiLower(key)];
+  if (p.type === "number" || p.type === "uniqueId") {
+    const n = keyNumber(key);
+    return n === null ? [1, asciiLower(key)] : [0, n];
+  }
+  return [0, asciiLower(labels?.get(key) ?? key)];
 }
 
 type Ranked = { key: GroupKey; rank: Rank };
@@ -819,18 +940,26 @@ type Ranked = { key: GroupKey; rank: Rank };
 // "foo") are told apart by the key itself, so each group's rows stay together.
 export function groupCmp(a: Ranked, b: Ranked, g: GroupBy | null): number {
   if (a.rank[0] !== b.rank[0]) return a.rank[0] - b.rank[0];
-  const c = cmp(a.rank[1], b.rank[1]);
+  const c = compareKeys(a.rank[1], b.rank[1]);
   if (c !== 0) return g && !g.order && g.direction === "desc" ? -c : c;
   return a.key === null || b.key === null ? 0 : compareText(a.key, b.key);
 }
 
 // Every group to show: those with rows plus, for select/status, the empty options (unless
-// hideEmpty) and keys listed in an explicit order.
-export function allGroupKeys(g: GroupBy, p: PropertyLike, present: Iterable<GroupKey>): GroupKey[] {
+// hideEmpty) and keys listed in an explicit order, but for pages that are gone.
+export function allGroupKeys(
+  g: GroupBy,
+  p: PropertyLike,
+  present: Iterable<GroupKey>,
+  labels?: GroupLabels,
+): GroupKey[] {
   const keys = new Set<GroupKey>(present);
   if (!g.hideEmpty) {
-    if (g.order) for (const k of g.order) keys.add(k);
-    else if (p.type === "select" || p.type === "status" || p.type === "multiSelect") {
+    if (g.order) {
+      const gone = (k: GroupKey) =>
+        p.type === "relation" && k !== null && labels !== undefined && !labels.has(k);
+      for (const k of g.order) if (!gone(k)) keys.add(k);
+    } else if (p.type === "select" || p.type === "status" || p.type === "multiSelect") {
       for (const o of p.config.options ?? []) keys.add(o.name);
     } else if (p.type === "checkbox") {
       keys.add("false");
@@ -838,7 +967,7 @@ export function allGroupKeys(g: GroupBy, p: PropertyLike, present: Iterable<Grou
     }
   }
   return [...keys]
-    .map((key) => ({ key, rank: groupRank(key, g, p) }))
+    .map((key) => ({ key, rank: groupRank(key, g, p, labels) }))
     .filter((x): x is Ranked => x.rank !== null)
     .sort((a, b) => groupCmp(a, b, g))
     .map((x) => x.key);
@@ -942,7 +1071,7 @@ export function runView(
       const x = ra[i]!;
       const y = rb[i]!;
       if (x[0] !== y[0]) return x[0] - y[0];
-      const c = cmp(x[1], y[1]);
+      const c = compareKeys(x[1], y[1]);
       if (c !== 0) return sorts[i]!.desc ? -c : c;
     }
     return a.sortKey < b.sortKey
@@ -956,16 +1085,21 @@ export function runView(
             : 0;
   };
 
+  const labels = new Map<GroupKey, string>();
+  const subLabels = new Map<GroupKey, string>();
   let entries: (Entry & { gr: Rank; sgr: Rank })[] = [];
   for (const row of matching) {
-    const gs = gp && config.groupBy ? groupKeys(row, config.groupBy, gp, ctx) : [null];
-    const sgs = sgp && config.subGroupBy ? groupKeys(row, config.subGroupBy, sgp, ctx) : [null];
+    const gs = gp && config.groupBy ? groupKeys(row, config.groupBy, gp, ctx, labels) : [null];
+    const sgs =
+      sgp && config.subGroupBy ? groupKeys(row, config.subGroupBy, sgp, ctx, subLabels) : [null];
     for (const g of gs) {
-      const gr = gp && config.groupBy ? groupRank(g, config.groupBy, gp) : ([0, 0] as Rank);
+      const gr = gp && config.groupBy ? groupRank(g, config.groupBy, gp, labels) : ([0, 0] as Rank);
       if (!gr) continue;
       for (const sg of sgs) {
         const sgr =
-          sgp && config.subGroupBy ? groupRank(sg, config.subGroupBy, sgp) : ([0, 0] as Rank);
+          sgp && config.subGroupBy
+            ? groupRank(sg, config.subGroupBy, sgp, subLabels)
+            : ([0, 0] as Rank);
         if (!sgr) continue;
         entries.push({ row, g, sg, gr, sgr });
       }
@@ -984,7 +1118,7 @@ export function runView(
   const counts = new Map<string, number>();
   for (const e of entries)
     counts.set(countKey(e.sg, e.g), (counts.get(countKey(e.sg, e.g)) ?? 0) + 1);
-  const groups = groupList(config, gp, sgp, counts);
+  const groups = groupList(config, gp, sgp, counts, { labels, subLabels, ctx });
 
   let selected = entries;
   if (window.group !== undefined) selected = selected.filter((e) => e.g === window.group);
@@ -1029,20 +1163,33 @@ export function runView(
 export const countKey = (sg: GroupKey, g: GroupKey) => JSON.stringify([sg, g]);
 
 // The group headers of a view: every group to show, in order, with its row count and the
-// position of its first row. `counts` is keyed by countKey(subGroup, group).
+// position of its first row. `counts` is keyed by countKey(subGroup, group). `shown`: the labels
+// found with the rows; without it groups have none and go by their key.
 export function groupList(
   config: ViewConfig,
   gp: PropertyLike | undefined,
   sgp: PropertyLike | undefined,
   counts: ReadonlyMap<string, number>,
+  shown?: {
+    labels: GroupLabels;
+    subLabels: GroupLabels;
+    ctx: Pick<ViewContext, "related" | "people">;
+  },
 ): ViewGroup[] {
   const groups: ViewGroup[] = [];
   if (!gp || !config.groupBy) return groups;
+  const labels = shown && groupLabels(config.groupBy, gp, shown.labels, shown.ctx);
+  const subLabels =
+    shown &&
+    sgp &&
+    config.subGroupBy &&
+    groupLabels(config.subGroupBy, sgp, shown.subLabels, shown.ctx);
   const present = [...counts.keys()].map((k) => JSON.parse(k) as [GroupKey, GroupKey]);
   const gKeys = allGroupKeys(
     config.groupBy,
     gp,
     present.map(([, g]) => g),
+    labels,
   );
   const sgKeys =
     sgp && config.subGroupBy
@@ -1050,6 +1197,7 @@ export function groupList(
           config.subGroupBy,
           sgp,
           present.map(([sg]) => sg),
+          subLabels || undefined,
         )
       : [null];
   let start = 0;
@@ -1057,7 +1205,16 @@ export function groupList(
     for (const g of gKeys) {
       const count = counts.get(countKey(sg, g)) ?? 0;
       if (count === 0 && config.groupBy.hideEmpty) continue;
-      groups.push({ key: g, subKey: sg, count, start });
+      const label = labels?.get(g);
+      const subLabel = subLabels ? subLabels.get(sg) : undefined;
+      groups.push({
+        key: g,
+        subKey: sg,
+        ...(label === undefined ? {} : { label }),
+        ...(subLabel === undefined ? {} : { subLabel }),
+        count,
+        start,
+      });
       start += count;
     }
   }
@@ -1134,7 +1291,7 @@ export function rollupPlan(
     result: "number",
   });
   if (!config) return none("count");
-  const fn = config.function;
+  let fn = config.function;
   const relation = ctx.properties.find((x) => x.id === config.relationPropertyId);
   if (!relation) return none(fn);
   // A relation stored in another type of property: rare, and not worth a second compiler.
@@ -1144,6 +1301,12 @@ export function rollupPlan(
   if (!target) return { relation, target: null, fn, source: "none", result: "number" };
   // A button has no value; JavaScript reads it as empty.
   if (isComputed(target.type) || target.type === "button") return null;
+  // Its values are the live pages, one hop further.
+  if (target.type === "relation") return null;
+  if (DATES.has(target.type)) {
+    if (fn === "min") fn = "earliest";
+    else if (fn === "max") fn = "latest";
+  }
   const source = LIST.has(target.type)
     ? "list"
     : target.type === "checkbox"

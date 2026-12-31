@@ -20,6 +20,9 @@ Licence: AGPL-3.0-only.
 - **Bind to the marker, never to names.** The collection is found by `config.owner`
   (`tasksCollection`), its properties by `owner.roles` (`propertyFor`), a status by its option's
   group. People may rename all of them.
+- **Tasks are private.** The collection counts only where it stands in the person's private section
+  (`ownedBy`, LYD-767): one a colleague shares, or one moved to a teamspace, is an ordinary collection
+  in the tree, and the next task makes a private one.
 - **Nothing is made before the first task.** Turning the plugin on or opening the page writes nothing.
 - A task is an ordinary page of the collection. Turning the plugin off or trashing the collection
   loses nothing.

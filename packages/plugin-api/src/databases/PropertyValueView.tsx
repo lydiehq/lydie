@@ -1,7 +1,7 @@
 // Read-only rendering of a property value (table cells, cards, the properties panel). Cheap: one
 // per visible cell.
 import { cutText, docPath } from "@lydie/contract";
-import type { RelatedRow } from "@lydie/contract";
+import type { PropertyType, RelatedRow } from "@lydie/contract";
 import type { PropertyLike } from "@lydie/contract/collection";
 import {
   formatDate,
@@ -18,7 +18,7 @@ import type { MouseEvent } from "react";
 import { ContributionBoundary } from "../contribution-boundary.tsx";
 import { PageLink } from "../page-link.tsx";
 import { useContributions } from "../react.tsx";
-import { useMembers } from "./members.ts";
+import { personLabel, useMembers } from "./members.ts";
 import { OPTION_COLORS } from "./option-colors.ts";
 
 export function OptionPill({
@@ -138,7 +138,12 @@ export const PropertyValueView = memo(function PropertyValueView({
     case "person":
     case "createdBy":
     case "updatedBy":
-      return <People ids={Array.isArray(value) ? value.map(String) : [String(value)]} />;
+      return (
+        <People
+          type={property.type}
+          ids={Array.isArray(value) ? value.map(String) : [String(value)]}
+        />
+      );
     case "files": {
       const items = Array.isArray(value) ? value.map(String) : [String(value)];
       return (
@@ -193,17 +198,16 @@ export function fileLabel(item: string): string {
   return item.length > 20 ? `${cutText(item, 8)}…` : item;
 }
 
-function People({ ids }: { ids: readonly string[] }) {
+function People({ type, ids }: { type: PropertyType; ids: readonly string[] }) {
   const members = useMembers();
   return (
     <span className="flex min-w-0 gap-1 overflow-hidden">
       {ids.map((id) => {
         const member = members.get(id);
-        const name = member?.userName ?? (id === "local" ? "Me" : id);
         return (
           <span key={id} className="inline-flex items-center gap-1 truncate text-sm">
             <Avatar seed={id} image={member?.userImage} size={16} />
-            {name}
+            {personLabel(type, id, members)}
           </span>
         );
       })}

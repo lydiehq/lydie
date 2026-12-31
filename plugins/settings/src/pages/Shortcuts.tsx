@@ -1,4 +1,4 @@
-import { useApp } from "@lydie/plugin-api";
+import { compareNames, useApp } from "@lydie/plugin-api";
 import type { CommandInfo } from "@lydie/plugin-api";
 import {
   Button,
@@ -140,7 +140,7 @@ function ShortcutRow({ command, commands }: { command: CommandInfo; commands: Co
 }
 
 const byGroupThenTitle = (a: CommandInfo, b: CommandInfo) =>
-  (a.group ?? "").localeCompare(b.group ?? "") || a.title.localeCompare(b.title);
+  compareNames(a.group ?? "", b.group ?? "") || compareNames(a.title, b.title);
 
 export function ShortcutsPage() {
   const app = useApp();

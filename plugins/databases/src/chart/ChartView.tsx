@@ -11,6 +11,7 @@ import {
   compactNumber,
   dayValues,
   donutColors,
+  groupsSpanYears,
   heatmap,
   isDateGrouping,
   measureCaption,
@@ -19,6 +20,7 @@ import {
   series,
   todayIso,
   useDatabaseView,
+  useGroupLabel,
   useViewRows,
 } from "@lydie/plugin-api/databases";
 import type { ChartPoint, Color, DatabaseProperty } from "@lydie/plugin-api/databases";
@@ -50,10 +52,11 @@ export function ChartView({ size = "page" }: Props) {
   const { definition, view, params } = useViewContext();
   const settings = view.config.layout.chart;
   const today = todayIso();
+  const groupLabel = useGroupLabel();
   const query = chartQuery(definition, view, params, today);
   const { kind, measure, measured, dateProperty, groupBy, groupProperty, weeks } = query;
   // Counts come from the groups, other measures from the view's summaries (whole, or per group)
-  // when the backend computes them; else, and for relation titles, from the pages.
+  // when the backend computes them; else from the pages.
   const counted = useDatabaseView(query.counted);
   const source = chartSource(query, counted);
   const computed = query.pages !== null && source === "counted";
@@ -101,8 +104,15 @@ export function ChartView({ size = "page" }: Props) {
   } else if (!groupProperty) {
     body = <Hint text="Choose what to split the pages by: Display → Group by." />;
   } else {
+    const spansYears = groupsSpanYears(
+      groupProperty,
+      result.groups.map((group) => group.key),
+    );
     const points = series({
-      groups: result.groups,
+      groups: result.groups.map((group) => ({
+        ...group,
+        label: groupLabel(group.key, groupProperty, group.label, spansYears),
+      })),
       rows: result.rows,
       groupProperty,
       groupBy,

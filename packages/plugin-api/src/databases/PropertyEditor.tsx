@@ -13,6 +13,7 @@ import {
 import type { Color, FilterNode, PropertyValue, RelatedRow, SelectOption } from "@lydie/contract";
 import type { PropertyLike } from "@lydie/contract/collection";
 import {
+  allPagesView,
   isUrlLike,
   joinDate,
   optionsOf,
@@ -43,7 +44,7 @@ import type { KeyboardEvent, ReactNode, RefObject } from "react";
 
 import { useBackend, useOps, useWorkspace } from "../react.tsx";
 import { useDatabase, useDatabaseView } from "./hooks.ts";
-import { useMembers } from "./members.ts";
+import { personLabel, useMembers } from "./members.ts";
 import { OptionSettings, ValueSettings } from "./OptionList.tsx";
 import { fileLabel, OptionPill, RelationChips } from "./PropertyValueView.tsx";
 
@@ -645,13 +646,10 @@ function PersonEditor({ property, value, onChange, onClose }: PropertyEditorProp
   const selected = Array.isArray(value) ? value.map(String) : [];
   const [query, setQuery] = useState("");
   const people = [
-    ...[...members.values()].map((m) => ({
-      id: m.userId,
-      name: m.userName ?? m.userEmail ?? m.userId,
-    })),
-    ...(workspace.mode === "local" ? [{ id: "local", name: "Me" }] : []),
-    ...selected.filter((id) => !members.has(id) && id !== "local").map((id) => ({ id, name: id })),
-  ];
+    ...members.keys(),
+    ...(workspace.mode === "local" ? ["local"] : []),
+    ...selected.filter((id) => !members.has(id) && id !== "local"),
+  ].map((id) => ({ id, name: personLabel(property.type, id, members) }));
   const q = query.trim().toLowerCase();
   const items: ListItem[] = people
     .filter((p) => p.name.toLowerCase().includes(q))
@@ -812,7 +810,7 @@ function RelationEditor({
     target && definition
       ? {
           databaseId: target,
-          view: { config: { filter, groupBy: null, subGroupBy: null } },
+          view: allPagesView(filter),
           window: { offset: 0, limit: 50 },
         }
       : null,

@@ -29,8 +29,9 @@ function fakeBackend(
   const params: Record<string, unknown>[] = [];
   const handles = new Map<string, { state: LiveState<unknown>; listeners: Set<() => void> }>();
   const all = Object.values(levels).flat();
-  const list = () => Object.keys(databases).map((id) => ({ id }));
+  const list = () => Object.keys(databases).map((id) => ({ id, config: {}, createdAt: "" }));
   const backend = {
+    info: { userId: "ada" },
     query: async (name: string, { id }: { id: string }) => {
       if (name === "database.list") return list();
       const above: ChildEntry[] = [];
@@ -259,8 +260,13 @@ describe("tree model", () => {
       { root: [entry("tasks", null, 0), entry("notes", null)] },
       { tasks: [{ id: "v1", name: "All", type: "table" }] },
     );
-    const owned = (hidden?: boolean) => [
-      { id: "tasks", config: { owner: { plugin: "tasks", key: "tasks", hidden } } },
+    const owned = (hidden?: boolean, space: object = { privateOwnerId: "ada" }) => [
+      {
+        id: "tasks",
+        createdAt: "",
+        config: { owner: { plugin: "tasks", key: "tasks", hidden } },
+        ...space,
+      },
     ];
     const rowsOf = async (pluginOn: (id: string) => boolean, data: unknown[]) => {
       const model = createTreeModel(backend, "ws", [], () => {}, { pluginOn });
@@ -274,7 +280,13 @@ describe("tree model", () => {
     expect(await rowsOf((id) => id === "tasks", owned())).toEqual(["notes"]);
     expect(await rowsOf((id) => id === "tasks", owned(false))).toEqual(["tasks", "notes"]);
     expect(await rowsOf(() => false, owned())).toEqual(["tasks", "notes"]);
-    expect(await rowsOf((id) => id === "tasks", [{ id: "tasks" }])).toEqual(["tasks", "notes"]);
+    expect(await rowsOf((id) => id === "tasks", [{ id: "tasks", config: {} }])).toEqual([
+      "tasks",
+      "notes",
+    ]);
+    // Not the one the plugin's page shows: a colleague's, and one that everyone in a teamspace has.
+    for (const space of [{ privateOwnerId: "ben" }, { teamspaceId: "general" }])
+      expect(await rowsOf((id) => id === "tasks", owned(true, space))).toEqual(["tasks", "notes"]);
   });
 
   test("reveal stops at the outermost collection a page is in", async () => {

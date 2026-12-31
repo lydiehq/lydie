@@ -61,6 +61,10 @@ export type {
   HistorySession,
   Attachment,
 } from "@lydie/contract";
+// The keys that titles and link targets are matched by.
+export { linkKey, targetKey } from "@lydie/contract";
+// The order of names and titles, the same on every device whatever its language.
+export { compareNames } from "@lydie/contract";
 // Ids, in either spelling.
 export { createUnsavedText, cutText, normalizeId, ownValue } from "@lydie/contract";
 // The attachment an image or link points at by id (`attachment:<id>`, an API attachment URL).

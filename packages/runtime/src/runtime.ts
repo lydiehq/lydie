@@ -4,6 +4,7 @@ import {
   LYDIE_VERSION,
   LydieError,
   operations as defaultRegistry,
+  personBehind,
   redactInput,
 } from "@lydie/contract";
 import type {
@@ -83,6 +84,8 @@ type BaseContext = {
   actor: Actor;
   // The agent session (MCP connection, CLI run) the operation runs in, if any.
   sessionId: string | null;
+  // Of the person, where the runtime is on their device.
+  timeZone?: string | undefined;
   search: Search;
   blob: Blob | undefined;
   exports: Exports | undefined;
@@ -250,6 +253,9 @@ export type RuntimeConfig<R extends Registry = Operations> = {
   versions?: VersionsPort;
   events?: Events;
   clock?: Clock;
+  // Whose days queries and new pages go by when a caller does not say. A function, as a device
+  // travels. Absent: UTC for times, this machine's day for "today".
+  timeZone?: () => string;
   ids?: Ids;
   registry?: R;
   // Merged over the core handlers. Every operation in the registry must end up with a handler.
@@ -387,6 +393,7 @@ export function createRuntime<R extends Registry = Operations>(
   const base = (actor: Actor, sessionId: string | null): BaseContext => ({
     actor,
     sessionId,
+    timeZone: config.timeZone?.(),
     search: config.search,
     blob: config.blob,
     exports: config.exports,
@@ -640,7 +647,7 @@ export function createRuntime<R extends Registry = Operations>(
     const depth = run?.depth ?? 0;
     const chain = run?.chain ?? [];
     const now = new Date(frame.now);
-    const when = { me: personOf(frame.actor), now: now.getTime(), today: automationToday(now) };
+    const when = { me: personBehind(frame.actor), now: now.getTime(), today: automationToday(now) };
     let offered = false;
     const stopped: { id: string; name: string }[] = [];
     for (const databaseId of new Set(changes.map((c) => c.databaseId))) {
@@ -691,7 +698,7 @@ export function createRuntime<R extends Registry = Operations>(
       return await runActions(actions, source, {
         tx: frame.tx,
         now: frame.now,
-        me: personOf(frame.actor),
+        me: personBehind(frame.actor),
         exec: (id, input) => apply(frame, id, input, {}, true),
       });
     } finally {
@@ -1049,13 +1056,6 @@ function parseOutput(op: AnyOperation, output: unknown): unknown {
     });
   }
   return result.data;
-}
-
-// The person behind an actor: an agent acts for one; the system for nobody.
-function personOf(actor: Actor): string | null {
-  if (actor.type === "user") return actor.id;
-  if (actor.type === "agent") return actor.onBehalfOf;
-  return null;
 }
 
 // The day an automation runs, on the device that runs it.

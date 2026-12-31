@@ -65,12 +65,13 @@ export function TasksView({ tab }: ViewProps) {
   const [refusedId, setRefusedId] = useState<string | null>(null);
 
   const list = useQuery("database.list", { workspaceId });
-  const collection = tasksCollection(list.data);
+  const { userId } = backend.info;
+  const collection = tasksCollection(userId, list.data);
   const { definition } = useDatabase(collection?.id ?? null);
   const missing = !list.isLoading && !collection;
   const absent = useQuery(
     "doc.get",
-    missing ? { id: refusedId ?? ownedId(workspaceId, TASKS_OWNER, "database") } : null,
+    missing ? { id: refusedId ?? ownedId(workspaceId, userId, TASKS_OWNER, "database") } : null,
   );
   const page = missing ? absent.data[0]?.document : undefined;
   const trashedId = page?.deletedAt ? page.id : null;

@@ -2,6 +2,8 @@
 // some word of the name or the email ("sam", "sam jo" and "jones" all find Sam Jones; "am" does
 // not). The whole email counts as a word too, so a full address typed still finds its owner.
 
+import { compareNames } from "@lydie/plugin-api";
+
 function words(text: string): string[] {
   const lower = text.toLowerCase();
   return [lower, ...lower.split(/[^\p{L}\p{N}]+/u)].filter(Boolean);
@@ -30,6 +32,6 @@ export function suggestPeople<T extends Person>(
     .sort(
       (a, b) =>
         Number(!label(a).startsWith(first)) - Number(!label(b).startsWith(first)) ||
-        label(a).localeCompare(label(b)),
+        compareNames(label(a), label(b)),
     );
 }

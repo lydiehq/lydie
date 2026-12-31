@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { BackendProvider, HostProvider } from "@lydie/plugin-api";
 import type { Backend, HostBridge, LiveState, TabInfo } from "@lydie/plugin-api";
 import { ownedId, TASKS_OWNER, todayIso } from "@lydie/plugin-api/databases";
-import type { DatabaseDefinition } from "@lydie/plugin-api/databases";
+import type { DatabaseDefinition, DatabaseSummaryRow } from "@lydie/plugin-api/databases";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { tasksCollection } from "./tasks.ts";
@@ -11,7 +11,7 @@ import { TasksView } from "./TasksView.tsx";
 
 const WS = "01973200-0000-0000-0000-000000000000";
 const T = "2026-11-13T10:00:00.000Z";
-const TASKS = ownedId(WS, TASKS_OWNER, "database");
+const TASKS = ownedId(WS, "local", TASKS_OWNER, "database");
 
 const property = (id: string, name: string, type: string, config: object = {}) => ({
   id,
@@ -76,7 +76,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 const backend = {
-  info: { mode: "local", workspaceId: WS, persistent: true },
+  info: { mode: "local", workspaceId: WS, userId: "local", persistent: true },
   live: (name: string, params: Record<string, unknown>) => {
     const key = `${name}:${JSON.stringify(params)}`;
     if (!handles.has(key)) {
@@ -139,7 +139,7 @@ const show = () =>
   );
 
 const collection = (id: string, title: string, owner?: object, createdAt = T) =>
-  ({ id, title, createdAt, config: { owner } }) as never;
+  ({ id, title, createdAt, config: { owner } }) as unknown as DatabaseSummaryRow;
 
 const task = (id: string, title: string, properties: object = {}) => ({
   kind: "row",
@@ -159,14 +159,26 @@ function withTasks(...rows: ReturnType<typeof task>[]) {
 const addBox = () => screen.getByRole("textbox", { name: "Add a task" }) as HTMLInputElement;
 
 test("the collection is the oldest one with the marker, whatever it is called", () => {
-  const found = tasksCollection([
+  const found = tasksCollection("local", [
     collection("a", "Tasks"),
     collection("b", "Clips", { plugin: "clips", key: "tasks" }),
     collection("c", "Copy", TASKS_OWNER, "2026-11-14T10:00:00.000Z"),
     collection("d", "Opgaver", TASKS_OWNER),
   ]);
   expect(found?.id).toBe("d");
-  expect(tasksCollection([collection("a", "Tasks")])).toBeNull();
+  expect(tasksCollection("local", [collection("a", "Tasks")])).toBeNull();
+});
+
+test("a colleague's Tasks, shared or in a teamspace, is not this person's", () => {
+  const older = "2026-11-01T10:00:00.000Z";
+  const list = [
+    { ...collection("a", "Tasks", TASKS_OWNER, older), privateOwnerId: "ben" },
+    { ...collection("b", "Tasks", TASKS_OWNER, older), teamspaceId: "general" },
+    { ...collection("c", "Tasks", TASKS_OWNER, older), createdBy: "ben" },
+  ];
+  expect(tasksCollection("ada", list)).toBeNull();
+  const own = { ...collection("d", "Tasks", TASKS_OWNER), privateOwnerId: "ada" };
+  expect(tasksCollection("ada", [...list, own])?.id).toBe("d");
 });
 
 test("the first task makes the collection and the task in one step", async () => {

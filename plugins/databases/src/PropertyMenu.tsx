@@ -15,7 +15,6 @@ import {
   allColumns,
   canGroupBy,
   countConditions,
-  defaultCondition,
   formatsNumbers,
   fromRoot,
   isStoredType,
@@ -51,7 +50,7 @@ import {
 import { useRef, useState } from "react";
 
 import { useViewContext } from "./context.tsx";
-import { FilterEditor } from "./FilterBuilder.tsx";
+import { conditionOn, FilterEditor } from "./FilterBuilder.tsx";
 import {
   insertItem,
   referenceItems,
@@ -237,7 +236,11 @@ export function PropertyMenu({
             updateView(
               {
                 filter: fromRoot(
-                  addCondition(toRoot(view.config.filter), [], defaultCondition(property)),
+                  addCondition(
+                    toRoot(view.config.filter),
+                    [],
+                    conditionOn(property, definition.properties),
+                  ),
                 ),
               },
               { label: "Add filter" },
@@ -620,7 +623,6 @@ function ChoiceFilter({
                 properties={target.properties}
                 filter={filter}
                 onChange={onChange}
-                className="w-[640px] max-w-[90vw] p-3"
                 empty="No rules yet: every page is offered."
               />
             </div>

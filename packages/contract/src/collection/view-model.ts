@@ -12,6 +12,7 @@ import type {
   ViewGroup,
   ViewRow,
 } from "../database/index.ts";
+import { bucketLabel, isDateGrouping } from "./group-order.ts";
 import { formatNumber, isInstantType, numberConfig, rowValue, valueText } from "./values.ts";
 import { PAGE, windowFor } from "./virtual.ts";
 
@@ -104,8 +105,9 @@ export type TableItem =
   | { kind: "row"; position: number; group: GroupKey }
   | { kind: "add"; group: GroupKey | undefined };
 
-// What a virtualised view lays out before its rows: the total and the groups. Kept while a new
-// window loads, and the same object while they do not change, so the items stay put.
+// What a virtualised view lays out before its rows: the total and the groups. The same object while
+// they do not change, so the items stay put. A result that is loading has nothing that can stand in
+// for it (`createWindowCache`), so neither can the shape before it.
 export type ViewShape = { total: number; groups: readonly ViewGroup[]; pending: boolean };
 
 export const PENDING_SHAPE: ViewShape = { total: 0, groups: [], pending: true };
@@ -114,7 +116,7 @@ export function shapeOf(
   shape: ViewShape,
   result: { isLoading: boolean; total: number; groups: readonly ViewGroup[] },
 ): ViewShape {
-  if (result.isLoading) return shape;
+  if (result.isLoading) return PENDING_SHAPE;
   if (!shape.pending && shape.total === result.total && sameGroups(shape.groups, result.groups))
     return shape;
   return { total: result.total, groups: result.groups, pending: false };
@@ -127,6 +129,8 @@ function sameGroups(a: readonly ViewGroup[], b: readonly ViewGroup[]) {
       (g, i) =>
         g.key === b[i]!.key &&
         g.subKey === b[i]!.subKey &&
+        g.label === b[i]!.label &&
+        g.subLabel === b[i]!.subLabel &&
         g.count === b[i]!.count &&
         g.start === b[i]!.start,
     )
@@ -203,10 +207,18 @@ export function placeholderItems(count: number): TableItem[] {
   }));
 }
 
-export function groupLabel(key: GroupKey, property: DatabaseProperty | undefined): string {
+// `label`: the group's own (ViewGroup.label), where its key is an id. `spansYears`: of all the view's
+// groups (`groupsSpanYears`).
+export function groupLabel(
+  key: GroupKey,
+  property: DatabaseProperty | undefined,
+  label: string | undefined,
+  spansYears: boolean,
+): string {
   if (key === null) return property ? `No ${property.name}` : "No value";
   if (property?.type === "checkbox") return key === "true" ? "Checked" : "Unchecked";
-  return key;
+  if (isDateGrouping(property)) return bucketLabel(key, spansYears);
+  return label === undefined ? key : label || "Untitled";
 }
 
 export const SUMMARY_LABELS: Record<SummaryName, string> = {

@@ -2,8 +2,9 @@ import {
   activeSorts,
   allColumns,
   canGroupBy,
-  groupEntries,
+  groupChoices,
   groupLabel,
+  groupsSpanYears,
   isDateGrouping,
   movedColumns,
   moveGroup,
@@ -38,6 +39,7 @@ import {
   entryText,
   filterEntries,
   filterKind,
+  filterType,
   hasValue,
   offeredOps,
   singleOp,
@@ -113,6 +115,8 @@ export function viewOptionsScreen(
       const source = sheetSource(ports, collection, viewId);
       // Every group there would be without an order of one's own, empty ones too.
       const every = createViewReader(ports.views);
+      // Those there are with it.
+      const listed = createViewReader(ports.views);
       const first: Place = { kind: head === undefined ? "all" : "property" };
       let place: Place = first;
       let opened = 0;
@@ -127,13 +131,16 @@ export function viewOptionsScreen(
         const groupBy = open?.view.config.groupBy;
         if (!open || !groupBy || place.kind !== "grouping") return;
         const { definition, view } = open;
-        const all = { ...withOrder(groupBy, null), hideEmpty: false };
-        const params = listParams(
-          definition,
-          { ...view, config: { ...view.config, groupBy: all } },
-          ports.context.getSnapshot(),
-        );
-        every.ask({ ...params, window: NO_ROWS });
+        const paramsOf = (by: GroupBy) => ({
+          ...listParams(
+            definition,
+            { ...view, config: { ...view.config, groupBy: { ...by, hideEmpty: false } } },
+            ports.context.getSnapshot(),
+          ),
+          window: NO_ROWS,
+        });
+        every.ask(paramsOf(withOrder(groupBy, null)));
+        listed.ask(paramsOf(groupBy));
       };
       const go = (next: Place) => {
         place = next;
@@ -158,7 +165,13 @@ export function viewOptionsScreen(
       const unsort = ({ view }: OpenSheet, propertyId: string) =>
         change({ sorts: view.config.sorts.filter((sort) => sort.propertyId !== propertyId) });
 
-      const openCondition = ({ view }: OpenSheet, { id, type }: DatabaseProperty, at: number) => {
+      const openCondition = (
+        { definition, view }: OpenSheet,
+        property: DatabaseProperty,
+        at: number,
+      ) => {
+        const { id } = property;
+        const type = filterType(property, definition);
         const entries = filterEntries(view.config.filter);
         const index = at === -1 ? entries.length : at;
         const entry = entries[index];
@@ -184,7 +197,11 @@ export function viewOptionsScreen(
         const property = open.definition.properties.find((p) => p.id === propertyId);
         if (!property) return;
         const { op, values } = { ...place, ...next };
-        const condition = conditionOf(property, op, values);
+        const condition = conditionOf(
+          { id: propertyId, type: filterType(property, open.definition) },
+          op,
+          values,
+        );
         const { filter } = open.view.config;
         place = { ...place, op, values, written: condition !== null };
         if (written || condition)
@@ -198,10 +215,7 @@ export function viewOptionsScreen(
         const { groups, isLoading } = every.getSnapshot();
         const entries =
           groupBy && property && !isLoading
-            ? groupEntries(
-                groupBy,
-                groups.map((group) => group.key),
-              )
+            ? groupChoices(groupBy, property, groups, listed.getSnapshot().groups)
             : [];
         const shown = entries.filter((entry) => entry.shown).map((entry) => entry.key);
         return { groupBy, property, entries, shown };
@@ -258,6 +272,10 @@ export function viewOptionsScreen(
           case "grouping": {
             const { groupBy, property, entries: groups, shown } = grouping(open);
             const isBoard = view.type === "board";
+            const spansYears = groupsSpanYears(
+              property,
+              groups.map(({ key }) => key),
+            );
             return {
               kind: "grouping",
               heading: isBoard ? "Columns by" : "Group by",
@@ -281,9 +299,9 @@ export function viewOptionsScreen(
                   : [],
               hidesEmpty: groupBy && property ? (groupBy.hideEmpty ?? false) : null,
               groupsHeading: isBoard ? "Columns" : "Groups",
-              groups: groups.map(({ key, shown: on }, i): ViewOptionsArranged => ({
+              groups: groups.map(({ key, label, shown: on }, i): ViewOptionsArranged => ({
                 id: sectionId(key),
-                label: groupLabel(key, property),
+                label: groupLabel(key, property, label, spansYears),
                 type: null,
                 shown: on,
                 // A view without groups would show nothing at all.
@@ -312,7 +330,7 @@ export function viewOptionsScreen(
             const property = named(place.propertyId);
             if (!property) break;
             const { key, op, values, text, written } = place;
-            const { type } = property;
+            const type = filterType(property, definition);
             const kind = filterKind(type);
             const choice = (value: FilterScalar, label: string, color = null) => ({
               id: JSON.stringify(value),
@@ -401,6 +419,8 @@ export function viewOptionsScreen(
         const { definition, view } = open;
         const { filter, sorts, groupBy } = view.config;
         const named = (id: string | undefined) => definition.properties.find((p) => p.id === id);
+        const kindOf = (property: DatabaseProperty | undefined) =>
+          filterKind(property ? filterType(property, definition) : "text");
         const { kind } = place;
         const drawn = kind === "condition" ? pageOf(open) : null;
         const condition = drawn?.kind === "condition" ? drawn : null;
@@ -487,7 +507,7 @@ export function viewOptionsScreen(
             if (place.kind !== "condition" || field?.kind !== "choices") return;
             if (!field.choices.some(({ id }) => id === action.value)) return;
             const value = JSON.parse(action.value) as FilterScalar;
-            const kind = filterKind(named(place.propertyId)?.type ?? "text");
+            const kind = kindOf(named(place.propertyId));
             const many = kind === "options" || kind === "people";
             setCondition({ values: many ? toggledValue(place.values, value) : [value] });
             return;
@@ -498,7 +518,7 @@ export function viewOptionsScreen(
             return;
           case "typeValue": {
             if (place.kind !== "condition" || condition?.value.kind !== "text") return;
-            const isNumber = filterKind(named(place.propertyId)?.type ?? "text") === "number";
+            const isNumber = kindOf(named(place.propertyId)) === "number";
             const value = isNumber ? parseNumberInput(action.text) : action.text.trim();
             setCondition({ values: value === null || value === "" ? [] : [value] });
             return;
@@ -638,6 +658,7 @@ export function viewOptionsScreen(
               changed();
             }),
             every.subscribe(changed),
+            listed.subscribe(changed),
           ];
           ask();
           return () => {

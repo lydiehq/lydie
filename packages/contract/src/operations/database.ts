@@ -196,9 +196,9 @@ export const databaseEnsureOwned = defineOperation({
   id: "database.ensureOwned",
   summary: "Find or create a plugin's database",
   description:
-    "Returns the database a plugin owns in a workspace, found by its owner and never by its " +
-    "title. Creates it from the plan when there is none (hosted: in the caller's private " +
-    "section), and adds a planned property back when its role has lost it. One that is in the " +
+    "Returns the database a plugin keeps for the caller in a workspace, found by its owner and " +
+    "never by its title. It is private to the caller: another member's is never returned, nor one " +
+    "outside the caller's private section. Creates it there from the plan when there is none, and adds a planned property back when its role has lost it. One that is in the " +
     "trash is returned as trashed and nothing is created: restore it with doc.restore.",
   input: z.object({ workspaceId: WorkspaceId, owner: OwnerKey, plan: OwnedPlan }),
   output: z.object({ state: OwnedDatabaseState, definition: DatabaseDefinition }),

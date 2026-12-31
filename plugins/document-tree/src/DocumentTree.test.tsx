@@ -129,7 +129,7 @@ function setup(
               (p) => params.teamspaceId === undefined || p.teamspaceId === params.teamspaceId,
             )
           : name === "database.list"
-            ? Object.keys(collections).map((id) => ({ id }))
+            ? Object.keys(collections).map((id) => ({ id, config: {} }))
             : name === "database.get"
               ? [{ views: collections[params.id as string] ?? [] }]
               : [];

@@ -2,10 +2,12 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import type { DatabaseDefinition, DatabaseProperty, ViewRow } from "../database/index.ts";
 import { rowsByDay } from "../screens/collection/calendar.ts";
+import { groupsSpanYears } from "./group-order.ts";
 import { valueText } from "./values.ts";
 import {
   allColumns,
   calendarColumns,
+  groupLabel,
   movedColumns,
   summarize,
   tableItems,
@@ -78,6 +80,16 @@ describe("a created time", () => {
     process.env.TZ = "Europe/Copenhagen";
     expect(valueText(due, "2026-02-28T23:30")).toBe("Feb 28, 2026 23:30");
   });
+});
+
+test("date groups read as in a chart, and say their year where there are several", () => {
+  const labels = (...keys: (string | null)[]) =>
+    keys.map((key) => groupLabel(key, due, undefined, groupsSpanYears(due, keys)));
+  expect(labels("2026-11", "2026-12", null)).toEqual(["Nov", "Dec", "No Due"]);
+  expect(labels("2026-12", "2027-01")).toEqual(["Dec ’26", "Jan ’27"]);
+  expect(labels("2026-12-07", "2026-12-28")).toEqual(["Dec 7", "Dec 28"]);
+  expect(labels("2026-12-28", "2027-01-04")).toEqual(["Dec 28 ’26", "Jan 4 ’27"]);
+  expect(labels("2026", "2027")).toEqual(["2026", "2027"]);
 });
 
 describe("columns", () => {

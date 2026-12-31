@@ -240,6 +240,13 @@ describe("filters", () => {
     expect(read).toEqual({ type: "group", combinator: "and", children: [node] });
   });
 
+  it("keeps containsAny of a text as written: it matches parts, not whole values", () => {
+    const statement = 'file.name.containsAny("Plan", "Draft")';
+    const read = fromBaseFilter(statement, mapping)!;
+    expect(read).toEqual({ type: "expression", expression: statement });
+    expect(toBaseFilterRoot(read, mapping)).toEqual({ and: [statement] });
+  });
+
   it("maps relations through links and keeps unknown statements", () => {
     const withLinks: FilterMapping = {
       properties,

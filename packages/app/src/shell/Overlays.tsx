@@ -1,4 +1,5 @@
 import {
+  compareNames,
   ContributionBoundary,
   DocIcon,
   docIdOf,
@@ -253,7 +254,7 @@ function paletteItems(
         .sort((a, b) => {
           const ga = a.group ?? OTHER_GROUP;
           const gb = b.group ?? OTHER_GROUP;
-          return groupRank(ga) - groupRank(gb) || ga.localeCompare(gb);
+          return groupRank(ga) - groupRank(gb) || compareNames(ga, gb);
         })
         .map((c) => item(c, { group: c.group ?? OTHER_GROUP })),
     ];

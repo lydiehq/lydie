@@ -123,6 +123,21 @@ describe("list functions", () => {
     expect(run("[4, 1, 3, 2].median()")).toBe(2.5);
   });
 
+  it.each([
+    ['["10a", 10, 9]', [9, 10, "10a"]],
+    ['[10, "10a", 9]', [9, 10, "10a"]],
+    ['[9, "10a", 10]', [9, 10, "10a"]],
+    // Text by code point, as JavaScript's own sort: Bases does not ignore case.
+    ['["apple", "Banana", null]', [null, "Banana", "apple"]],
+    ["[[2], [1, 5], 3, [1]]", [3, [1], [1, 5], [2]]],
+    [
+      '[date("2026-03-10"), "2026-03-09", date("2026-01-02")]',
+      ["2026-01-02", "2026-03-09", "2026-03-10"],
+    ],
+  ] as const)("sort %s in one order, whatever order it comes in", (list, expected) => {
+    expect(run(`${list}.sort()`)).toEqual(expected);
+  });
+
   it("make a formula null on a wrong type or an unknown function", () => {
     expect(cell("Price.filter(value > 1)")).toBeNull();
     expect(cell("tags.nope()")).toBeNull();

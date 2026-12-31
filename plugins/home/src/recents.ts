@@ -1,6 +1,6 @@
 // What the home page knows besides the database: the documents opened on this device, per
 // workspace, newest first. Recorded whenever a document becomes the focused tab.
-import { findScore } from "@lydie/plugin-api";
+import { compareNames, findScore } from "@lydie/plugin-api";
 import type { FindCandidate, Opened } from "@lydie/plugin-api";
 
 export { jumpList, recentKey, recordOpen } from "@lydie/plugin-api";
@@ -28,6 +28,6 @@ export function rankTitles(
     const rank = recency.get(c.id);
     scored.push({ c, score: match + (rank === undefined ? 0 : 100 - rank) });
   }
-  scored.sort((a, b) => b.score - a.score || a.c.title.localeCompare(b.c.title));
+  scored.sort((a, b) => b.score - a.score || compareNames(a.c.title, b.c.title));
   return scored.slice(0, limit).map((x) => x.c);
 }

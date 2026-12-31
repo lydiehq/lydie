@@ -1,4 +1,4 @@
-import { activeSorts, groupLabel, optionFor } from "../../collection/index.ts";
+import { activeSorts, groupLabel, groupsSpanYears, optionFor } from "../../collection/index.ts";
 import type { ViewParams } from "../../collection/index.ts";
 import type { DatabaseProperty, GroupKey, ViewRow } from "../../database/index.ts";
 import { lineOf, pageOf, perRow, sectionId, statusOf, toast } from "./body.ts";
@@ -143,6 +143,10 @@ export function boardBody(ports: BodyPorts, first: Shown): Body {
       const { shown, grouping, ordered, lineCount, cardOf } = drawn;
       const { layout } = shown.view.config;
       const now = shape.getSnapshot();
+      const spansYears = groupsSpanYears(
+        grouping,
+        now.groups.map(({ key }) => key),
+      );
       return {
         kind: "board",
         ...statusOf(shown, now.groups.length > 0, now),
@@ -150,7 +154,7 @@ export function boardBody(ports: BodyPorts, first: Shown): Body {
         ordered,
         groupName: grouping?.name ?? "",
         lineCount,
-        columns: now.groups.map(({ key, count }) => {
+        columns: now.groups.map(({ key, label, count }) => {
           const id = sectionId(key);
           const column = columns.get(id);
           const cards = rowsOf(key);
@@ -159,7 +163,7 @@ export function boardBody(ports: BodyPorts, first: Shown): Body {
           const waits = cards.length === 0 && count > 0 && column?.reader.getSnapshot().isLoading;
           return {
             id,
-            label: groupLabel(key, grouping),
+            label: groupLabel(key, grouping, label, spansYears),
             color: option?.color ?? null,
             tinted: layout.colorColumns === true && option !== null,
             count,

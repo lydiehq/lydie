@@ -117,6 +117,7 @@ createRuntime<R = Operations>(config: {
   db: Db; search: Search; actor: Actor;
   scopes?: Scope[] | "*";            // default "*"
   blob?: Blob; events?: Events; clock?: Clock; ids?: Ids;
+  timeZone?: () => string;           // the person's, for queries that name none (a folder: the device's)
   versions?: VersionsPort;           // version history of bodies (see "Version history")
   registry?: R; handlers?: Handlers<R>;  // merged over coreHandlers; every op must have one
   extract?: Extract;                 // body analysis; pass @lydie/markdown's. Default: regex fallback
@@ -212,7 +213,9 @@ type Prepare<O>, Prepares<R>, PrepareContext { versions, now, read(fn) }   // se
 runView(rows, { config, database?, aggregates? }, window, ctx): ViewResult   // the reference view
   // engine (JS); `aggregates` adds `summaries` to the result and its groups
 viewSummaries(config, properties) → { property, name }[]   // the summaries an engine computes
-matchFilter, matchCondition, sortRank, groupKeys, groupRank, groupCmp, allGroupKeys, groupList,
+matchFilter, matchCondition, sortRank, groupKeys, groupRank, groupCmp, allGroupKeys,
+comparands(p, type, op, value, ctx), dayComparands, foldsCase (what a condition compares with),
+groupList(…, shown?) (`shown`: the labels of groups whose key is a page or a person),
 countKey, bucketOf, cellValue, computeCells, rollupValue, formulaValue, rowScope, needsEvaluation,
 resolveScalar, scalarsOf, dateKey, asciiLower, toViewRow; type ViewContext, RowDoc, PropertyLike, ViewSpec
 // Rollups of formulas and rollups (LYD-487): the target is evaluated in the related collection
@@ -226,6 +229,8 @@ resolveSchemas(properties, targets, loadProperties) → DatabaseProperty[]  // V
 viewQueryOf({ database, properties }, { config, window, me, now, today, timeZone?, aggregates? }, { byId, ofDatabases })
   → ViewQuery   // a view's query with its rollup targets and schemas; database.query and liveView
 loadRelated(rows, plan, load) → Map<id, RowDoc>   // one load (live docs among ids) per hop
+// `DatabasesRead.people?` names the workspace's people: `viewQueryOf` asks for it when a view sorts
+// or groups by a person, created by or updated by. Without it they go by their id.
 queryRelated(q: ViewQuery, rows, load), queryContext(q, related): ViewContext, schemaMap(props)
 // What SQL computes (LYD-486): rollupPlan(p, ctx) → RollupPlan | null (null: JavaScript only),
 // canCompileCondition(plan, op), canCompileGroup(plan); needsEvaluation(spec, properties,
@@ -291,6 +296,9 @@ parseLayout(value): Layout | null
   `formula-functions.test.ts` evaluates each entry's example, so add both together.
 - They always run in JavaScript (the SQL engines compile rollups only; a view that filters,
   sorts or groups by a formula falls back to `runView`), so tests here cover every engine.
+- One order of values (`database/order.ts`: numbers, then text, then lists) is behind `sort()`, `<` and
+  every sort of a view. Text minds case in formulas, as Bases' functions follow JavaScript, and
+  ignores ASCII case in views (`keyOf`'s `fold`).
 - An error (unknown function, wrong type) makes that cell null. Bounds per evaluation (a formula
   and the formulas it reads): lists of `MAX_LIST` (10,000) items, text of `MAX_TEXT` (100,000)
   characters, `MAX_STEPS` (200,000) evaluation steps; past them the cell is null.
@@ -515,11 +523,14 @@ hosted core (which runs these handlers).
   `resolveActions` (ids for names; values checked against types: a date for `now`/`today`, a
   number for `add`, a person for `me`, `checkValue` for literals; ids of deleted properties pass
   through, for undo).
-- Renaming an option (`database.updateOption`) renames it in automations, buttons and the limited
-  choices of relations too, in every collection the caller may edit (`renameElsewhere`), in the
-  same undo step.
-- Renaming or deleting one does so in the collection's filter and in its views' filters and groups
-  as well (`rewriteViewSettings`). Expressions keep the old name.
+- Renaming or deleting an option (`replaceOption`) also goes through the workspace's automations and
+  buttons, in the same undo step: triggers on that property, and values that actions of any
+  collection set on it. A collection the caller may not change keeps the old name.
+- `database.changePropertyType` turns off an automation whose trigger does not fit the new type. An
+  automation that is off is saved without checking its trigger, so the others stay editable.
+- It does so in the collection's filter and in its views' filters and groups as well
+  (`rewriteViewSettings`). The limited choices of relations in other collections (`relation.filter`)
+  follow a rename, not a deletion, which would let more pages in. Expressions keep the old name.
 - A status option joins the end of its group (`optionIndex` in the contract: To-do for a value that
   was not an option), so sorting follows the order the groups are shown in.
 - `database.pressButton` (composite) runs the button's actions with `ctx.runActions`, labelled

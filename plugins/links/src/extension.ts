@@ -1,4 +1,4 @@
-import { fillPageIcon } from "@lydie/plugin-api";
+import { fillPageIcon, targetKey } from "@lydie/plugin-api";
 import type { OpenGesture } from "@lydie/plugin-api";
 // Link behaviour inside the editor: the link menu on the selection, modifier clicks, Mod+K, Escape,
 // and the unresolved-link decoration. The hover preview is the overlay's (LinkLayer). State lives in a small per-editor store the overlay (LinkLayer)
@@ -16,7 +16,7 @@ import {
 } from "@lydie/plugin-api/editor";
 import type { Editor, EditorView, ProseMirrorNode, Transaction } from "@lydie/plugin-api/editor";
 
-import { hrefToTarget, isExternalHref, linkKey } from "./targets.ts";
+import { hrefToTarget, isExternalHref } from "./targets.ts";
 import type { WikiTarget } from "./targets.ts";
 
 // A link in the document: a wikiLink node at `pos`, or a link mark over `from..to`.
@@ -273,7 +273,7 @@ function decorateTextblock(
     const pos = blockPos + 1 + offset;
     if (node.type.name === "wikiLink") {
       const target = String(node.attrs.target ?? "");
-      const icon = target ? icons.get(linkKey(target)) : undefined;
+      const icon = target ? icons.get(targetKey(target)) : undefined;
       if (icon) {
         decorations.push(
           Decoration.widget(pos, iconWidget(icon), {
@@ -283,7 +283,7 @@ function decorateTextblock(
           }),
         );
       }
-      if (target && unresolved.has(linkKey(target))) {
+      if (target && unresolved.has(targetKey(target))) {
         decorations.push(
           Decoration.node(pos, pos + node.nodeSize, {
             "data-unresolved": "true",
@@ -296,7 +296,7 @@ function decorateTextblock(
     if (node.isText) {
       const mark = node.marks.find((m) => m.type.name === "link");
       const href = mark ? String(mark.attrs.href ?? "") : "";
-      if (href && !isExternalHref(href) && unresolved.has(linkKey(hrefToTarget(href).target))) {
+      if (href && !isExternalHref(href) && unresolved.has(targetKey(hrefToTarget(href).target))) {
         decorations.push(
           Decoration.inline(pos, pos + node.nodeSize, { "data-unresolved": "true" }),
         );
