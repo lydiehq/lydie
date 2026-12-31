@@ -1607,6 +1607,44 @@ describe("live views", () => {
     }
   });
 
+  it.each([
+    ["none", { op: "isEmpty" }, [], ["Task"]],
+    ["some", { op: "isNotEmpty" }, ["Task"], []],
+  ] as const)(
+    "filtered by the pages of a relation (%s), follow those into the trash",
+    async (_, condition, before, after) => {
+      const { store, runtime } = await openTestStore();
+      const { ops } = runtime;
+      const make = async (title: string) =>
+        (await ops.database.create({ workspaceId: WS, title })).database.id;
+      const [projects, tasks] = [await make("Projects"), await make("Tasks")];
+      const { id: project } = await ops.database.addProperty({
+        databaseId: tasks,
+        name: "Project",
+        type: "relation",
+        config: { relation: { databaseId: projects } },
+      });
+      const apollo = await ops.database.createRow({ databaseId: projects, title: "Apollo" });
+      const values = { [project]: [apollo.id] };
+      await ops.database.createRow({ databaseId: tasks, title: "Task", values });
+      const view = store.liveView({
+        databaseId: tasks,
+        view: { config: { filter: { type: "condition", propertyId: project, ...condition } } },
+        today: TODAY,
+      });
+      const titles = (items: readonly ViewItem[]) =>
+        items.flatMap((i) => (i.kind === "row" ? [i.row.title] : []));
+      try {
+        expect(titles(await nextLive(view, (items) => items.length > 0))).toEqual([...before]);
+        await ops.doc.delete({ id: apollo.id });
+        const next = await nextLive(view, (items) => titles(items).length === after.length);
+        expect(titles(next)).toEqual([...after]);
+      } finally {
+        await view.close();
+      }
+    },
+  );
+
   it("re-emit their summaries when a value changes, without reading rows", async () => {
     const { store, runtime } = await openTestStore();
     const { db, P } = await scenario(runtime);

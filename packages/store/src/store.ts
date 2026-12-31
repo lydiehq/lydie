@@ -13,6 +13,7 @@ import type { ViewParams } from "@lydie/contract/collection";
 import type { Db, Search, VersionStore } from "@lydie/runtime";
 import type { CommonPowerSyncDatabase } from "@powersync/common";
 
+import type { KeptViews } from "./arranged.ts";
 import { createChanges } from "./changes.ts";
 import { coalescedRerun, DEFAULT_COALESCE_MS } from "./coalesce.ts";
 import { createViews } from "./live-view.ts";
@@ -441,14 +442,15 @@ export async function createStore(
     onSyncStatus: (listener) => db.registerListener({ statusChanged: listener }),
   });
 
-  const views = createViews(db);
+  const kept: KeptViews = new Map();
+  const views = createViews(db, kept);
 
   let closing: Promise<void> | null = null;
   const store: Store = {
     db,
     mode,
     ports: {
-      db: createDbPort(db, { uploadQueue: mode === "synced" }),
+      db: createDbPort(db, { uploadQueue: mode === "synced", kept }),
       search: createSearchPort(db),
     },
 

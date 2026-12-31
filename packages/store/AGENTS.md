@@ -110,7 +110,7 @@ ViewParams = { databaseId, viewId?, view?: { type?, config? }, window?: ViewWind
   // rowId: only that row, past the filters and also a template. Types from @lydie/contract/collection
 ViewItem = { kind: "row", key, row: ViewRow } | { kind: "group", key, group: ViewGroup }
          | { kind: "meta", key: "meta", total, offset, viewType }   // rows in order, groups, meta
-compileView(ViewQuery), runViewQuery(read, ViewQuery), createViews(db), rowKey(row), localToday(),
+compileView(ViewQuery, part?), runViewQuery(read, ViewQuery, { related?, kept?, mayWait? }), createViews(db), rowKey(row), localToday(),
 liveDefinition(store, id): LiveQuery<DatabaseDefinition>, queryDefinition(store, id)  // 0/1 row: a
   // database's settings, live properties and views; none once it is turned back into a page
 createYjsStore(db), toBase64, fromBase64, createVersionStore(db)
@@ -385,6 +385,10 @@ property links, each in document order, with `target` resolved to a live documen
   counter of the old and new parent. A change to databases, properties or views resolves the
   view's definition again and re-runs it only if that definition changed, so editing another
   collection's schema or views leaves it alone (`database.test.ts`, "live views").
+- A view read window by window (`src/arranged.ts`, LYD-210): the first read of it is as before; the second arranges all
+  of it once (order, groups, summaries), and the ones after read only their own pages, until the change counter
+  of the collection or of a page it was read from moves. Whatever a view reads besides its own pages must be in
+  `sqlRelated`, or it is stale. Not in a write (what it saw may be rolled back), nor for `now`, ranges and single rows.
 - Bulk writes for indexing a folder: `docs.insertMany`, `bodies.putMany`, `links.replaceFromMany`,
   `links.resolveDanglingMany`, `blocks.replaceForMany`, `fileIndex.putMany`/`removeMany` (one or
   two statements each; `bulk.test.ts` checks them against the per-row versions).

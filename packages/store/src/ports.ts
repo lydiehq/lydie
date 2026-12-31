@@ -39,6 +39,7 @@ import type {
 } from "@lydie/runtime";
 import type { CommonPowerSyncDatabase, LockContext } from "@powersync/common";
 
+import type { KeptViews } from "./arranged.ts";
 import {
   backlinks,
   blockBacklinks,
@@ -878,7 +879,7 @@ async function patchRow(
   await tx.execute(`UPDATE ${table} SET ${sets} WHERE id = ?`, [...values, id]);
 }
 
-function databases(tx: LockContext): DatabasesRead & DatabasesWrite {
+function databases(tx: LockContext, kept?: KeptViews): DatabasesRead & DatabasesWrite {
   const live = (includeDeleted?: boolean) => (includeDeleted ? "" : "AND deleted_at IS NULL");
   return {
     async get(id) {
@@ -926,7 +927,8 @@ function databases(tx: LockContext): DatabasesRead & DatabasesWrite {
       return row ? toView(row) : null;
     },
     people: (workspaceId) => peopleOf((sql, params) => tx.getAll<Row>(sql, params), workspaceId),
-    query: (q) => runViewQuery((sql, params) => tx.getAll<Row>(sql, params), q),
+    query: (q) =>
+      runViewQuery((sql, params) => tx.getAll<Row>(sql, params), q, kept ? { kept } : {}),
     async insert(d) {
       await tx.execute(
         `INSERT INTO databases (${DATABASE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -1204,7 +1206,7 @@ function operationLog(tx: LockContext, enabled: boolean): OperationLog {
   };
 }
 
-function readApi(tx: LockContext): DbRead {
+function readApi(tx: LockContext, kept?: KeptViews): DbRead {
   return {
     docs: docsRead(tx),
     bodies: bodiesRead(tx),
@@ -1215,7 +1217,7 @@ function readApi(tx: LockContext): DbRead {
     favorites: favorites(tx),
     history: history(tx),
     activity: activity(tx),
-    databases: databases(tx),
+    databases: databases(tx, kept),
     workspaces: workspaces(tx),
     search: createSearchPort(tx),
   };
@@ -1225,12 +1227,14 @@ export type DbPortOptions = {
   // Append applied operations to the upload queue (`operation_log`). Default true; a local-only
   // store (no sync peer, `mode: "local"`) turns it off.
   uploadQueue?: boolean;
+  // Views read before. For reads only: what a write sees may be rolled back.
+  kept?: KeptViews;
 };
 
 export function createDbPort(db: CommonPowerSyncDatabase, options: DbPortOptions = {}): Db {
   const uploadQueue = options.uploadQueue ?? true;
   return {
-    read: (fn) => db.readTransaction((tx) => fn(readApi(tx))),
+    read: (fn) => db.readTransaction((tx) => fn(readApi(tx, options.kept))),
     write: (fn) => {
       const written = db.writeTransaction((tx) => {
         let savepoints = 0;
