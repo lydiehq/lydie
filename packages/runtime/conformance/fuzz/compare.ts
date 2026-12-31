@@ -194,12 +194,13 @@ export function visible(state: Required<State>, healing: ReadonlySet<string> = n
       .filter((d) => live.has(d.id))
       .map((d) => d.id),
   );
-  const ordered = (rows: Row[]) => {
+  const ordered = (rows: Row[], within = "databaseId") => {
     const out: Record<string, string[]> = {};
     const sorted = [...rows].sort((a, b) =>
       `${String(a.sortKey)} ${String(a.id)}` < `${String(b.sortKey)} ${String(b.id)}` ? -1 : 1,
     );
-    for (const row of sorted) (out[row.databaseId as string] ??= []).push(row.id as string);
+    for (const row of sorted)
+      (out[String(row[within] ?? row.workspaceId)] ??= []).push(row.id as string);
     return out;
   };
   const parts = (rows: Row[]) => kept(rows).filter((row) => databases.has(row.databaseId));
@@ -215,7 +216,9 @@ export function visible(state: Required<State>, healing: ReadonlySet<string> = n
   }
   for (const list of Object.values(links)) list.sort();
   return {
-    documents: keyed(kept(state.documents), ["parentId", "title", "sortKey", "properties"]),
+    documents: keyed(kept(state.documents), ["parentId", "title", "properties"]),
+    // Their keys are seen by nobody: siblings that shared one stay apart once something is put between them.
+    pageOrder: ordered(kept(state.documents), "parentId"),
     bodies: keyed(
       state.bodies.filter((b) => live.has(b.id) && b.markdown !== ""),
       ["markdown"],

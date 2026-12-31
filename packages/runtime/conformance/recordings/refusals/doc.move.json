@@ -21,5 +21,8 @@
 {"do":"execute","operation":"doc.move","input":{"id":"00000000-0000-7000-8000-000000000008","parentId":null,"sortKey":null},"expect":{"error":{"code":"invalid_input"}}},
 {"do":"execute","operation":"doc.move","input":{"id":"00000000-0000-7000-8000-000000000008","parentId":null,"sortKey":7},"expect":{"error":{"code":"invalid_input"}}},
 {"do":"execute","operation":"doc.move","input":{"id":"00000000-0000-7000-8000-000000000008","parentId":null,"sortKey":""},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.move","input":{"id":"00000000-0000-7000-8000-000000000008","parentId":null,"siblings":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.move","input":{"id":"00000000-0000-7000-8000-000000000008","parentId":null,"siblings":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.move","input":{"id":"00000000-0000-7000-8000-000000000008","parentId":null,"siblings":""},"expect":{"error":{"code":"invalid_input"}}},
 {"do":"execute","operation":"doc.move","input":{"id":"00000000-0000-7000-8000-ffffffffffff","parentId":null},"expect":{"error":{"code":"not_found","message":"Document 00000000-0000-7000-8000-ffffffffffff not found"}}}
 ]}

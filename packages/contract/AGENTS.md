@@ -49,7 +49,7 @@ defineOperation({ id, summary, description?, input, output, scopes, destructive,
   undo?: "inverse" | { none: string },   // required for registry operations (parity test)
   composite?: boolean,                     // runs other ops via ctx.exec; only those are logged
   emits?, rest?, mcp?, cli?, ui?, internal?,
-  secrets?: string[] }): OperationDef<Id, I, O, "mutation">   // top-level input keys; see Rules
+  secrets?: string[], recorded?: string[] /* only a replay or an undo gives these: not in MCP or the CLI */ }): OperationDef<Id, I, O, "mutation">   // top-level input keys; see Rules
 defineQuery({ id, summary, description?, input, output, scopes, rest?, mcp?, cli?, internal? })
   : OperationDef<Id, I, O, "query">       // readOnly, idempotent, undo null, never logged
 mcp: { name, title, outputSchema?, destructive?, openWorld? } | { none: reason }   // McpToolSpec | McpNone

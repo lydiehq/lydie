@@ -88,6 +88,8 @@ export type DocsRead = {
     anchor: SlotAnchor,
     excludeId?: string,
   ): Promise<SlotKeys | null>;
+  // The live children of `parentId` that have this key, by id.
+  withSortKey?(workspaceId: string, parentId: string | null, sortKey: string): Promise<Document[]>;
   // Deleted documents whose parent was not deleted together with them (the trash's top level),
   // newest deletion first. `limit`: only the first that many are needed (a backend may return all).
   trashed(

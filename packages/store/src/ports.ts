@@ -269,6 +269,14 @@ function docsRead(tx: LockContext): DocsRead {
       );
       return new Map(rows.map((row) => [String(row.id), spaceOf(row)]));
     },
+    async withSortKey(workspaceId, parentId, sortKey) {
+      const rows = await tx.getAll<Row>(
+        `SELECT ${DOCUMENT_COLUMNS} FROM documents
+         WHERE workspace_id = ? AND parent_id IS ? AND deleted_at IS NULL AND sort_key = ? ORDER BY id`,
+        [workspaceId, parentId, sortKey],
+      );
+      return rows.map(toDocument);
+    },
     async getMany(ids) {
       if (ids.length === 0) return [];
       const rows = await tx.getAll<Row>(

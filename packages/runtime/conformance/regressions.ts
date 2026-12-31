@@ -128,8 +128,8 @@ export function regressions(s: SeedIds): Regression[] {
     {
       name: "order: views and properties of which two have one sort key",
       about:
-        "Something put right after or before one of two that share a sort key goes past both of " +
-        "them, as with pages.",
+        "Something put between two that share a sort key goes there, as with pages: the second of " +
+        "them gets a key of its own.",
       steps: [
         run("database.createView", {
           databaseId: s.clientsDb,
@@ -141,7 +141,7 @@ export function regressions(s: SeedIds): Regression[] {
         run(
           "database.duplicateView",
           { id: s.clientsView, newId: NEW(2) },
-          { rows: { views: { [NEW(2)]: { sortKey: "a1" } } } },
+          { rows: { views: { [NEW(2)]: { sortKey: "a1" }, [NEW(1)]: { sortKey: "a2" } } } },
         ),
         run("database.addProperty", {
           databaseId: s.clientsDb,
@@ -153,11 +153,19 @@ export function regressions(s: SeedIds): Regression[] {
         run(
           "database.moveProperty",
           { id: s.reverse, afterId: s.active },
-          { rows: { properties: { [s.reverse]: { sortKey: "a2" } } } },
+          {
+            rows: {
+              properties: {
+                [s.active]: { sortKey: "a1" },
+                [s.reverse]: { sortKey: "a1G" },
+                [NEW(3)]: { sortKey: "a1V" },
+              },
+            },
+          },
         ),
         run(
           "database.moveProperty",
-          { id: s.reverse, beforeId: NEW(3) },
+          { id: s.reverse, beforeId: s.active },
           { rows: { properties: { [s.reverse]: { sortKey: "a0V" } } } },
         ),
       ],
@@ -1258,6 +1266,33 @@ export function regressions(s: SeedIds): Regression[] {
         undo({ like: 9 }),
         redo({ like: 10 }),
         undo({ like: 9 }),
+      ],
+    },
+    {
+      name: "order: a page put between two with one sort key, and back",
+      about:
+        "The second of the two gets a key of its own, which is nobody's edit of it. An undo puts the " +
+        "page back, and the two stay in their order.",
+      steps: [
+        run(
+          "doc.move",
+          { id: s.roadmap, parentId: null, afterId: s.twinA, beforeId: s.twinB },
+          {
+            rows: {
+              documents: {
+                [s.roadmap]: { parentId: null, sortKey: "b00G" },
+                [s.twinA]: { sortKey: "b00" },
+                [s.twinB]: {
+                  sortKey: "b00V",
+                  updatedBy: "u1",
+                  updatedAt: "2027-01-01T08:07:00.000Z",
+                },
+              },
+            },
+          },
+        ),
+        undo({ like: -1 }),
+        redo({ like: 0 }),
       ],
     },
     {

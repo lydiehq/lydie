@@ -78,7 +78,8 @@ import { bucketOf, runView, templatesOf } from "../database/view.ts";
 import type { ViewContext } from "../database/view.ts";
 import { plain } from "../places.ts";
 import type { DatabasesRead, DatabasesWrite, DbRead, DbTx } from "../ports.ts";
-import { placeKey } from "../position.ts";
+import { placeInTie, placePage, rekey, stillTied } from "../position.ts";
+import type { Place, Placement } from "../position.ts";
 import { relationKeysIn } from "../property-links.ts";
 import { relinkRelations, renameLinkProperty } from "../relation-links.ts";
 import type { Handlers, MutationContext, QueryContext } from "../runtime.ts";
@@ -176,17 +177,34 @@ function changed(
 
 // Ordering of properties and views (fractional keys, like documents)
 
-type Placement = {
-  afterId?: string | undefined;
-  beforeId?: string | undefined;
-  sortKey?: string | undefined;
-};
+type Item = { id: string; sortKey: string };
 
-function placeAmong(
-  items: readonly { id: string; sortKey: string }[],
+// The slot of a property or a view, with room made for it among those that share a key.
+async function placeWithRoom(
+  ctx: MutationContext,
+  table: "properties" | "views",
+  items: readonly Item[],
   placement: Placement,
-  excludeId?: string,
-): string {
+  moving?: Item,
+): Promise<{ sortKey: string; back: string | undefined }> {
+  const { sortKey } = placement;
+  const anchor = items.find((i) => i.id === (placement.afterId ?? placement.beforeId));
+  const next = items.find((i) => anchor && i.id !== moving?.id && i.sortKey > anchor.sortKey);
+  const place: Place = (sortKey
+    ? { sortKey, siblings: stillTied(items, placement.siblings), back: moving?.sortKey }
+    : placeInTie(items, placement, next?.sortKey ?? null, moving)) ?? {
+    sortKey: placeAmong(items, placement, moving?.id),
+    siblings: [],
+    back: moving?.sortKey,
+  };
+  const store = dbs(ctx.tx);
+  await rekey(ctx, place.siblings, (id, patch) =>
+    table === "views" ? store.updateView(id, patch) : store.updateProperty(id, patch),
+  );
+  return place;
+}
+
+function placeAmong(items: readonly Item[], placement: Placement, excludeId?: string): string {
   if (placement.sortKey) return placement.sortKey;
   const list = items.filter((i) => i.id !== excludeId);
   const at = (id: string, field: string) => {
@@ -1328,7 +1346,7 @@ export const databaseHandlers: Handlers<Operations> = {
         if (parent.workspaceId !== input.workspaceId)
           throw new LydieError("invalid_input", "The parent is in another workspace");
       }
-      const sortKey = await placeKey(ctx.tx, input.workspaceId, input.parentId, input);
+      const { sortKey } = await placePage(ctx, input.workspaceId, input.parentId, input);
       doc = {
         id,
         workspaceId: input.workspaceId,
@@ -1785,7 +1803,7 @@ export const databaseHandlers: Handlers<Operations> = {
       throw new LydieError("conflict", `Another property uses the key "${input.key}"`);
     if (FILE_KEYS[input.type]) key = FILE_KEYS[input.type]!;
     let config = await normaliseConfig(ctx, database.id, input.type, input.config, id);
-    const sortKey = placeAmong(all, input);
+    const { sortKey } = await placeWithRoom(ctx, "properties", all, input);
     const base = {
       workspaceId: doc.workspaceId,
       createdAt: ctx.now,
@@ -2037,11 +2055,11 @@ export const databaseHandlers: Handlers<Operations> = {
   async "database.moveProperty"(ctx, input) {
     const p = await requireProperty(ctx.tx, input.id);
     const all = await dbs(ctx.tx).properties(p.databaseId);
-    const sortKey = placeAmong(all, input, p.id);
+    const { sortKey, back } = await placeWithRoom(ctx, "properties", all, input, p);
     if (sortKey === p.sortKey) return p;
     await dbs(ctx.tx).updateProperty(p.id, { sortKey, ...stamp(ctx) });
     ctx.pin({ sortKey });
-    ctx.inverse("database.moveProperty", { id: p.id, sortKey: p.sortKey });
+    ctx.inverse("database.moveProperty", { id: p.id, sortKey: back });
     changed(ctx, p.workspaceId, p.databaseId, "properties");
     return { ...p, sortKey, ...stamp(ctx) };
   },
@@ -2159,7 +2177,7 @@ export const databaseHandlers: Handlers<Operations> = {
     const id = input.id ?? ctx.ids.uuid();
     await requireFreeView(ctx, id);
     const views = await store.views(database.id);
-    const sortKey = placeAmong(views, input);
+    const { sortKey } = await placeWithRoom(ctx, "views", views, input);
     const properties = await store.properties(database.id);
     const config = completeView(
       input.type,
@@ -2200,9 +2218,10 @@ export const databaseHandlers: Handlers<Operations> = {
     const store = dbs(ctx.tx);
     const id = input.newId ?? ctx.ids.uuid();
     await requireFreeView(ctx, id);
-    const sortKey = placeAmong(await store.views(v.databaseId), {
+    const { sortKey } = await placeWithRoom(ctx, "views", await store.views(v.databaseId), {
       afterId: v.id,
       sortKey: input.sortKey,
+      siblings: input.siblings,
     });
     const copy: DatabaseView = {
       ...v,
@@ -2222,11 +2241,12 @@ export const databaseHandlers: Handlers<Operations> = {
 
   async "database.moveView"(ctx, input) {
     const v = await requireView(ctx.tx, input.id);
-    const sortKey = placeAmong(await dbs(ctx.tx).views(v.databaseId), input, v.id);
+    const views = await dbs(ctx.tx).views(v.databaseId);
+    const { sortKey, back } = await placeWithRoom(ctx, "views", views, input, v);
     if (sortKey === v.sortKey) return v;
     await dbs(ctx.tx).updateView(v.id, { sortKey, ...stamp(ctx) });
     ctx.pin({ sortKey });
-    ctx.inverse("database.moveView", { id: v.id, sortKey: v.sortKey });
+    ctx.inverse("database.moveView", { id: v.id, sortKey: back });
     changed(ctx, v.workspaceId, v.databaseId, "views");
     return { ...v, sortKey, ...stamp(ctx) };
   },

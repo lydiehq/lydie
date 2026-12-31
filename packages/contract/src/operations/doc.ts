@@ -11,6 +11,7 @@ import {
   OutgoingLink,
   Properties,
   PropertyKey,
+  Rekeyed,
   SearchHit,
   SortKey,
   Timestamp,
@@ -30,6 +31,7 @@ const position = {
   sortKey: SortKey.optional().describe(
     "Explicit fractional key. Overrides afterId/beforeId; recorded by clients so replays converge.",
   ),
+  siblings: Rekeyed.optional(),
 };
 
 // A renamed document keeps its links by id, so text that is put back does not say where its links
@@ -67,6 +69,7 @@ export const docCreate = defineOperation({
       ),
     ...position,
   }),
+  recorded: ["siblings"],
   output: Document,
   scopes: ["docs:write"],
   destructive: false,
@@ -93,6 +96,7 @@ export const docRename = defineOperation({
           "Recorded by undo.",
       ),
   }),
+  recorded: ["links"],
   output: Document,
   scopes: ["docs:write"],
   destructive: false,
@@ -112,6 +116,7 @@ export const docMove = defineOperation({
     "Moves a document (and its subtree) under a new parent, or to the top level with parentId null. " +
     "Without afterId/beforeId it becomes the last child.",
   input: z.object({ id: Uuid, parentId: Uuid.nullable(), ...position }),
+  recorded: ["siblings"],
   output: Document,
   scopes: ["docs:write"],
   destructive: false,
@@ -138,6 +143,7 @@ export const docDelete = defineOperation({
     backAt: SortKey.optional().describe("The sort key it had there."),
     backTogether: z.boolean().optional().describe("Whether the two were trashed together."),
   }),
+  recorded: ["backUnder", "backAt", "backTogether"],
   output: z.object({ id: Uuid, deletedAt: Timestamp, deletedIds: z.array(Uuid) }),
   scopes: ["docs:write"],
   destructive: true,
