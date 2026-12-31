@@ -117,16 +117,14 @@ export function regressions(s: SeedIds): Regression[] {
       ],
     },
     {
-      name: "workspaces: what is named by id is not taken from another one",
-      about:
-        "Someone in two workspaces: a collection of one cannot be aimed at the other, takes no page there as " +
-        "its template, and shows and copies nothing of it, also where an id of it is already in a value.",
+      name: "workspaces: an id from another workspace is not found",
+      about: "Relations, templates and automations name only what is in their own workspace.",
       steps: [
         run("database.create", { workspaceId: "ws1", id: NEW(1), title: "Here" }),
         run("database.createRow", { databaseId: NEW(1), id: NEW(2), title: "Row" }),
         run("database.create", { workspaceId: "ws2", id: NEW(3), title: "There" }),
-        run("database.createRow", { databaseId: NEW(3), id: NEW(4), title: "Secret" }),
-        run("doc.updateBody", { id: NEW(4), markdown: "Secret text\n" }),
+        run("database.createRow", { databaseId: NEW(3), id: NEW(4), title: "Other" }),
+        run("doc.updateBody", { id: NEW(4), markdown: "Text\n" }),
         ...[false, true].map((twoWay) =>
           run(
             "database.addProperty",
@@ -146,20 +144,19 @@ export function regressions(s: SeedIds): Regression[] {
             automations: [
               {
                 id: NEW(20),
-                name: "Push",
+                name: "Add",
                 trigger: { type: "pageAdded" },
-                actions: [{ type: "addPage", databaseId: NEW(3), title: "Pushed" }],
+                actions: [{ type: "addPage", databaseId: NEW(3), title: "New" }],
               },
             ],
           },
           { error: { code: "invalid_input" } },
         ),
-        // Someone else in ws1 can have set it.
         run("database.update", { id: NEW(1), templateIds: [NEW(4)], defaultTemplateId: NEW(4) }),
         run("database.listTemplates", { databaseId: NEW(1) }, { output: { templates: [] } }),
         run(
           "database.createRow",
-          { databaseId: NEW(1), title: "Copy", templateId: NEW(4) },
+          { databaseId: NEW(1), title: "Row 2", templateId: NEW(4) },
           { error: { code: "not_found" } },
         ),
         run("database.addProperty", {
@@ -184,7 +181,7 @@ export function regressions(s: SeedIds): Regression[] {
               },
             },
           },
-          { output: { total: 1, summaries: { [NEW(5)]: 0 } } },
+          { output: { total: 1, groups: [{ key: null, count: 1 }], summaries: { [NEW(5)]: 0 } } },
         ),
         run(
           "database.query",

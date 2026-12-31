@@ -2330,7 +2330,6 @@ export const databaseHandlers: Handlers<Operations> = {
     let markdown: string | undefined;
     if (input.templateId) {
       const template = await requireLive(ctx.tx, input.templateId);
-      // Someone else can have set it, to have this person copy a page of theirs from elsewhere.
       if (template.workspaceId !== database.workspaceId)
         throw new LydieError("not_found", `Document ${template.id} not found`);
       base = { ...template.properties };

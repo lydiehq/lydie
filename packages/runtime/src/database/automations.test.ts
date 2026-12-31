@@ -854,3 +854,25 @@ it.each([
   const date = shifted(new Date(from[0], from[1], from[2], 9, 30), amount, unit);
   expect(date).toEqual(new Date(to[0], to[1], to[2], 9, 30));
 });
+
+it("a saved automation adds nothing to a collection of another workspace", async () => {
+  const ctx = setup();
+  const { ops, ports } = ctx;
+  const w = await workspace(ctx);
+  await automate(ctx, w.db, [
+    {
+      id: aid(1),
+      name: "Add",
+      trigger: { type: "pageAdded" },
+      actions: [{ type: "addPage", databaseId: w.projects.database.id, title: "New" }],
+    },
+  ]);
+  const inProjects = () =>
+    [...ports.state.docs.values()].filter((d) => d.parentId === w.projects.database.id).length;
+  await ops.database.createRow({ databaseId: w.db, title: "One" });
+  expect(inProjects()).toBe(2);
+
+  ports.state.databases.get(w.projects.database.id)!.workspaceId = "ws2";
+  await ops.database.createRow({ databaseId: w.db, title: "Two" });
+  expect(inProjects()).toBe(2);
+});
