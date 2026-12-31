@@ -133,6 +133,23 @@ describe("comments", () => {
     await card.getByText("The cloud one.").waitFor();
     await shot("card");
 
+    // Said better, in its place.
+    const reply = card.getByRole("listitem").filter({ hasText: "The cloud one." });
+    await reply.getByRole("button", { name: "Edit" }).click();
+    const edit = card.getByRole("textbox", { name: "Edit comment" });
+    await until(
+      () => edit.evaluate((el) => el === document.activeElement),
+      2000,
+      "the comment that is edited has focus",
+    );
+    await page.keyboard.type(" The **hosted** one.");
+    await shot("edit");
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await card.locator("strong", { hasText: "hosted" }).waitFor();
+    expect(await edit.count()).toBe(0);
+    expect(await card.getByText("The cloud one. The hosted one.").count()).toBe(1);
+    await shot("edited");
+
     // The top bar counts it.
     await page.getByRole("button", { name: "1 open comment" }).waitFor();
     await card.getByRole("button", { name: "Resolve" }).click();

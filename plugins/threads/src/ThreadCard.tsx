@@ -9,6 +9,7 @@ import {
   Button,
   CheckRegular,
   DeleteRegular,
+  Pencil2Regular,
   StreamingMarkdown,
   TextArea,
 } from "@lydie/plugin-api/ui";
@@ -39,7 +40,12 @@ export function Composer({
   onCancel?: () => void;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => (autoFocus && ref.current ? takeFocus(ref.current) : undefined), [autoFocus]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!autoFocus || !el) return;
+    el.setSelectionRange(el.value.length, el.value.length);
+    return takeFocus(el);
+  }, [autoFocus]);
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
@@ -88,7 +94,10 @@ export function Composer({
 const PROSE =
   "[--editor-block-padding-x:0px] [--editor-font-size:14px] [&_p]:whitespace-pre-line [&_li]:whitespace-pre-line";
 
-type Said = Pick<CommentsThread, "id" | "by" | "author" | "when" | "at" | "text" | "canDelete">;
+type Said = Pick<
+  CommentsThread,
+  "id" | "by" | "author" | "when" | "at" | "text" | "canEdit" | "edit" | "canDelete"
+>;
 type MessageProps = {
   said: Said;
   clamp?: boolean;
@@ -125,6 +134,17 @@ function Message({ said, clamp, actions, dispatch }: MessageProps) {
           </p>
           <div className="flex shrink-0 items-center">
             {actions}
+            {said.canEdit && (
+              <Button
+                size="icon-2xs"
+                variant="ghost"
+                className="text-gray-500"
+                aria-label="Edit"
+                onPress={() => dispatch({ type: "editComment", comment: said.id })}
+              >
+                <Pencil2Regular />
+              </Button>
+            )}
             {said.canDelete && (
               <Button
                 size="icon-2xs"
@@ -138,11 +158,24 @@ function Message({ said, clamp, actions, dispatch }: MessageProps) {
             )}
           </div>
         </div>
-        <div className={`mt-0.5 break-words ${clamp ? "line-clamp-3" : ""}`}>
-          <StreamingMarkdown streaming={false} className={PROSE}>
-            {said.text}
-          </StreamingMarkdown>
-        </div>
+        {said.edit ? (
+          <div className="mt-1">
+            <Composer
+              field={said.edit}
+              autoFocus
+              buttons="always"
+              onType={(text) => dispatch({ type: "typeEdit", comment: said.id, text })}
+              onSubmit={() => dispatch({ type: "saveEdit", comment: said.id })}
+              onCancel={() => dispatch({ type: "cancelEdit", comment: said.id })}
+            />
+          </div>
+        ) : (
+          <div className={`mt-0.5 break-words ${clamp ? "line-clamp-3" : ""}`}>
+            <StreamingMarkdown streaming={false} className={PROSE}>
+              {said.text}
+            </StreamingMarkdown>
+          </div>
+        )}
       </div>
     </li>
   );

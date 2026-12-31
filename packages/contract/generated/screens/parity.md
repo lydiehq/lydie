@@ -290,6 +290,10 @@ done. –: the app does not use the screen's driver.
 | Action | `toggleResolved` | ✓ | ✓ | ✓ |
 | Action | `typeComment` | ✓ | ✓ | ✓ |
 | Action | `sendComment` | ✓ | ✓ | ✓ |
+| Action | `editComment` | ✓ | ✓ | ✓ |
+| Action | `typeEdit` | ✓ | ✓ | ✓ |
+| Action | `saveEdit` | ✓ | ✓ | ✓ |
+| Action | `cancelEdit` | ✓ | ✓ | ✓ |
 | Action | `resolveThread` | ✓ | ✓ | ✓ |
 | Action | `deleteComment` | ✓ | ✓ | ✓ |
 | Action | `undoDelete` | ✓ | ✓ | ✓ |

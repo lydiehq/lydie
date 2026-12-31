@@ -239,19 +239,23 @@ export function readComments(state: CommentsState): string[] {
   const { phase, passage, compose, threads, message, resolved } = state;
   const field = (label: string, text: string, canSend: boolean, busy: boolean) =>
     `[${text || label}]${busy ? " …" : canSend ? " send" : ""}`;
+  const words = ({ text, edit }: Pick<CommentsThread, "text" | "edit">) =>
+    edit ? field(edit.label, edit.text, edit.canSend, edit.busy) : text;
   const thread = (each: CommentsThread) => [
     ...(each.passage ? [`> ${each.passage}${each.passageGone ? " (gone)" : ""}`] : []),
-    `${each.by} (${each.when}): ${each.text}`,
-    ...each.replies.map(
-      (reply) =>
-        `  ${reply.by} (${reply.when}): ${reply.text}${reply.canDelete ? " [delete]" : ""}`,
-    ),
+    `${each.by} (${each.when}): ${words(each)}`,
+    ...each.replies.map((reply) => {
+      const can = [reply.canEdit && "edit", reply.canDelete && "delete"].filter(Boolean).join(", ");
+      return `  ${reply.by} (${reply.when}): ${words(reply)}${can ? ` [${can}]` : ""}`;
+    }),
     ...(each.replyCount ? [`  ${each.replyCount}`] : []),
     ...(each.reply
       ? [`  ${field(each.reply.label, each.reply.text, each.reply.canSend, each.reply.busy)}`]
       : []),
     ...(each.resolve || each.canDelete
-      ? [`  ${[each.resolve, each.canDelete && "Delete"].filter(Boolean).join(", ")}`]
+      ? [
+          `  ${[each.resolve, each.canEdit && "Edit", each.canDelete && "Delete"].filter(Boolean).join(", ")}`,
+        ]
       : []),
   ];
   return [
@@ -307,7 +311,7 @@ export const commentsScripts: WrittenScript[] = [
         [
           FIELD,
           "Ben (2 h): Which day?",
-          "  You (1 h): Friday [delete]",
+          "  You (1 h): Friday [edit, delete]",
           "  [Reply]",
           "  Resolve, Delete",
         ],
@@ -317,7 +321,7 @@ export const commentsScripts: WrittenScript[] = [
         [
           FIELD,
           "Ben (2 h): Which day?",
-          "  You (1 h): Friday [delete]",
+          "  You (1 h): Friday [edit, delete]",
           "  [Or Monday ] send",
           "  Resolve, Delete",
         ],
@@ -335,8 +339,8 @@ export const commentsScripts: WrittenScript[] = [
         [
           FIELD,
           "Ben (2 h): Which day?",
-          "  You (1 h): Friday [delete]",
-          "  You (now): Or Monday [delete]",
+          "  You (1 h): Friday [edit, delete]",
+          "  You (now): Or Monday [edit, delete]",
           "  [Reply]",
           "  Resolve, Delete",
         ],
@@ -346,7 +350,7 @@ export const commentsScripts: WrittenScript[] = [
         [
           FIELD,
           "Ben (2 h): Which day?",
-          "  You (now): Or Monday [delete]",
+          "  You (now): Or Monday [edit, delete]",
           "  [Reply]",
           "  Resolve, Delete",
         ],
@@ -357,8 +361,8 @@ export const commentsScripts: WrittenScript[] = [
         [
           FIELD,
           "Ben (2 h): Which day?",
-          "  You (1 h): Friday [delete]",
-          "  You (now): Or Monday [delete]",
+          "  You (1 h): Friday [edit, delete]",
+          "  You (now): Or Monday [edit, delete]",
           "  [Reply]",
           "  Resolve, Delete",
         ],
@@ -375,8 +379,8 @@ export const commentsScripts: WrittenScript[] = [
           "(No open comments)",
           "# Resolved",
           "Ben (2 h): Which day?",
-          "  You (1 h): Friday [delete]",
-          "  You (now): Or Monday [delete]",
+          "  You (1 h): Friday [edit, delete]",
+          "  You (now): Or Monday [edit, delete]",
           "  Reopen, Delete",
         ],
       ],
@@ -384,6 +388,81 @@ export const commentsScripts: WrittenScript[] = [
         comments({ type: "deleteComment", comment: S.first }),
         [FIELD, "(No open comments)"],
         ["deleted first Comment deleted Undo"],
+      ],
+    ],
+  }),
+  writtenScript("comments", "edit", "what the person said, said better", {
+    context: hosted,
+    names,
+    open: of(S.first),
+    seed: [...own("comment"), ...said],
+    start: [
+      FIELD,
+      "Ben (2 h): Which day?",
+      "  You (1 h): Friday [edit, delete]",
+      "  [Reply]",
+      "  Resolve",
+    ],
+    steps: [
+      // What somebody else said is theirs.
+      [comments({ type: "editComment", comment: S.first })],
+      [
+        comments({ type: "editComment", comment: S.answer }),
+        [
+          FIELD,
+          "Ben (2 h): Which day?",
+          "  You (1 h): [Friday] send [delete]",
+          "  [Reply]",
+          "  Resolve",
+        ],
+      ],
+      [
+        comments({ type: "typeEdit", comment: S.answer, text: "Friday noon" }),
+        [
+          FIELD,
+          "Ben (2 h): Which day?",
+          "  You (1 h): [Friday noon] send [delete]",
+          "  [Reply]",
+          "  Resolve",
+        ],
+      ],
+      [full],
+      // What is written stays until it is saved.
+      [
+        comments({ type: "saveEdit", comment: S.answer }),
+        undefined,
+        ["toast error The comment could not be changed: The disk is full"],
+      ],
+      [release],
+      [
+        comments({ type: "saveEdit", comment: S.answer }),
+        [
+          FIELD,
+          "Ben (2 h): Which day?",
+          "  You (1 h): Friday noon [edit, delete]",
+          "  [Reply]",
+          "  Resolve",
+        ],
+      ],
+      [
+        comments({ type: "editComment", comment: S.answer }),
+        [
+          FIELD,
+          "Ben (2 h): Which day?",
+          "  You (1 h): [Friday noon] send [delete]",
+          "  [Reply]",
+          "  Resolve",
+        ],
+      ],
+      [
+        comments({ type: "cancelEdit", comment: S.answer }),
+        [
+          FIELD,
+          "Ben (2 h): Which day?",
+          "  You (1 h): Friday noon [edit, delete]",
+          "  [Reply]",
+          "  Resolve",
+        ],
       ],
     ],
   }),
@@ -395,7 +474,7 @@ export const commentsScripts: WrittenScript[] = [
     start: [
       FIELD,
       "Ben (2 h): Which day?",
-      "  You (1 h): Friday [delete]",
+      "  You (1 h): Friday [edit, delete]",
       "  [Reply]",
       "  Resolve, Delete",
     ],
@@ -446,7 +525,7 @@ export const commentsScripts: WrittenScript[] = [
       "  Claude Code, for you (1 h): Friday [delete]",
       "  Claude Code, for Ben (30 min): Or Monday",
       "  [Reply]",
-      "  Resolve, Delete",
+      "  Resolve, Edit, Delete",
     ],
     steps: [
       [comments({ type: "deleteComment", comment: S.second })],
@@ -463,7 +542,7 @@ export const commentsScripts: WrittenScript[] = [
           "  Claude Code, for you (1 h): Friday [delete]",
           "  Claude Code, for Ben (30 min): Or Monday",
           "  [Reply]",
-          "  Resolve, Delete",
+          "  Resolve, Edit, Delete",
         ],
       ],
       // Offered once.
@@ -488,10 +567,10 @@ export const commentsScripts: WrittenScript[] = [
       [{ do: "hold", what: "writes" }],
       [comments({ type: "sendComment" }), ["“on Friday”", "[Sure?] …", "(No open comments)"]],
       [comments({ type: "sendComment" })],
-      [release, [FIELD, "> on Friday", "You (now): Sure?", "  [Reply]", "  Resolve, Delete"]],
+      [release, [FIELD, "> on Friday", "You (now): Sure?", "  [Reply]", "  Resolve, Edit, Delete"]],
       [
         { do: "context", set: { view: { unplaced: "all" } } },
-        [FIELD, "> on Friday (gone)", "You (now): Sure?", "  [Reply]", "  Resolve, Delete"],
+        [FIELD, "> on Friday (gone)", "You (now): Sure?", "  [Reply]", "  Resolve, Edit, Delete"],
       ],
     ],
   }),
@@ -503,7 +582,7 @@ export const commentsScripts: WrittenScript[] = [
     start: [
       FIELD,
       "Ben (2 h): Which day?",
-      "  You (1 h): Friday [delete]",
+      "  You (1 h): Friday [edit, delete]",
       "  [Reply]",
       "  Resolve",
     ],

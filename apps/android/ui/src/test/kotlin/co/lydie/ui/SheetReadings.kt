@@ -54,6 +54,13 @@ class CommentsReading(private val open: String) : Reading<CommentsState, Comment
             CommentsAction.ToggleResolved -> hand.tap("resolved")
             is CommentsAction.TypeComment -> hand.reach(hasTestTag("field:${action.thread ?: "new"}")) && hand.type(action.text, "field:${action.thread ?: "new"}")
             is CommentsAction.SendComment -> hand.tap("send:${action.thread ?: "new"}")
+            is CommentsAction.EditComment -> hand.reach(hasTestTag("message:${action.comment}")) && run {
+                hand.find("message:${action.comment}").performTouchInput { longClick() }
+                hand.appears("menu:Edit") && hand.tap("menu:Edit")
+            }
+            is CommentsAction.TypeEdit -> hand.reach(hasTestTag("field:edit:${action.comment}")) && hand.type(action.text, "field:edit:${action.comment}")
+            is CommentsAction.SaveEdit -> hand.tap("send:edit:${action.comment}")
+            is CommentsAction.CancelEdit -> hand.tap("cancel:edit:${action.comment}")
             is CommentsAction.ResolveThread -> hand.tap("resolve:${action.thread}")
             // A thread has a button, a reply only its menu.
             is CommentsAction.DeleteComment -> hand.tap("delete:${action.comment}") || hand.reach(hasTestTag("message:${action.comment}")) && run {
@@ -82,17 +89,20 @@ class CommentsReading(private val open: String) : Reading<CommentsState, Comment
         if (resolved == null) seen.want("resolved" !in seen.byId) { "resolved are shown" }
         else seen.byId["resolved"]?.let { button -> seen.want(button.label == resolved.label && button.isEnabled == resolved.canToggle) { "resolved: ${button.label} ${button.isEnabled}" } }
         val threads = state.threads + resolved?.threads.orEmpty()
-        seen.piece(threads.flatMap { thread -> if (thread.open) (listOf(thread.id) + thread.replies.map { it.id }).map { "message:$it" } else listOf("thread:${thread.id}") }, "thread:", "message:")
+        seen.piece(threads.flatMap { thread -> if (thread.open) (listOf(thread.id to thread.edit) + thread.replies.map { it.id to it.edit }).filter { it.second == null }.map { "message:${it.first}" } else listOf("thread:${thread.id}") }, "thread:", "message:")
         for (thread in threads) {
             val gone = "No longer in the page".takeIf { thread.passageGone }
-            if ("thread:${thread.id}" in seen.byId || "message:${thread.id}" in seen.byId) seen.want(("message:${thread.id}" in seen.byId) == thread.open) { "whether ${thread.text} is open" }
+            if (thread.edit == null && ("thread:${thread.id}" in seen.byId || "message:${thread.id}" in seen.byId)) seen.want(("message:${thread.id}" in seen.byId) == thread.open) { "whether ${thread.text} is open" }
             if ("thread:${thread.id}" in seen.byId) seen.says("thread:${thread.id}", listOfNotNull(thread.passage, gone, thread.by, thread.`when`, thread.text, thread.replyCount).joinToString())
+            thread.edit?.let { field("edit:${thread.id}", it, seen) }
+            for (reply in thread.replies) if ("field:edit:${reply.id}" in seen.byId || reply.edit == null) field("edit:${reply.id}", reply.edit, seen)
             if ("message:${thread.id}" !in seen.byId) continue
             seen.says("passage:${thread.id}", thread.passage?.let { listOfNotNull(it, gone).joinToString() })
             seen.says("message:${thread.id}", "${thread.by}, ${thread.`when`}, ${thread.text}")
             for (reply in thread.replies) if ("message:${reply.id}" in seen.byId) {
                 seen.says("message:${reply.id}", "${reply.by}, ${reply.`when`}, ${reply.text}")
                 seen.want(("Delete" in seen.byId["message:${reply.id}"]!!.actions) == reply.canDelete) { "whether ${reply.text} can be deleted" }
+                seen.want(("Edit" in seen.byId["message:${reply.id}"]!!.actions) == reply.canEdit) { "whether ${reply.text} can be edited" }
             }
             // At the foot of the card, which can be off the screen.
             if ("field:${thread.id}" in seen.byId || thread.reply == null) field(thread.id, thread.reply, seen)
