@@ -20,6 +20,7 @@ import {
   isGitRepository,
   openGitVersions,
 } from "./git-versions.ts";
+import { keptDataDir, moveKeptData } from "./kept-data.ts";
 import { canonicalFolder, nodeVaultFiles } from "./node-files.ts";
 import type { WriteHooks } from "./node-files.ts";
 import { openVaultWith } from "./open-vault.ts";
@@ -39,6 +40,9 @@ export type OpenVaultOptions = {
   databasePath?: string;
   // Where databases live when `databasePath` is omitted. Default: `defaultDataDir()`.
   dataDir?: string;
+  // Where version history and this device's choices are when the databases are in a cache folder.
+  // Default: beside the database, or `keptDataDir()` when that is in `defaultDataDir()`.
+  keptDir?: string;
   // Who operations run as by default. Default: the local user `{ type: "user", id: "local" }`.
   actor?: Actor;
   // Watch the folder for changes by other programs. Default true. Off for one-shot CLI commands.
@@ -103,6 +107,7 @@ function deviceFile(path: string): DeviceStateStore {
         await rm(path, { force: true });
         return;
       }
+      await mkdir(dirname(path), { recursive: true });
       const temp = `${path}.${process.pid}.tmp`;
       await writeFile(temp, `${JSON.stringify(state, null, 2)}\n`);
       await rename(temp, path);
@@ -124,7 +129,21 @@ export async function openVault(options: OpenVaultOptions): Promise<Vault> {
   const databasePath =
     options.databasePath ??
     (options.files ? databasePathOf : databasePathFor)(folder, options.dataDir ?? defaultDataDir());
-  const base = databasePath.replace(/\.sqlite$/, "");
+  const beside = databasePath.replace(/\.sqlite$/, "");
+  let kept = beside;
+  const keptDir =
+    options.keptDir ??
+    (options.databasePath || options.dataDir ? null : keptDataDir(defaultDataDir()));
+  if (keptDir) {
+    kept = join(keptDir, "workspaces", basename(beside));
+    try {
+      await moveKeptData(beside, kept);
+    } catch (error) {
+      // Still where it was: tried again on the next open.
+      kept = beside;
+      (options.onError ?? console.error)(error);
+    }
+  }
   const worker = options.extractWorker === undefined ? defaultExtractWorker : options.extractWorker;
   return openVaultWith({
     folder,
@@ -135,8 +154,8 @@ export async function openVault(options: OpenVaultOptions): Promise<Vault> {
       await mkdir(dirname(databasePath), { recursive: true });
       return openNodeStore({ path: databasePath, ...options.store });
     },
-    versionFiles: nodeVaultFiles(`${base}.versions`),
-    device: deviceFile(`${base}.device.json`),
+    versionFiles: nodeVaultFiles(`${kept}.versions`),
+    device: deviceFile(`${kept}.device.json`),
     git: options.files
       ? null
       : {

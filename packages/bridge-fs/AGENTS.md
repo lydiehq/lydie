@@ -503,7 +503,10 @@ The vault gives the runtime one `Versions` port (plan §4, "One mechanism per jo
 - **snapshots** (default): @lydie/runtime's `createSnapshotVersions` over `createFileVersionStore`.
   Files live beside the database, outside the folder (Node: `<database path without .sqlite>.versions/`:
   `<doc id>.json` and `<doc id>/<version id>.md`), so they are never notes, are not synced by
-  iCloud or Dropbox, and survive a rebuilt database. A purged document's versions are deleted.
+  iCloud or Dropbox, and survive a rebuilt database. The CLI and MCP server have their databases in
+  the system's cache folder, which it may empty, so their snapshots and `.device.json` are in
+  `keptDataDir()` (`kept-data.ts`; moved there on open, merged when an older version wrote to the
+  old place since). A purged document's versions are deleted.
   Every body save records a version, so the store writes a document's files at once only when
   they were not written in the last 30 s; later saves wait in memory (`list` and `read` see them)
   and are written together every 30 s and on close (`flush`). A crash loses only those: the note
