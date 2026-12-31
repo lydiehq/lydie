@@ -1,11 +1,11 @@
 import type { PageActionId } from "../page-menu/contract.ts";
 import {
   isFavorite,
+  movedToTrash,
   pageActions,
   pageLink,
   renamePage,
   restorePage,
-  UNTITLED,
 } from "../pages/actions.ts";
 import { CHOICE_FAILED, createPageDoer } from "../pages/doer.ts";
 import type { PageMenuPorts } from "../pages/doer.ts";
@@ -52,13 +52,8 @@ export function rowActionsScreen(ports: PageMenuPorts): RowActionsScreen {
     const undo = createUndo(writer, send);
     const run = createPageDoer(ports, send, questions, {
       askName: (page, title) => send({ type: "askName", page, title }),
-      // By name: pages can be trashed one after the other, and undone so.
       trashed: (id, title) =>
-        undo.offer(
-          `Moved “${title.trim() || UNTITLED}” to trash`,
-          () => restorePage(ports, id),
-          `trashed ${id}`,
-        ),
+        undo.offer(movedToTrash(title), () => restorePage(ports, id), `trashed ${id}`),
       done() {},
     });
     return {

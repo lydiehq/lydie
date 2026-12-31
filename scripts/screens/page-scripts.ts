@@ -101,7 +101,7 @@ export const pageMenuScripts: WrittenScript[] = [
       seed: [page(P.Trip, "Trip")],
       start: ["Trip", ...EVERY],
       steps: [
-        [choose("trash"), ["Trip", "(gone)"], ["trashed Moved to trash Undo"]],
+        [choose("trash"), ["Trip", "(gone)"], ["trashed Moved “Trip” to trash Undo"]],
         [menu({ type: "undo" }), ["Trip", ...EVERY]],
         [asChange(page(P.Packing, "Packing", P.Trip))],
         [
@@ -124,7 +124,7 @@ export const pageMenuScripts: WrittenScript[] = [
         [
           menu({ type: "answer", ask: "2", yes: true }),
           ["Trip", "(gone)"],
-          ["trashed Moved to trash Undo"],
+          ["trashed Moved “Trip” to trash Undo"],
         ],
         [change("doc.purge", { id: P.Trip }), ["", "(gone)"]],
         [
@@ -187,7 +187,7 @@ export const pageMenuScripts: WrittenScript[] = [
     seed: [page(P.Trip, "Trip")],
     start: ["Trip", ...EVERY],
     steps: [
-      [choose("trash"), ["Trip", "(gone)"], ["trashed Moved to trash Undo"]],
+      [choose("trash"), ["Trip", "(gone)"], ["trashed Moved “Trip” to trash Undo"]],
       // The toast goes and nothing happens. A screen reader's stays longer, so its button still does it.
       [{ do: "wait", ms: 6000 }],
       [menu({ type: "undo" }), ["Trip", ...EVERY]],
