@@ -127,7 +127,10 @@ export function HostedBanner() {
   const { api } = useAccount();
   const details = useObservable(api?.sync?.details);
   const lost = useLostAccess();
-  const workspaceName = useWorkspaceName();
+  const name = useWorkspaceName();
+  // Sync takes the workspace's row away once access has ended, and its name with it.
+  const [workspaceName, setWorkspaceName] = useState(name);
+  if (name && name !== workspaceName) setWorkspaceName(name);
   if (!details) return null;
   if (lost && api) {
     const next = lost[0];
@@ -150,8 +153,8 @@ export function HostedBanner() {
           </Button>
         }
       >
-        You no longer have access to {workspaceName}. Changes made here are not saved to it. Pick
-        another workspace from the workspace menu.
+        You no longer have access to {workspaceName || "this workspace"}. Changes made here are not
+        saved to it. Pick another workspace from the workspace menu.
       </StatusBanner>
     );
   }
