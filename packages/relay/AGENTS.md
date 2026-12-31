@@ -46,6 +46,7 @@ SyncClient.open(storage, options)      // starts from what is stored, and stores
   // state: offline | connecting | online | signed-out | no-access
   // connect(transport), disconnect(), whenIdle(), idle, seen, openCount
   // doc(id) opens a page, close(id), ids(), has(id), bytes(id), note(id), compact(ids), presence(id, state)
+  // change(id, fn) edits a page and leaves it as open as it was; awaits(id): asked for whole, not here yet
   // level(id): Level | null (null: the relay has not said), mayWrite(id), raise(id, model), tooOldFor(id)
   // atomic(run): all of its changes are stored or none, also when they are sent after a restart
   // append(logId, { op, target, payload }), records(logId), drafts(logId): records not stored yet
@@ -83,9 +84,13 @@ squeeze, squeezeSnapshot, unsqueeze    // raw deflate with a preset dictionary, 
 Seal                                   // what a device does to an update before it leaves
 // A page: rich body, title, properties and the bytes of blocks written by hand
 fromFile, applyFile, fileText, edit, title, setTitle, setProperty, fileNote, pageFile, fileTextOf
+setFolder(ydoc, without)               // the page is a folder without a note while its text is `without`
+readDatabase, writeDatabase, stableJson // a collection's definition, a key per property and view
 editorSchema, readEditorDoc, toMarkdownDoc, FIELD, META, PROPERTIES, SOURCES
-// The workspace's tree and the folder it projects to
-TREE, place, placesOf, paths, folderOf
+// Where pages sit: the interface, and the folder a set of places projects to
+Place, Placement { all(), set(id, change), subscribe(fn) }, project, paths
+// Its implementation as a shared tree document
+TREE, treePlacement(client), place, placesOf, folderOf
 
 // @lydie/relay/browser
 indexedDbStorage(name): SyncStorage

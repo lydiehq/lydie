@@ -49,6 +49,23 @@ export function readContent(source: string): FileContent {
   };
 }
 
+// `source` with `id:` in its frontmatter, nothing else touched: a note then keeps its id through a
+// change and a move the bridge cannot pair by content. As it is when it has the id, an `id` of its
+// own that is not ours, or frontmatter that is not a mapping.
+export function withId(source: string, id: string): string {
+  const { prefix, frontmatter, frontmatterError, id: has } = readContent(source);
+  if (has === id || frontmatterError) return source;
+  if (frontmatter && Object.hasOwn(frontmatter, "id") && !has) return source;
+  const eol = dominantEol(source);
+  let next: string;
+  if (has) next = prefix.replace(/^(id[ \t]*:)[^\r\n]*/m, (_line, key: string) => `${key} ${id}`);
+  else if (prefix.replace(/^\uFEFF/, "") === "")
+    next = `${prefix}---${eol}id: ${id}${eol}---${eol}`;
+  else next = prefix.replace(/^(\uFEFF?[^\r\n]*)(\r?\n)/, `$1$2id: ${id}$2`);
+  const stamped = next + source.slice(prefix.length);
+  return readContent(stamped).id === id ? stamped : source;
+}
+
 function representable(value: unknown): value is PropertyValue {
   if (value === null || typeof value === "string" || typeof value === "boolean") return true;
   if (typeof value === "number") return Number.isFinite(value);

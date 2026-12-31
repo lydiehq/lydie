@@ -342,6 +342,21 @@ export class SyncClient {
     return ydoc;
   }
 
+  // Changes a doc without leaving it open: one that was closed is closed again.
+  change<T>(id: string, fn: (ydoc: Y.Doc) => T): T {
+    const wasOpen = this.open.has(id);
+    const ydoc = this.doc(id);
+    try {
+      return fn(ydoc);
+    } finally {
+      if (!wasOpen) {
+        this.open.delete(id);
+        this.closed.set(id, { updates: [Y.encodeStateAsUpdate(ydoc)], note: null });
+        ydoc.destroy();
+      }
+    }
+  }
+
   // A closed doc's note, when it still describes the doc; otherwise null (open it instead).
   note(id: string): Uint8Array | null {
     return this.closed.get(id)?.note ?? null;

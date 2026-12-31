@@ -55,6 +55,13 @@ export type VaultFiles = {
     path: VaultPath,
     data: Uint8Array | string,
   ): Promise<{ mtime: number; size: number; id?: string }>;
+  // `write`, only while the file is as `seen` (null: not there). null when it is not. A port
+  // without it is asked with `stat` right before writing (`writeIfUnchanged`).
+  replace?(
+    path: VaultPath,
+    data: Uint8Array | string,
+    seen: { mtime: number; size: number } | null,
+  ): Promise<{ mtime: number; size: number; id?: string } | null>;
   // Moves a file or folder, creating the destination's parent. Refuses to overwrite (a case-only
   // rename is not an overwrite). false when there is nothing at `from`.
   move(from: VaultPath, to: VaultPath): Promise<boolean>;
@@ -95,6 +102,25 @@ export async function readFileState(files: VaultFiles, path: VaultPath): Promise
     size: data.size,
     ...(data.id !== undefined ? { id: data.id } : {}),
   };
+}
+
+export async function writeIfUnchanged(
+  files: VaultFiles,
+  path: VaultPath,
+  data: Uint8Array | string,
+  seen: { mtime: number; size: number } | null,
+): Promise<{ mtime: number; size: number; id?: string } | null> {
+  if (files.replace) return files.replace(path, data, seen);
+  return isAsSeen(await files.stat(path), seen) ? files.write(path, data) : null;
+}
+
+export function isAsSeen(
+  now: { mtime: number; size: number } | null,
+  seen: { mtime: number; size: number } | null,
+): boolean {
+  return now === null || seen === null
+    ? now === seen
+    : now.mtime === seen.mtime && now.size === seen.size;
 }
 
 export async function exists(files: VaultFiles, path: VaultPath): Promise<boolean> {
