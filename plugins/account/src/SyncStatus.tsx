@@ -45,15 +45,21 @@ export function RejectedList({
           Dismiss all
         </Button>
       </div>
-      <ul className="flex max-h-40 flex-col gap-1 overflow-y-auto">
+      <ul className="flex max-h-52 scroll-fade scroll-fade-6 flex-col gap-1 overflow-y-auto">
         {rejected.map((r) => (
           <li key={r.operationId} className="flex items-start gap-2 text-xs text-gray-600">
-            <span className="grow">{describeRejected(r)}</span>
+            <span className="min-w-0 grow [overflow-wrap:anywhere]">{describeRejected(r)}</span>
             <Button
               size="icon-xs"
               variant="ghost"
-              aria-label="Dismiss"
-              onPress={() => onDismiss([r.operationId])}
+              aria-label={`Dismiss: ${describeRejected(r)}`}
+              onPress={({ target }) => {
+                // On to the next one: this row goes.
+                const row = target.closest("li");
+                const next = row?.nextElementSibling ?? row?.previousElementSibling;
+                next?.querySelector("button")?.focus();
+                onDismiss([r.operationId]);
+              }}
             >
               <CloseRegular aria-hidden />
             </Button>
@@ -152,13 +158,14 @@ export function AccountStatusItem() {
 
   if (!details) return null;
   const pending = details.pendingOperations + details.pendingUploads;
+  const refused = status.rejected?.length ?? 0;
   return (
     <>
       <Button
         ref={trigger}
         variant="ghost"
         size="xs"
-        aria-label={`Sync: ${LABELS[details.state]}${pending ? `, ${pending} waiting` : ""}`}
+        aria-label={`Sync: ${LABELS[details.state]}${pending ? `, ${pending} waiting` : ""}${refused ? `, ${refused} not saved` : ""}`}
         data-testid="sync-status"
         data-state={details.state}
         onPress={() => setOpen(true)}
@@ -177,10 +184,8 @@ export function AccountStatusItem() {
           }
         />
         {LABELS[details.state]}
-        {(status.rejected?.length ?? 0) > 0 && (
-          <span className="rounded bg-red-100 px-1 text-xs text-red-700">
-            {status.rejected!.length}
-          </span>
+        {refused > 0 && (
+          <span className="rounded bg-red-100 px-1 text-xs text-red-700">{refused}</span>
         )}
       </Button>
       <Popover
