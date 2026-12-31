@@ -236,6 +236,7 @@ const PLUME_KEYS: Record<string, "all" | string[]> = {
   highlight: "all",
   undoRedo: "all",
   hardBreak: "all",
+  paragraph: "all",
   heading: "all",
   bulletList: "all",
   orderedList: "all",
