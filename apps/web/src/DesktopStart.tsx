@@ -6,7 +6,6 @@ import type { HostedApiError, HostedWorkspaceSummary } from "@lydie/plugin-api/h
 import { TWO_FACTOR_REQUIRED } from "@lydie/sync";
 import type { AccountWireState, AuthProvider } from "@lydie/sync";
 import {
-  AppleButton,
   ArrowRightRegular,
   Button,
   CloseRegular,
@@ -15,10 +14,10 @@ import {
   focusRing,
   FolderOpenRegular,
   FolderWorkspaceIllustration,
-  GoogleIcon,
   Heading,
   LydieMark,
   Modal,
+  ProviderButtons,
   SpaceIcon,
   TextField,
   useAsyncAction,
@@ -378,16 +377,6 @@ function SignIn({ model }: { model: StartModel }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
-  const [offersApple, setOffersApple] = useState(false);
-  useEffect(() => {
-    let isLive = true;
-    void start.client
-      .request("signInProviders", null)
-      .then((all) => isLive && setOffersApple(all.includes("apple")));
-    return () => {
-      isLive = false;
-    };
-  }, [start]);
   // A window that was meant to open a workspace opens it once signed in.
   const signedIn = () => {
     send({ type: "done" });
@@ -491,20 +480,11 @@ function SignIn({ model }: { model: StartModel }) {
           </Button>
         </div>
       ) : (
-        <>
-          <Button
-            variant="secondary"
-            className="gap-2"
-            isDisabled={busy}
-            onPress={() => void continueWith("google")}
-          >
-            <GoogleIcon className="size-4 shrink-0" />
-            Continue with Google
-          </Button>
-          {offersApple && (
-            <AppleButton isDisabled={busy} onPress={() => void continueWith("apple")} />
-          )}
-        </>
+        <ProviderButtons
+          ask={() => start.client.request("signInProviders", null)}
+          isDisabled={busy}
+          onPress={(provider) => void continueWith(provider)}
+        />
       )}
       <div className="flex items-center gap-2 text-xs text-gray-400" aria-hidden>
         <span className="h-px grow bg-gray-950/8" />

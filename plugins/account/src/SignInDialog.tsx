@@ -2,15 +2,7 @@ import { useApp } from "@lydie/plugin-api";
 import { useAccount } from "@lydie/plugin-api/hosted";
 import type { AuthProvider } from "@lydie/plugin-api/hosted";
 import { useScreen } from "@lydie/plugin-api/screens";
-import {
-  AppleButton,
-  Button,
-  Dialog,
-  GoogleIcon,
-  Heading,
-  Modal,
-  TextField,
-} from "@lydie/plugin-api/ui";
+import { Button, Dialog, Heading, Modal, ProviderButtons, TextField } from "@lydie/plugin-api/ui";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 
@@ -68,16 +60,6 @@ export function SignInDialog({ close, props }: { close: () => void; props: unkno
       live.current = false;
     };
   }, []);
-
-  // Only once the server says so: one that has no Apple would send the person away for nothing.
-  const [offersApple, setOffersApple] = useState(false);
-  useEffect(() => {
-    let isLive = true;
-    void api?.signInProviders().then((all) => isLive && setOffersApple(all.includes("apple")));
-    return () => {
-      isLive = false;
-    };
-  }, [api]);
 
   if (!api) return null;
 
@@ -265,24 +247,12 @@ export function SignInDialog({ close, props }: { close: () => void; props: unkno
               </Button>
             </div>
           ) : (
-            <div className="flex flex-col gap-2">
-              <Button
-                variant="secondary"
-                className="w-full gap-2"
-                isDisabled={pending}
-                onPress={() => continueWith("google")}
-              >
-                <GoogleIcon className="size-4 shrink-0" />
-                Continue with Google
-              </Button>
-              {offersApple && state.providers.includes("apple") && (
-                <AppleButton
-                  className="w-full"
-                  isDisabled={pending}
-                  onPress={() => continueWith("apple")}
-                />
-              )}
-            </div>
+            <ProviderButtons
+              ask={() => api.signInProviders()}
+              refusesApple={!state.providers.includes("apple")}
+              isDisabled={pending}
+              onPress={continueWith}
+            />
           )}
           <div className="flex items-center gap-2 text-xs text-gray-400" aria-hidden>
             <span className="h-px grow bg-gray-950/8" />

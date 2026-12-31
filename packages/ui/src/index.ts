@@ -26,6 +26,7 @@ export * from "./components/PickerDialog";
 export * from "./components/PickerTab";
 export * from "./components/Popover";
 export * from "./components/ProgressBar";
+export * from "./components/ProviderButtons";
 export * from "./components/QrCode";
 export * from "./components/RadioGroup";
 export * from "./components/SearchField";

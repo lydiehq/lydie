@@ -143,3 +143,43 @@ test("a server that does not offer Apple gets no button for it", async () => {
   await dialog.getByRole("button", { name: "Continue with Google" }).waitFor();
   expect(await dialog.getByRole("button", { name: "Continue with Apple" }).count()).toBe(0);
 });
+
+test("the server's answer closes Apple's place at once, and moves nothing once the person has begun", async () => {
+  const visit = async (hasBegun: boolean, offersApple: boolean) => {
+    const page = await open();
+    const answer = Promise.withResolvers<void>();
+    await page.route("**/v1/auth/social", async (route) => {
+      await answer.promise;
+      await route.fulfill(
+        offersApple
+          ? { json: { providers: ["google", "apple"] } }
+          : { status: 404, json: { error: { code: "not_found", message: "No such route" } } },
+      );
+    });
+    const dialog = await openSignIn(page);
+    const form = dialog.locator("form");
+    const height = () => form.evaluate((el) => (el as HTMLElement).offsetHeight);
+    const before = await height();
+    if (hasBegun) await dialog.getByRole("textbox", { name: /^Email/ }).pressSequentially("m");
+    answer.resolve();
+    // Written once the answer is in.
+    await page.waitForFunction(() => localStorage.getItem("lydie:offers-apple") !== null);
+    // Drawn, if anything changed.
+    await page.evaluate(
+      () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+    );
+    const moved = (await height()) - before;
+    const buttons = await dialog.getByRole("button", { name: "Continue with Apple" }).count();
+    await shot(
+      page,
+      `first-visit-${offersApple ? "apple" : "404"}-${hasBegun ? "begun" : "untouched"}`,
+    );
+    await page.context().close();
+    return { moved, buttons };
+  };
+  // A button of 30 px and the gap above it.
+  expect(await visit(false, false)).toEqual({ moved: -38, buttons: 0 });
+  expect(await visit(true, false)).toEqual({ moved: 0, buttons: 0 });
+  expect(await visit(false, true)).toEqual({ moved: 0, buttons: 1 });
+  expect(await visit(true, true)).toEqual({ moved: 0, buttons: 1 });
+});

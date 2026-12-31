@@ -6,7 +6,10 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 
 import { SignInDialog } from "./SignInDialog.tsx";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
 
 const SIGNED_OUT = { status: "signed-out" };
 
@@ -66,14 +69,33 @@ test("a second submit while signing in is refused", async () => {
   expect(screen.getByRole("alert")).toBeTruthy();
 });
 
+const apple = () => screen.queryByRole("button", { name: "Continue with Apple" });
+
+// The server's list, answered when the test says so: waiting for it inside `act` can hold back the
+// update that is waited for.
+function providers() {
+  const { promise, resolve } = Promise.withResolvers<string[]>();
+  return { signInProviders: () => promise, answer: resolve };
+}
+
 test("Apple's button is there only when the server offers Apple", async () => {
-  let answer!: (providers: string[]) => void;
-  show({ signInProviders: () => new Promise((resolve) => (answer = resolve)) });
-  const apple = () => screen.queryByRole("button", { name: "Continue with Apple" });
+  const { signInProviders, answer } = providers();
+  show({ signInProviders });
   expect(apple()).toBeNull();
   await act(async () => answer(["google", "apple"]));
   expect(apple()).toBeTruthy();
   cleanup();
+  // Known from the last time: there from the start, also when the server cannot say.
+  show({ signInProviders: async () => [] });
+  expect(apple()).toBeTruthy();
+  await act(async () => {});
+  expect(apple()).toBeTruthy();
+  cleanup();
+  show({ signInProviders: async () => ["google"] });
+  await act(async () => {});
+  expect(apple()).toBeNull();
+  cleanup();
+  localStorage.clear();
   // An older server, or none.
   show({ signInProviders: async () => [] });
   await act(async () => {});
@@ -83,16 +105,19 @@ test("Apple's button is there only when the server offers Apple", async () => {
 
 test("Apple's button signs in with Apple, also where an account is made", async () => {
   const asked: unknown[] = [];
+  const { signInProviders, answer } = providers();
   show({
+    signInProviders,
     signInWith: (provider: string) => {
       asked.push(provider);
       return Promise.reject(Object.assign(new Error("Refused"), { code: "account_not_linked" }));
     },
   });
   fireEvent.click(screen.getByRole("button", { name: "Create an account" }));
-  await act(async () => {
-    fireEvent.click(await screen.findByRole("button", { name: "Continue with Apple" }));
-  });
+  // On the form for a new account the button takes the place kept for it.
+  expect(apple()).toBeNull();
+  await act(async () => answer(["google", "apple"]));
+  await act(async () => fireEvent.click(apple()!));
   expect(asked).toEqual(["apple"]);
   expect(screen.getByRole("alert").textContent).toBe(
     "There is already a Lydie account with this email. Sign in the way you did before.",
@@ -101,12 +126,13 @@ test("Apple's button signs in with Apple, also where an account is made", async 
 
 test("a server without Apple says so, and its button goes", async () => {
   const message = "Signing in this way is not available on this server. Sign in another way.";
+  const { signInProviders, answer } = providers();
   show({
+    signInProviders,
     signInWith: () => Promise.reject(Object.assign(new Error(message), { code: "unavailable" })),
   });
-  await act(async () => {
-    fireEvent.click(await screen.findByRole("button", { name: "Continue with Apple" }));
-  });
+  await act(async () => answer(["google", "apple"]));
+  await act(async () => fireEvent.click(apple()!));
   expect(screen.getByRole("alert").textContent).toBe(message);
   expect(screen.queryByRole("button", { name: "Continue with Apple" })).toBeNull();
   expect(screen.getByRole("button", { name: "Continue with Google" })).toBeTruthy();

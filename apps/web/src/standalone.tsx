@@ -5,7 +5,7 @@ import { LYDIE_VERSION } from "@lydie/contract";
 import { createApiCaller } from "@lydie/sdk";
 import { createSession, TWO_FACTOR_REQUIRED } from "@lydie/sync";
 import type { AuthProvider } from "@lydie/sync";
-import { AppleButton, Button, TextField } from "@lydie/ui";
+import { Button, ProviderButtons, TextField } from "@lydie/ui";
 import { useEffect, useReducer, useState, useSyncExternalStore } from "react";
 import type { FormEvent } from "react";
 
@@ -69,14 +69,6 @@ export function AuthForm({ initialMode = "sign-up" }: { initialMode?: AuthMode }
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
-  const [offersApple, setOffersApple] = useState(false);
-  useEffect(() => {
-    let isLive = true;
-    void session.signInProviders().then((all) => isLive && setOffersApple(all.includes("apple")));
-    return () => {
-      isLive = false;
-    };
-  }, []);
   useEffect(() => {
     void providerReturn.then((code) => {
       if (code) {
@@ -165,10 +157,11 @@ export function AuthForm({ initialMode = "sign-up" }: { initialMode?: AuthMode }
   const busy = state.pending !== null;
   return (
     <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-3">
-      <Button variant="secondary" isDisabled={busy} onPress={() => continueWith("google")}>
-        Continue with Google
-      </Button>
-      {offersApple && <AppleButton isDisabled={busy} onPress={() => continueWith("apple")} />}
+      <ProviderButtons
+        ask={() => session.signInProviders()}
+        isDisabled={busy}
+        onPress={continueWith}
+      />
       <TextField
         label="Email"
         type="email"

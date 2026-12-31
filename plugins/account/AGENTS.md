@@ -29,7 +29,7 @@ whose `try` has a `finally`, a `throw` or a condition in it.
 
 ## What it does
 
-"Continue with Google" and "Continue with Apple" (`AppleButton`, whose look Apple decides, and which
+"Continue with Google" and "Continue with Apple" (`ProviderButtons`; Apple's
 shows only once the server lists Apple: `api.signInProviders`) sign in or make an
 account through `api.signInWith`; Security says which of them the account uses. Signing in (with its code step) and deleting the account are the shared screens `signIn` and `deleteAccount`
 (`@lydie/plugin-api/screens`), over this window's `AccountApi` in `src/screens.ts`: steps, what is asked for and what is said when
