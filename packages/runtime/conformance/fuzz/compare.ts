@@ -115,6 +115,7 @@ export async function runUndone(
       };
     const after = world;
     const healing = lookedUpAgain(before, after);
+    const undone = withCaptureOptions(action, before, after);
     if (!player.runtime.history.canUndo(stack)) {
       before = after;
       continue;
@@ -124,7 +125,7 @@ export async function runUndone(
       const now = visible(await player.state(), healing);
       const what = error
         ? `${kind} refused: ${error.message ?? error.code}`
-        : firstDifference(visible(kind === "undo" ? before : after, healing), now);
+        : firstDifference(visible(kind === "undo" ? undone : after, healing), now);
       if (!what) continue;
       const failure = { kind, step, operation: nameOf(action), what };
       if (!isKnown(failure)) return { actions, failure };
@@ -156,6 +157,32 @@ function strayRelationLinks(state: Required<State>): string | null {
   const missing = [...want].find((link) => !got.has(link));
   const extra = [...got].find((link) => !want.has(link));
   return missing ? `lacks ${missing}` : extra ? `has ${extra}` : null;
+}
+
+// The option a capture's type needed stays when the capture is undone: others may use it by then.
+function withCaptureOptions(
+  action: Action,
+  before: Required<State>,
+  after: Required<State>,
+): Required<State> {
+  const steps =
+    action.do === "execute" ? [action] : action.do === "transaction" ? action.operations : [];
+  const types: unknown[] = steps.flatMap(({ operation, input }) =>
+    operation === "inbox.capture" ? ((input as Row).type ?? []) : [],
+  );
+  if (types.length === 0) return before;
+  const optionsOf = (row: Row | undefined) =>
+    ((row?.config as Row | undefined)?.options ?? []) as Row[];
+  const properties = before.properties.map((row) => {
+    if (row.key !== "Type" || row.type !== "select") return row;
+    const old = optionsOf(row);
+    const added = optionsOf(after.properties.find((p) => p.id === row.id)).filter(
+      (option) => types.includes(option.name) && !old.some((o) => o.name === option.name),
+    );
+    if (added.length === 0) return row;
+    return { ...row, config: { ...(row.config as Row), options: [...old, ...added] } };
+  });
+  return { ...before, properties };
 }
 
 const linkOf = (link: Row) => [link.sourceId, link.sourceProperty, link.targetRef].join(" ");

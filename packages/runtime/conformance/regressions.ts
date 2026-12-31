@@ -562,6 +562,28 @@ export function regressions(s: SeedIds): Regression[] {
       ],
     },
     {
+      name: "undo: a capture of a type its inbox had no option for",
+      about: "The page goes to the trash. The option stays, since others may use it by then.",
+      steps: [
+        run("database.create", { workspaceId: "ws1", id: NEW(1), title: "Inbox" }),
+        run("database.addProperty", {
+          databaseId: NEW(1),
+          id: NEW(2),
+          name: "Type",
+          type: "select",
+          config: { options: [{ id: NEW(3), name: "video", color: "red" }] },
+        }),
+        run("inbox.capture", {
+          workspaceId: "ws1",
+          markdown: "Read",
+          title: "Clip",
+          type: "article",
+        }),
+        undo(),
+        redo({ like: 2 }),
+      ],
+    },
+    {
       name: "relations: one page given to two rows at once, where it can have only one",
       about:
         "The last row has it, on both sides, also when it had it before. As when a value is filled down " +
