@@ -100,8 +100,8 @@ Licence: AGPL-3.0-only.
   the text and it scrolls sideways from edge to edge). A table and a list in an embed are as
   tall as their pages and scroll with the page around them, with no box of their own (`flow`,
   `flow-scroll.ts`): they render what that page's scroll container shows of them, keys and drags
-  scroll that container, and a hit is tested against where the table is now. The header does not
-  stay in view there. A board keeps a height (420 px), since its columns scroll inside themselves;
+  scroll that container, and a hit is tested against where the table is now. The header stays
+  at the top of that container (`pinHeader`: sticky cannot, inside a sideways scroller). A board keeps a height (420 px), since its columns scroll inside themselves;
   events kept inside the embed (Cmd+Z runs the app's undo). A collection that is gone shows as a
   one-line card in the text column (`MissingCollection`): in the trash (with "Restore"), no
   longer a collection ("Open"), deleted for good, or no collection by that name.

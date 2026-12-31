@@ -1351,6 +1351,60 @@ describe("inline collections and properties", () => {
       .waitFor();
   });
 
+  test("a long table in a page keeps its header while it is on screen", async () => {
+    await api(
+      `async (host) => {
+        const { ops } = host.backend;
+        const { workspaceId } = host.backend.info;
+        const made = await ops.database.create({ workspaceId, parentId: null, title: "Long table" });
+        const databaseId = made.database.id;
+        for (let i = 1; i <= 40; i++) await ops.database.createRow({ databaseId, title: "Row " + i });
+        const note = await ops.doc.create({ workspaceId, title: "Around a table" });
+        const after = Array.from({ length: 40 }, (_, i) => "After " + i).join("\\n\\n");
+        await ops.doc.updateBody({ id: note.id, markdown: "Before\\n\\n![[" + databaseId + ".base]]\\n\\n" + after });
+        host.app.openDoc(note.id);
+      }`,
+    );
+    const table = focused().getByTestId("inline-database").getByRole("grid", { name: "Table" });
+    await table.locator("[role=row][data-row-id]").first().waitFor();
+    const places = () =>
+      table.evaluate((el) => {
+        const top = el.closest("[data-scroll-root]")!.getBoundingClientRect().top;
+        const header = el.querySelector("[aria-rowindex='1']")!.getBoundingClientRect();
+        const box = el.getBoundingClientRect();
+        return { header: header.top - top, top: box.top - top };
+      });
+    const scrollTo = (into: number) =>
+      table.evaluate((el, into) => {
+        const root = el.closest("[data-scroll-root]")!;
+        root.scrollTop += el.getBoundingClientRect().top - root.getBoundingClientRect().top + into;
+      }, into);
+
+    const before = await places();
+    expect(before.header).toBeCloseTo(before.top, 0);
+    expect(before.top).toBeGreaterThan(50);
+
+    await scrollTo(400);
+    await until(async () => Math.abs((await places()).header) <= 1, 3000, "the header at the top");
+    expect((await places()).top).toBeCloseTo(-400, 0);
+    await page.screenshot({ path: "/tmp/lydie-databases-e2e-pinned.png" });
+    // Pressed where it is now, over rows that are under it.
+    await table.getByRole("button", { name: "Name property" }).click();
+    await page.getByRole("dialog").first().waitFor();
+    await page.keyboard.press("Escape");
+
+    // Past the table it leaves with the last row.
+    const height = (await table.boundingBox())!.height;
+    await scrollTo(height + 100);
+    await until(async () => (await places()).header < -100, 3000, "the header gone");
+    await scrollTo(-100);
+    await until(
+      async () => Math.abs((await places()).header - (await places()).top) <= 1,
+      3000,
+      "the header back on its table",
+    );
+  });
+
   test("properties panel: a page's frontmatter and a row's schema", async () => {
     // A vault page with frontmatter under a plain parent page that has another sub-page.
     const ids = await api<{ trips: string; lisbon: string }>(
