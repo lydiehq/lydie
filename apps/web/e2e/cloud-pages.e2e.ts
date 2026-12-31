@@ -411,6 +411,51 @@ describe("the sync label", () => {
   });
 });
 
+describe("closing the tab", () => {
+  test("asks first while text is neither stored nor sent, and not once it is stored", async () => {
+    const ada = await person("leave-ada");
+    const space = await workspace(ada, "Leaving");
+    const id = await space.page("Diary", "Before.\n");
+    const context = await newContext();
+    const page = await openWorkspace(context, ada, space);
+    await open(page, "Diary");
+    const editor = activeEditor(page);
+    await editor.getByText("Before.").waitFor({ timeout: 30_000 });
+    await editor.click();
+    const asked: string[] = [];
+    page.on("dialog", async (dialog) => {
+      asked.push(dialog.type());
+      await dialog.dismiss();
+    });
+
+    const cdp = await context.newCDPSession(page);
+    const { origin } = new URL(server.url);
+    const { usage } = await cdp.send("Storage.getUsageAndQuota", { origin });
+    await context.setOffline(true);
+    await cdp.send("Storage.overrideQuotaForOrigin", { origin, quotaSize: Math.round(usage) });
+    await page.keyboard.insertText("No room for this. ".repeat(12_000));
+    const banner = page.getByText("cannot be saved on this device");
+    await banner.waitFor({ timeout: 60_000 });
+    await page.close({ runBeforeUnload: true });
+    await until(() => asked.length > 0, 15_000, "the browser to ask");
+    expect(asked).toEqual(["beforeunload"]);
+    expect(page.isClosed()).toBe(false);
+    expect(await editor.textContent()).toContain("No room for this.");
+
+    // Room again: stored here, and still not sent.
+    await cdp.send("Storage.overrideQuotaForOrigin", { origin });
+    await banner.waitFor({ state: "detached", timeout: 60_000 });
+    const isUnsent = await page.evaluate(
+      (id) => (window as any).__lydie.host.app.services.collab.open(id).state.get().unsent,
+      id,
+    );
+    expect(isUnsent).toBe(true);
+    await page.close({ runBeforeUnload: true });
+    await until(() => page.isClosed(), 15_000, "the tab to close");
+    expect(asked).toHaveLength(1);
+  });
+});
+
 describe("changes the server fails on", () => {
   test("do not hold up the ones after them, and are listed as refused", async () => {
     const ada = await person("fails-ada");

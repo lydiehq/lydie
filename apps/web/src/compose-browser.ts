@@ -68,6 +68,7 @@ import {
 } from "./hosted.ts";
 import type { ProviderReturn } from "./hosted.ts";
 import { restrictImages } from "./image-policy.ts";
+import { askBeforeLosingText } from "./leave-prompt.ts";
 import {
   deleteFolder,
   moveIntoFolder,
@@ -606,7 +607,10 @@ async function composeHosted(options: {
   });
   // Connecting must not hold up the first paint: everything reads the local database.
   void parts.start().catch((error: unknown) => console.warn("Sync did not start", error));
-  if (parts.collab) warmBodies(backend, parts.collab);
+  if (parts.collab) {
+    warmBodies(backend, parts.collab);
+    askBeforeLosingText(parts.collab);
+  }
   parts.needsReopen.subscribe((reopen) => {
     if (reopen) window.location.reload();
   });

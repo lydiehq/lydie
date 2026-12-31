@@ -576,7 +576,12 @@ export function createCollab(options: CollabOptions): Collab {
   function writeFailed(entry: Entry, isText = true) {
     if (entry.dropped) return;
     entry.behind ||= isText;
-    if (entry.lifecycle === "closing") return;
+    if (entry.lifecycle === "closing") {
+      // `letGo` tries again. The page is closed, and its text can still be lost with the app.
+      const isUnsafe = isText && entry.dirty && ++entry.failedWrites >= UNSAFE_AFTER;
+      if (isUnsafe) entry.state.set({ ...entry.state.get(), isUnsafe });
+      return publish();
+    }
     const delay = backoffDelay(entry.failedWrites++, { baseMs: flushMs, maxMs: 10_000 });
     refresh(entry);
     entry.flushTimer ??= setTimeout(() => flush(entry, true), delay);

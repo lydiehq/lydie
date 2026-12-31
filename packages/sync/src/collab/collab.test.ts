@@ -494,7 +494,8 @@ describe("collab provider", () => {
     await doc.loaded;
     doc.ydoc.getText("body").insert(0, "typed last");
     doc.release();
-    await waitFor(() => disk.refused >= 3, { what: "the write to be tried again" });
+    const isUnsafe = () => collab.status.get().documents["doc-full"]?.isUnsafe;
+    await waitFor(isUnsafe, { what: "it to be said of the closed page too" });
     disk.isFull = false;
     await waitFor(async () => (await stored("doc-full")) === "typed last");
     expect(await persistence.dirty()).toEqual(["doc-full"]);
