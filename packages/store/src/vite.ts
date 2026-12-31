@@ -9,6 +9,9 @@
 // the journal truncate it instead: an empty journal is what TRUNCATE mode leaves, and SQLite never
 // treats an empty journal as hot.
 //
+// It also answers SQLITE_FULL when the browser has no room for a write, which SimpleOpfsVFS reports as
+// SQLITE_IOERR: "disk I/O error" is nothing a person can act on (LYD-344).
+//
 // The patch matches PowerSync's source exactly and fails the build when it does not, so an upgrade
 // cannot silently drop it. Remove it once PowerSync handles this itself.
 
@@ -24,6 +27,8 @@ export const SIMPLE_OPFS_MODULE =
 
 const MARKER = "    jDelete(name, syncDir) {\n";
 const FIELD = "    #files = null;\n";
+const FAILED =
+  "                console.error('OPFS VFS error', e);\n                return VFS.SQLITE_IOERR;\n";
 
 const PATCH = `        // Patched by @lydie/store (LYD-279): delete the journal by truncating it.
         if (name === '/database-journal' && this.#files != null) {
@@ -40,12 +45,18 @@ const PATCH = `        // Patched by @lydie/store (LYD-279): delete the journal 
         }
 `;
 
+// 13: SQLITE_FULL.
+const FULL = `                // Patched by @lydie/store (LYD-344): no room is not an I/O error.
+                if (e?.name === 'QuotaExceededError' || e?.message === 'short write') return 13;
+`;
+
 // Returns the patched module source. Throws when PowerSync's code no longer has the shape the
 // patch was written for.
 export function patchSimpleOpfs(code: string): string {
   if (
     !code.includes(MARKER) ||
     !code.includes(FIELD) ||
+    code.split(FAILED).length !== 2 ||
     !code.includes("VFS.SQLITE_IOERR_DELETE")
   ) {
     throw new Error(
@@ -53,7 +64,7 @@ export function patchSimpleOpfs(code: string): string {
         "itself (LYD-279) and update or remove the patch in packages/store/src/vite.ts",
     );
   }
-  return code.replace(MARKER, MARKER + PATCH);
+  return code.replace(MARKER, MARKER + PATCH).replace(FAILED, FULL + FAILED);
 }
 
 export function powersyncOpfsFix(): SourcePatchPlugin {
