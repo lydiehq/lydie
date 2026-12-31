@@ -31,7 +31,7 @@ export const TWO_FACTOR_REQUIRED = "two_factor_required";
 const TWO_FACTOR_HEADER = "lydie-two-factor";
 
 // Identity providers the core can sign in with.
-export type AuthProvider = "google";
+export type AuthProvider = "google" | "apple";
 
 // Apple's answer to a native sign-in. `nonce` is the raw one; Apple was given its SHA-256
 // (`createNonce`). Apple tells the name and the address only the first time.
@@ -41,6 +41,8 @@ export type AppleIdentity = {
   firstName?: string | null;
   lastName?: string | null;
   email?: string | null;
+  // For the core to keep what ends its access at Apple when the account is deleted.
+  authorizationCode?: string | null;
 };
 
 // `sameUserAs`: signing in again to confirm something. Another account's session is ended at once
@@ -682,7 +684,8 @@ export function createSession(options: SessionOptions): Session {
       return moveTo(issued, toUser(body.user), again);
     },
 
-    async signInWithApple({ identityToken, nonce, firstName, lastName, email }, again) {
+    async signInWithApple(identity, again) {
+      const { identityToken, nonce, firstName, lastName, email, authorizationCode } = identity;
       const name = {
         ...(firstName ? { firstName } : {}),
         ...(lastName ? { lastName } : {}),
@@ -698,6 +701,7 @@ export function createSession(options: SessionOptions): Session {
           idToken: {
             token: identityToken,
             nonce,
+            ...(authorizationCode ? { authorizationCode } : {}),
             ...(Object.keys(user).length > 0 ? { user } : {}),
           },
         },
