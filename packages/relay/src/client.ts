@@ -1014,6 +1014,7 @@ export class SyncClient {
     if (!batch) return;
     const refusals: Refusal[] = [];
     const reasons = new Map<string, Reason>();
+    const sent = new Set(documentsOf(batch));
     for (const { doc, reason, record } of list) {
       if (record) {
         const found = batch.records.find((q) => q.doc === doc && q.draft.id === record);
@@ -1021,7 +1022,7 @@ export class SyncClient {
         batch.records.splice(batch.records.indexOf(found), 1);
         this.saver?.unqueued(found);
         refusals.push({ kind: "record", doc, reason, draft: found.draft });
-      } else if (documentsOf(batch).includes(doc)) {
+      } else if (sent.has(doc)) {
         // Otherwise an earlier answer already took it out and asked for the document.
         reasons.set(doc, reason);
       }
