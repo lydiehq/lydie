@@ -41,6 +41,7 @@ parseRetryAfter(value): number | undefined
 slugify, frontmatter, splitFrontmatter
 prop, stringProp, listProp, boolProp             // document properties by any of several names
 attachmentIdIn, looksLikeFile, assetRefs         // attachments in a body
+targetName(target, titleOf?): string | null           // what a link or embed is called; null: only an id is known
 toSiteMarkdown(source, options): { text, rewrites }   // links, embeds, callouts, columns, table widths
 fromSiteMarkdown(text, rewrites): string          // undoes the rewrites that are still intact
 toHtml(markdown, options): string

@@ -120,3 +120,21 @@ describe("share page HTML", () => {
     expect(safeUrl("vbscript:x")).toBeNull();
   });
 });
+
+describe("a collection shown in a page", () => {
+  const ID = "01973200-0000-7000-8000-00000000000a";
+  const body = `![[Books.base]]\n\n![[Shelf/Books.base#Board]]\n\n![[${ID}.base]]\n\nSee [[${ID}]].\n`;
+
+  test("is called by its title", () => {
+    const html = renderMarkdown(body, { titleOf: (id) => (id === ID ? "Films & <co>" : null) });
+    expect(html).toBe(
+      '<div class="embed">Books</div><div class="embed">Books</div>' +
+        '<div class="embed">Films &amp; &lt;co&gt;</div>' +
+        '<p>See <span class="wikilink">Films &amp; &lt;co&gt;</span>.</p>',
+    );
+  });
+
+  test("is left out when only its id is known", () => {
+    expect(renderMarkdown(`Before\n\n![[${ID}.base]]\n`)).toBe("<p>Before</p>");
+  });
+});

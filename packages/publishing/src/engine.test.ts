@@ -1165,3 +1165,23 @@ describe("item lifecycle", () => {
     expect(t.item("root").state).toBe("published");
   });
 });
+
+describe("what a page names by id", () => {
+  const FILMS = "01973200-0000-7000-8000-00000000000a";
+  const DIARY = "01973200-0000-7000-8000-00000000000b";
+
+  test("has its title, unless whoever publishes may not read it", async () => {
+    const t = setup();
+    t.doc(FILMS, "Films", "", null);
+    t.doc(DIARY, "Diary", "", null);
+    t.doc("a", "Trip", `![[${FILMS}.base]] ![[${DIARY}.base]]`);
+    t.state.documents.set(DIARY, { ...t.state.documents.get(DIARY)!, readers: ["u2"] });
+    const render = t.dest.connector.render;
+    t.dest.connector.render = (doc, config, helpers) => ({
+      ...render(doc, config, helpers),
+      content: [FILMS, DIARY].map((id) => String(helpers.titleOf?.(id))).join(),
+    });
+    await t.run();
+    expect(t.dest.files.get("trip.md")).toBe("Films,null");
+  });
+});

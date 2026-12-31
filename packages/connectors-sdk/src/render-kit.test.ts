@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { helpers } from "./contract-suite";
-import { fromSiteMarkdown, toSiteMarkdown } from "./render-kit";
+import { fromSiteMarkdown, toHtml, toSiteMarkdown } from "./render-kit";
 
 const ROW =
   '::::columns\n:::column{width="40%"}\n## Left\n\nText\n:::\n:::column\n:::\n:::column\n- one\n- two\n:::\n::::';
@@ -117,5 +117,28 @@ describe("site Markdown", () => {
   test("leaves other directives alone", () => {
     const markdown = "::::columns{gap=2}\n:::column\nA\n:::\n::::\n\n:::note\nB\n:::\n";
     expect(toSiteMarkdown(markdown, { ...helpers, callouts: "keep" }).text).toBe(markdown);
+  });
+});
+
+describe("a collection shown in a page", () => {
+  const ID = "01973200-0000-7000-8000-00000000000a";
+  const titled = { ...helpers, titleOf: (id: string) => (id === ID ? "Films" : null) };
+  const markdown = `![[Books.base#Board]]\n\n![[${ID}.base]]\n`;
+
+  test("is its title in Markdown, and a pull brings the embed back", () => {
+    const { text, rewrites } = toSiteMarkdown(markdown, { ...titled, callouts: "keep" });
+    expect(text).toBe("Books > Board\n\nFilms\n");
+    expect(fromSiteMarkdown(text, rewrites)).toBe(markdown);
+  });
+
+  test("is its title in HTML", () => {
+    expect(toHtml(markdown, titled)).toBe(
+      '<div class="embed">Books</div>\n<div class="embed">Films</div>',
+    );
+  });
+
+  test("is left out when only its id is known", () => {
+    const { text } = toSiteMarkdown(`A\n\n![[${ID}.base]]\n`, { ...helpers, callouts: "keep" });
+    expect(text.trim()).toBe("A");
   });
 });

@@ -130,6 +130,9 @@ export type PublishingHost = {
     // Every live document of the workspace, for link targets, ordered by (createdAt, id): the
     // first title wins.
     linkTargets(workspaceId: string): Promise<Array<{ id: string; title: string }>>;
+    // Titles of those of these live documents that `userId` may read. Without it, what a page names by id
+    // is published without a title.
+    titles?(ids: readonly string[], userId: string): Promise<Map<string, string>>;
     create(input: NewDocument, as: RunActor): Promise<{ id: string }>;
     setProperties(
       id: string,
