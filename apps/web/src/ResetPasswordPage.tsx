@@ -3,7 +3,7 @@
 // for the second step where the account has one. A missing, used or expired link offers a new one.
 import { createScopePreference } from "@lydie/sync";
 import { Button, Heading, TextField } from "@lydie/ui";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 
 import { ForgotPasswordForm } from "./ForgotPassword.tsx";
@@ -20,6 +20,7 @@ export function ResetPasswordPage() {
   const token = query.get("token") ?? "";
   // Back from "Continue with Google" on the done step (the token was dropped from the URL then).
   const providerReturn = query.has("login") || query.has("login_error");
+  const [moved, setMoved] = useState(false);
   const [step, setStep] = useState<Step>(token ? "choose" : providerReturn ? "done" : "link-spent");
   const [spentMessage, setSpentMessage] = useState(
     "This link is not complete. Open the whole link from the email, or ask for a new one.",
@@ -38,29 +39,44 @@ export function ResetPasswordPage() {
               // The link is spent: a reload or a shared screen should not show it.
               window.history.replaceState(window.history.state, "", window.location.pathname);
               setStep("done");
+              setMoved(true);
             }}
             onLinkSpent={(message) => {
               setSpentMessage(message);
               setStep("link-spent");
+              setMoved(true);
             }}
           />
         ) : step === "done" ? (
-          <Done />
+          <Done takesFocus={moved} />
         ) : (
-          <LinkSpent message={spentMessage} />
+          <LinkSpent message={spentMessage} takesFocus={moved} />
         )}
       </div>
     </div>
   );
 }
 
-function Title({ children, intro }: { children: ReactNode; intro?: ReactNode }) {
+// `takesFocus`: the form that had it is gone, so the keyboard and a screen reader go on from here.
+function Title({
+  children,
+  intro,
+  takesFocus = false,
+}: {
+  children: ReactNode;
+  intro?: ReactNode;
+  takesFocus?: boolean;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (takesFocus) ref.current?.focus();
+  }, [takesFocus]);
   return (
-    <div>
+    <div ref={ref} tabIndex={-1} className="outline-none">
       <Heading level={1} className="text-lg font-medium text-gray-900">
         {children}
       </Heading>
-      {intro && <p className="mt-1 text-sm text-gray-600">{intro}</p>}
+      {intro && <p className="mt-1 text-sm [overflow-wrap:anywhere] text-gray-600">{intro}</p>}
     </div>
   );
 }
@@ -162,8 +178,11 @@ function AccessNote({ onOpen }: { onOpen?: () => void }) {
   );
 }
 
-function Done() {
+function Done({ takesFocus }: { takesFocus: boolean }) {
   const state = useSessionState();
+  // Signed in from the form here, which is gone then.
+  const [wasSignedOut, setWasSignedOut] = useState(false);
+  if (state.status === "signed-out" && !wasSignedOut) setWasSignedOut(true);
   const [opening, setOpening] = useState(false);
 
   // Opens the cloud workspace this browser used last, or the account's first one: without one, the
@@ -184,7 +203,13 @@ function Done() {
   if (state.status === "signed-in") {
     return (
       <div className="flex flex-col gap-4">
-        <Title intro={`You are signed in as ${state.user.email}.`}>Your password is changed</Title>
+        <Title
+          key="signed-in"
+          intro={`You are signed in as ${state.user.email}.`}
+          takesFocus={takesFocus || wasSignedOut}
+        >
+          Your password is changed
+        </Title>
         <AccessNote onOpen={() => void open(SECURITY)} />
         <div className="flex flex-col gap-2">
           <Button onPress={() => void open()} isPending={opening}>
@@ -199,18 +224,22 @@ function Done() {
   }
   return (
     <div className="flex flex-col gap-4">
-      <Title intro="Sign in with your new password.">Your password is changed</Title>
+      <Title key="signed-out" intro="Sign in with your new password." takesFocus={takesFocus}>
+        Your password is changed
+      </Title>
       <AccessNote />
       <AuthForm initialMode="sign-in" />
     </div>
   );
 }
 
-function LinkSpent({ message }: { message: string }) {
+function LinkSpent({ message, takesFocus }: { message: string; takesFocus: boolean }) {
   const [email, setEmail] = useState("");
   return (
     <div className="flex flex-col gap-4">
-      <Title intro={message}>This link does not work</Title>
+      <Title intro={message} takesFocus={takesFocus}>
+        This link does not work
+      </Title>
       <ForgotPasswordForm
         email={email}
         onEmailChange={setEmail}
