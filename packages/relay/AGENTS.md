@@ -80,7 +80,7 @@ SyncClient.open(storage, options)      // starts from what is stored, and stores
   //   onSnapshotRefused, onStopped,
   //   onRefused(refusals): what was lost, to a refusal or with access: keep it as a conflict copy,
   //   onReload(ids): the Y.Doc is dead, call doc(id) again
-ClientEvent                            // state | remote | unsent | gone | refused | reload | level | too-old |
+ClientEvent                            // state | remote | local | unsent | gone | refused | reload | level | too-old |
                                        // unreadable | snapshot-refused | stopped | presence | left
 Refusal, Reason                        // "forbidden" | "too-old" | "fenced" | "invalid" | "atomic"
 SyncStorage { load(): Stored, save(change: StoredChange) }   // all of a change or nothing; memoryStorage()

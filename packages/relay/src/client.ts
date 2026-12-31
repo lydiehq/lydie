@@ -85,6 +85,8 @@ export type ClientEvent =
   | { type: "state"; state: ClientState }
   // A message's updates were applied.
   | { type: "remote"; docs: Set<string> }
+  // Someone on this device changed a document. A folder and an editor over one client hear each other so.
+  | { type: "local"; docs: ReadonlySet<string> }
   // What waits to be taken by the relay changed.
   | { type: "unsent"; docs: ReadonlySet<string> }
   // Documents this device may no longer read; its copies were dropped first.
@@ -468,6 +470,7 @@ export class SyncClient {
       addTo(batch.edits, id, [edit]);
       this.saver?.edited(id, edit);
       this.scheduleFlush();
+      this.tell({ type: "local", docs: new Set([id]) });
       this.tell({ type: "unsent", docs: new Set([id]) });
     });
     this.open.set(id, ydoc);

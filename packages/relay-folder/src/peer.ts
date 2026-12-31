@@ -27,11 +27,16 @@ export type FolderPeerOptions = {
   // What `materialise` just wrote into the folder. Without it, what the client's storage has of an
   // earlier run counts, and with nothing there everything in the folder is new here.
   agreed?: Agreed;
+  // A page that keeps changing is written after this long at the soonest, and a large one after longer
+  // (`PATIENCE`). Default 250 ms.
+  paceMs?: number;
   onError?: (error: unknown) => void;
 };
 
 type State =
   | { kind: "idle" }
+  // Pages changed that are not written yet: `timer` is for the first that is due.
+  | { kind: "waiting"; timer: ReturnType<typeof setTimeout> }
   // `again`: something changed since this run last looked.
   | { kind: "running"; again: boolean; done: Promise<void> }
   | { kind: "stopped" };
@@ -39,6 +44,11 @@ type State =
 // Rounds of one turn on the bridge's queue: more means the folder and the workspace keep
 // changing, and others get their turn first.
 const ROUNDS = 8;
+
+// A page's file is brought up to date again after this many times as long as that takes, so that typing
+// in one costs a few percent of a processor, whatever its size. `MAX_PACE_MS` is the latest.
+const PATIENCE = 60;
+const MAX_PACE_MS = 5_000;
 
 // Keeps one device's folder (through its vault) and the workspace's shared documents in step.
 //
@@ -61,6 +71,11 @@ export class FolderPeer {
   // Documents to compare with the folder (null: all) and with the workspace.
   private touched: Set<string> | null = null;
   private arrived = new Set<string>();
+  // Of those, the ones whose text changed, and when each is due.
+  private readonly due = new Map<string, number>();
+  private readonly paceMs: number;
+  // This peer is writing into the pages itself.
+  private isWriting = false;
   // Documents the folder could not take as they are, with what was asked: not asked again until
   // that, or something in the folder, changes.
   private readonly refused = new Map<string, string>();
@@ -78,6 +93,7 @@ export class FolderPeer {
     this.vault = options.vault;
     this.client = options.client;
     this.placement = options.placement ?? treePlacement(options.client);
+    this.paceMs = options.paceMs ?? 250;
     this.onError = options.onError ?? ((error) => console.error("[relay-folder]", error));
     this.rows = new Rows(this.client, options.agreed);
     this.workspace = new Workspace(this.client, this.placement, (id) => this.rows.agreedOn(id));
@@ -95,6 +111,7 @@ export class FolderPeer {
       () => this.folder.detach(),
       this.client.subscribe((event) => this.heard(event)),
       this.placement.subscribe(() => {
+        if (this.isWriting) return;
         this.workspace.moved();
         this.retry("unplaced");
         this.wake();
@@ -105,15 +122,22 @@ export class FolderPeer {
 
   // Resolves once the folder and what this device holds of the workspace agree.
   async settle(): Promise<void> {
-    while (this.state.kind === "running") await this.state.done;
+    while (this.state.kind === "running" || this.state.kind === "waiting") {
+      // Not forgotten: a turn under way may have put one off.
+      for (const id of this.due.keys()) this.due.set(id, 0);
+      if (this.state.kind === "waiting") this.wake();
+      else await this.state.done;
+    }
   }
 
   get settled(): boolean {
-    return this.state.kind !== "running";
+    return this.state.kind === "idle" || this.state.kind === "stopped";
   }
 
   async stop(): Promise<void> {
+    // What was typed a moment ago is in the pages; the next run writes it into the folder.
     const running = this.state.kind === "running" ? this.state.done : null;
+    if (this.state.kind === "waiting") clearTimeout(this.state.timer);
     this.state = { kind: "stopped" };
     for (const close of this.closers.splice(0)) close();
     await running;
@@ -121,8 +145,26 @@ export class FolderPeer {
     await this.client.save();
   }
 
+  // A page's text changed. The first change after a while is due at once, or as soon as it may be.
+  private typed(id: string): void {
+    if (!this.due.has(id)) {
+      const pace = Math.max(this.paceMs, this.workspace.cost(id) * PATIENCE);
+      this.due.set(id, performance.now() + Math.min(pace, MAX_PACE_MS));
+    }
+    if (this.state.kind === "idle") this.wait();
+  }
+
+  // Until the first page is due. What else happens meanwhile does not wait for it.
+  private wait(): void {
+    const first = Math.min(...this.due.values());
+    if (first === Infinity) return void (this.state = { kind: "idle" });
+    const timer = setTimeout(() => this.wake(), Math.max(0, first - performance.now()));
+    this.state = { kind: "waiting", timer };
+  }
+
   private wake(): void {
     if (this.state.kind === "stopped") return;
+    if (this.state.kind === "waiting") clearTimeout(this.state.timer);
     if (this.state.kind === "running") {
       this.state.again = true;
       return;
@@ -139,7 +181,7 @@ export class FolderPeer {
           this.onError(error);
         }
       }
-      if (this.state === running) this.state = { kind: "idle" };
+      if (this.state === running) this.wait();
     })();
   }
 
@@ -162,15 +204,29 @@ export class FolderPeer {
   }
 
   private heard(event: ClientEvent): void {
+    if (event.type === "local" && this.isWriting) return;
     switch (event.type) {
-      case "remote":
+      // An editor on this device writes into the page; the folder follows it as it follows the others.
+      case "local":
+      case "remote": {
+        let isNew = false;
+        for (const id of event.docs) {
+          if (!isPage(id)) continue;
+          this.arrived.add(id);
+          this.workspace.changed(id);
+          if (this.rows.agreedOn(id)) this.typed(id);
+          else isNew = true;
+        }
+        if (!isNew) return;
+        break;
+      }
       case "reload":
         for (const id of event.docs) {
           if (!isPage(id)) continue;
           this.arrived.add(id);
           this.workspace.changed(id);
           // Held back while the page was on its way.
-          if (event.type === "reload") this.touched?.add(id);
+          this.touched?.add(id);
         }
         break;
       case "refused":
@@ -239,9 +295,13 @@ export class FolderPeer {
       // Started again without a change that is in its folder, this device would take it for its own.
       for (const d of wanted) if (!leaving.has(d.id)) this.rows.coming(d);
       await this.client.save();
+      const started = performance.now();
       const result = await folder.apply(
         wanted.map((d) => (this.held.has(d.id) ? { ...d, text: this.held.get(d.id)! } : d)),
       );
+      if (wanted.length === 1) {
+        this.workspace.wrote(wanted[0]!.id, performance.now() - started);
+      }
       for (const d of wanted) {
         const landed = result.landed.get(d.id);
         const title = landed?.title ?? d.title;
@@ -368,13 +428,16 @@ export class FolderPeer {
     for (const now of changed) {
       const { id } = now;
       if (this.client.has(id)) {
-        this.captureDocument(this.rows.agreedOn(id), now);
+        this.write(() => this.captureDocument(this.rows.agreedOn(id), now));
       } else if (this.mayPlace(id) && (now.trashed || this.isShared(now.parentId))) {
         // A page is nowhere without its place, and what moved into it has no other.
-        this.client.atomic(() => {
-          this.captureNew(now);
-          for (const d of movedInto.get(id) ?? []) this.capturePlace(this.rows.agreedOn(d.id), d);
-        });
+        const others = movedInto.get(id) ?? [];
+        this.write(() =>
+          this.client.atomic(() => {
+            this.captureNew(now);
+            for (const d of others) this.capturePlace(this.rows.agreedOn(d.id), d);
+          }),
+        );
         created = true;
       } else {
         this.rows.set(id, { kind: "local", why: "unplaced" });
@@ -525,8 +588,19 @@ export class FolderPeer {
     return made;
   }
 
+  // Changes pages and places, without taking that for someone else's doing.
+  private write(run: () => void): void {
+    const before = this.isWriting;
+    this.isWriting = true;
+    try {
+      run();
+    } finally {
+      this.isWriting = before;
+    }
+  }
+
   private place(id: string, change: Partial<Place>): void {
-    this.placement.set(id, change);
+    this.write(() => this.placement.set(id, change));
     this.workspace.moved();
   }
 
@@ -555,13 +629,26 @@ export class FolderPeer {
 
   // The documents of the workspace that the folder does not have as they are, parents first.
   private missing(): PeerDocument[] {
+    const now = performance.now();
+    const isLater = (id: string) => (this.due.get(id) ?? 0) > now;
+    const refresh = () => {
+      for (const id of this.arrived) {
+        if (isLater(id)) continue;
+        this.due.delete(id);
+        if (!this.client.awaits(id)) this.workspace.refresh(id);
+      }
+    };
+    refresh();
     if (this.workspace.stale) {
+      // Only text may wait. A page put somewhere before the one it goes under would be refused.
+      this.due.clear();
+      refresh();
       for (const id of this.workspace.places().keys()) this.arrived.add(id);
     }
     const unkept = new Set([...this.rows.owed.values()].map((o) => o.id));
     const out: PeerDocument[] = [];
     for (const id of this.arrived) {
-      if (this.client.awaits(id)) continue;
+      if (this.client.awaits(id) || isLater(id)) continue;
       const wanted = this.workspace.document(id);
       const row = this.rows.get(id);
       const here = this.rows.agreedOn(id);

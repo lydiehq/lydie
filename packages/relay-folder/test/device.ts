@@ -131,6 +131,7 @@ async function start(
     vault,
     client,
     onError,
+    paceMs: 5,
     ...(agreed ? { agreed } : {}),
     ...(placement ? { placement: placement(client) } : {}),
   });
@@ -249,6 +250,8 @@ export async function quiesce(
     }
     if (rescan) for (const d of devices) await d.vault.bridge.rescan();
     for (const d of devices) await d.vault.bridge.idle();
+    // Now, what would wait for more typing.
+    for (const d of devices) await d.peer.settle();
     await sleep(5);
     const still = head === relay.head && devices.every((d) => d.peer.settled && d.client.idle);
     head = relay.head;

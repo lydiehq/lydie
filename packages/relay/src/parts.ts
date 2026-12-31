@@ -39,11 +39,17 @@ export function readParts(parts: readonly Uint8Array[]): Read {
   return { update, isWhole: updates.length === parts.length };
 }
 
+const joined = (parts: readonly Uint8Array[]) =>
+  mergeUpdates(parts.map((part) => unsqueeze(part).update));
+
 // The same document in one part. Null when some of it cannot be read: merged, nobody could tell.
 export function joinParts(parts: readonly Uint8Array[]): Uint8Array | null {
   if (parts.length === 1) return parts[0]!;
-  const { update, isWhole } = readParts(parts);
-  return isWhole && update ? wrap(update) : null;
+  try {
+    return parts.length ? wrap(joined(parts)) : null;
+  } catch {
+    return null;
+  }
 }
 
 // What came beside a snapshot. It describes the document only while nothing follows the snapshot.
@@ -62,10 +68,16 @@ export function build(
   parts: readonly Uint8Array[],
   origin?: unknown,
 ): { ydoc: Y.Doc; isWhole: boolean } {
-  const { update, isWhole } = readParts(parts);
-  if (!update) return { ydoc: new Y.Doc(), isWhole };
-  const ydoc = docOf(update, origin);
-  if (ydoc) return { ydoc, isWhole };
+  if (!parts.length) return { ydoc: new Y.Doc(), isWhole: true };
+  try {
+    const whole = docOf(joined(parts), origin);
+    if (whole) return { ydoc: whole, isWhole: true };
+  } catch {
+    // Some of it cannot be read. What follows finds out which, by decoding everything twice.
+  }
+  const { update } = readParts(parts);
+  const rest = update && docOf(update, origin);
+  if (rest || !update) return { ydoc: rest ?? new Y.Doc(), isWhole: false };
   // One decodes and cannot be applied: it is found by leaving each out in turn.
   let sound: Uint8Array | null = null;
   for (const part of parts) {

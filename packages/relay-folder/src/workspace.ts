@@ -7,6 +7,10 @@ import type { PageFile, Place, Placement, Projected, SyncClient } from "@lydie/r
 export class Workspace {
   // null: the page cannot be read, and nothing says what its file was.
   private readonly files = new Map<string, PageFile | null>();
+  // Pages that changed since their file was put together, which for a large one takes a while.
+  private readonly outdated = new Set<string>();
+  // How long it took to do that and to write it, the last time.
+  private readonly costs = new Map<string, number>();
   private projected: {
     places: ReadonlyMap<string, Place>;
     at: ReadonlyMap<string, Projected>;
@@ -21,11 +25,27 @@ export class Workspace {
 
   // The page's document changed.
   changed(id: string): void {
-    const before = this.files.get(id);
-    this.files.delete(id);
     // Asking for a page's file would make the page.
-    if (!this.client.has(id)) this.projected = null;
-    else if (!before || before.title !== this.read(id)?.title) this.projected = null;
+    if (!this.client.has(id)) {
+      this.files.delete(id);
+      this.projected = null;
+    } else if (!this.files.has(id)) this.projected = null;
+    else this.outdated.add(id);
+  }
+
+  // How long it takes to bring a page's file up to date, in milliseconds.
+  cost(id: string): number {
+    return this.costs.get(id) ?? 0;
+  }
+
+  // Writing it took this long too.
+  wrote(id: string, ms: number): void {
+    this.costs.set(id, this.cost(id) + ms);
+  }
+
+  // Puts a page's file together again if the page changed. It may have another name now (`stale`).
+  refresh(id: string): void {
+    if (this.files.has(id)) this.read(id);
   }
 
   // Places changed.
@@ -42,8 +62,13 @@ export class Workspace {
   }
 
   private read(id: string): PageFile | null {
-    let file = this.files.get(id);
-    if (file === undefined) this.files.set(id, (file = this.fileOf(id)));
+    const before = this.files.get(id);
+    if (before !== undefined && !this.outdated.delete(id)) return before;
+    const started = performance.now();
+    const file = this.fileOf(id);
+    this.costs.set(id, performance.now() - started);
+    this.files.set(id, file);
+    if (before !== undefined && before?.title !== file?.title) this.projected = null;
     return file;
   }
 
@@ -73,10 +98,13 @@ export class Workspace {
 
   private projection() {
     if (this.projected) return this.projected;
+    // By the names pages had when they were last read: one that is outdated is read when it is its turn,
+    // and that starts this over if it has another by then.
+    const known = (id: string) => this.files.get(id) ?? this.read(id);
     const places = new Map(
-      [...this.placement.all()].filter(([id]) => this.client.has(id) && this.read(id)),
+      [...this.placement.all()].filter(([id]) => this.client.has(id) && known(id)),
     );
-    const titles = new Map([...places.keys()].map((id) => [id, this.file(id).title]));
+    const titles = new Map([...places.keys()].map((id) => [id, known(id)!.title]));
     return (this.projected = { places, at: project(places, titles) });
   }
 

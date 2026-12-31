@@ -3,7 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { readContent } from "@lydie/bridge-fs";
 import { isLydieError } from "@lydie/contract";
 import { META, pageFile } from "@lydie/relay";
-import { TestRelay } from "@lydie/relay/testing";
+import { append, TestRelay } from "@lydie/relay/testing";
 
 import { cleanup, joinDevice, publish, quiesce } from "./device.ts";
 import type { Device } from "./device.ts";
@@ -21,6 +21,10 @@ const ACTIONS = [
   "opAppend",
   "opAppend",
   "opProperty",
+  "editorType",
+  "editorType",
+  "editorType",
+  "editorClose",
   "opCreate",
   "opRename",
   "opRename",
@@ -169,6 +173,18 @@ export async function fuzz(
             written.tokens.add(token);
             break;
           }
+          case "editorType": {
+            // As an open page takes it: into the client's document, which stays open.
+            if (!doc || !d.client.has(doc.id) || !d.client.mayWrite(doc.id)) break;
+            append(d.client.doc(doc.id), token);
+            // Kept from here on, also if the app is killed.
+            await d.client.save();
+            written.tokens.add(token);
+            break;
+          }
+          case "editorClose":
+            if (doc) d.client.close(doc.id);
+            break;
           case "opProperty":
             if (!doc) break;
             await ops.doc.setProperties({ id: doc.id, set: { [`p${i}`]: token } });

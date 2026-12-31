@@ -14,7 +14,7 @@ imports the bridge from `@lydie/bridge-fs/browser`, so it runs where the bridge 
 ## Public API
 
 ```ts
-new FolderPeer({ vault, client, placement?, agreed?, onError? })
+new FolderPeer({ vault, client, placement?, agreed?, paceMs?, onError? })
                       // settle() resolves once folder and pages agree; settled; stop()
 materialise({ client, files, workspaceId, placement? }): Promise<Agreed>
                       // writes the workspace into an empty folder in one pass, without opening a page.
@@ -41,6 +41,13 @@ materialise({ client, files, workspaceId, placement? }): Promise<Agreed>
   its place. Then it **applies**: where the workspace differs from it, the bridge is handed
   the documents as they should be (`PeerFolder.apply`). Local changes go first, so one made while
   remote ones arrive is shared, never undone.
+- **An editor on the same device** writes into the client's document. That is the page, and the peer
+  follows it (`local`) as it follows the others; an edit made in the file goes into the same document. The
+  editor's pool owns an open page and the bridge only writes its file: never open a page through the
+  bridge (`openDocument`) that is open there too.
+- **A page that keeps changing** is written after a while (`paceMs`, `PATIENCE`), the longer the more it
+  takes. Only its text may wait: when places changed everything is written, since a page under one that is
+  not there yet is refused. `settle()` waits for nothing.
 - While an operation's files are still to be written nothing is captured or placed: half of a
   change would be shared.
 - Titles are shared as people gave them, `rows` has the file's name. Two pages called "Plan" are
@@ -89,11 +96,13 @@ materialise({ client, files, workspaceId, placement? }): Promise<Agreed>
 
 - The relay is `TestRelay` (`@lydie/relay/testing`). `test/device.ts` is a device (a vault from `openVault` on
   memory files, or a folder on disk), `test/fuzz.ts` the run: three devices, random operations,
-  edits by another program, time offline and restarts, half of them killed before what was still to
+  typing in an open page, edits by another program, time offline and restarts, half of them killed before what was still to
   be stored was; at the end the folders are compared byte for byte.
 - `bun scripts/fuzz.ts --seeds=1-60 --steps=80 [--disk] [--log]`: zero failures is the bar. A seed
   gives the same choices every time, not the same timing, so one that failed may need a few runs.
   Run it through `scripts/heavy.sh`.
+- `test/editor.test.ts`: an editor's pool and a folder over one client.
+- `bun scripts/keystroke.ts`: the CPU time a key of someone else's costs in a 2,000-block page.
 
 ## Known limits
 

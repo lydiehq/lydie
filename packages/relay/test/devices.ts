@@ -1,3 +1,5 @@
+import type * as Y from "yjs";
+
 import type { SyncClient } from "../src/client.ts";
 import { edit, editorSchema } from "../src/page.ts";
 import { encode } from "../src/protocol.ts";
@@ -11,6 +13,10 @@ export function append(ydoc: Parameters<typeof edit>[0], text: string) {
     tr.insert(tr.doc.content.size, s.node("paragraph", null, [s.text(text)]));
   });
 }
+
+// The text of a page's nth block, to type in as an editor does.
+export const textOf = (ydoc: Y.Doc, block: number) =>
+  (ydoc.getXmlFragment("default").get(block) as Y.XmlElement).get(0) as Y.XmlText;
 
 export async function until(done: () => boolean, what: string) {
   const deadline = Date.now() + 10_000;

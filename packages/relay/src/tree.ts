@@ -52,7 +52,7 @@ export function treePlacement(client: SyncClient): Placement {
     subscribe: (listener) =>
       client.subscribe((event) => {
         const isTree =
-          event.type === "remote" || event.type === "reload"
+          event.type === "remote" || event.type === "local" || event.type === "reload"
             ? new Set(event.docs).has(TREE)
             : event.type === "level" && event.pages.has(TREE);
         if (isTree) listener();
