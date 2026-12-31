@@ -2,7 +2,7 @@
 // so a change made on disk while the note is open arrives as steps and merges with unsaved typing
 // (LYD-196), and a true conflict shows a banner (LYD-197). Elsewhere `backend.documents` is absent
 // and the editor saves with `doc.updateBody`.
-import { useApp, useBackend, useOps } from "@lydie/plugin-api";
+import { useApp, useBackend, useOps, useStatus } from "@lydie/plugin-api";
 import type { DocumentSession, FileConflictInfo } from "@lydie/plugin-api";
 import { Mapping, Step } from "@lydie/plugin-api/editor";
 import type { Editor, ProseMirrorNode, Transaction } from "@lydie/plugin-api/editor";
@@ -273,6 +273,20 @@ export function useFileSession(
     save: (doc) => (open ? open.save(doc) : Promise.resolve()),
     track: (tr) => open?.track(tr),
   };
+}
+
+// The folder does not take this page's file. Its own component: only it follows the status.
+export function UnsavedBanner({ id, className }: { id: string; className?: string }) {
+  const { unsaved } = useStatus();
+  if (!unsaved?.documentIds.includes(id)) return null;
+  return (
+    <StatusBanner kind="warning" className={className}>
+      <span data-testid="unsaved-banner">
+        This page is not saved to the folder yet. {unsaved.reason} Lydie keeps your changes and
+        saves them there as soon as it can.
+      </span>
+    </StatusBanner>
+  );
 }
 
 // Both versions were kept: the file has the disk version (shown now), the editor's went to a copy.

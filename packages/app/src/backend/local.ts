@@ -66,6 +66,11 @@ export type LocalBackendOptions = {
     subscribe: (listener: () => void) => () => void;
     dismissRejected?: (operationIds?: readonly string[]) => void;
   };
+  // A folder's pages that are not in it yet (`Vault.unsaved` of @lydie/bridge-fs).
+  unsaved?: {
+    get(): { ids: readonly string[]; reason: string } | null;
+    subscribe(listener: () => void): () => void;
+  };
   // Hosted mode: a URL for attachment bytes that are not on this device yet.
   resolveRemoteUrl?: (attachmentId: string) => Promise<string | null>;
   // Hosted mode: the image proxy's URL for a remote image (`Backend.attachments.remoteImageUrl`).
@@ -77,6 +82,21 @@ export type LocalBackendOptions = {
     signal?: AbortSignal,
   ) => Promise<readonly SearchHit[]>;
 };
+
+// The same object until either part changes, as `useSyncExternalStore` needs.
+function folderStatus(store: Store, unsaved: LocalBackendOptions["unsaved"]): () => BackendStatus {
+  let made: { status: BackendStatus; of: readonly unknown[] } | null = null;
+  return () => {
+    const status: BackendStatus = store.status.get();
+    const pages = unsaved?.get();
+    if (!pages) return status;
+    if (made?.of[0] !== status || made.of[1] !== pages) {
+      const { ids: documentIds, reason } = pages;
+      made = { status: { ...status, unsaved: { documentIds, reason } }, of: [status, pages] };
+    }
+    return made.status;
+  };
+}
 
 // The in-process backend has two extras the transport needs.
 export type LocalBackend = Backend & {
@@ -574,8 +594,14 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
             : {}),
         }
       : {
-          get: (): BackendStatus => store.status.get(),
-          subscribe: (listener) => store.status.subscribe(() => listener()),
+          get: folderStatus(store, options.unsaved),
+          subscribe: (listener) => {
+            const offs = [
+              store.status.subscribe(() => listener()),
+              options.unsaved?.subscribe(listener),
+            ];
+            return () => offs.forEach((off) => off?.());
+          },
         },
     attachments: {
       async add(input, opOptions) {

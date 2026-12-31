@@ -34,6 +34,7 @@ export type {
   VaultPath,
   VaultStat,
 } from "./files.ts";
+export type { Unsaved } from "./unsaved.ts";
 export type { WatchOptions } from "./watch.ts";
 export { serveVault } from "./serve.ts";
 export { checkPatch, DEFAULT_SETTINGS, SETTING_KEYS, SettingsError } from "./settings.ts";

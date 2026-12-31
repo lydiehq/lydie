@@ -16,6 +16,7 @@ import { memoryVaultFiles } from "./memory-files.ts";
 import type { MemoryVaultFiles } from "./memory-files.ts";
 import { TEMP_MARKER } from "./paths.ts";
 import { cleanup, openTestVault, tempDir, waitFor, workspaceOf } from "./test-utils.ts";
+import { whyUnsaved } from "./unsaved.ts";
 import type { OpenVaultOptions, Vault } from "./vault.ts";
 
 let nowhere = "";
@@ -1299,6 +1300,133 @@ describe("external changes", () => {
     expect((await vault.store.getDoc(id))?.body?.markdown).toBe(
       "First, edited on disk.\n\nBy an agent.\n",
     );
+  });
+
+  describe("a folder that does not take what is written", () => {
+    // Refuses every write while `why` is set, as a read-only or full folder does.
+    function refusing(before: Record<string, string>) {
+      const files = memoryVaultFiles(before);
+      const state = { why: null as Error | null, port: files as VaultFiles };
+      const refuse =
+        <A extends unknown[], R>(run: (...args: A) => Promise<R>) =>
+        async (...args: A): Promise<R> => {
+          if (state.why) throw state.why;
+          return run(...args);
+        };
+      state.port = {
+        ...files,
+        write: refuse(files.write),
+        replace: refuse(files.replace),
+        move: refuse(files.move),
+        mkdir: refuse(files.mkdir),
+        remove: refuse(files.remove),
+      };
+      return { files, state };
+    }
+    const denied = () => Object.assign(new Error("EROFS: read-only"), { code: "EROFS" });
+    const DENIED =
+      "The folder does not let Lydie write to it, or another program is holding the file.";
+
+    test("the pages say so, are kept, and are written when it takes them again", async () => {
+      const { files, state } = refusing({ "Note.md": "old\n", "Other.md": "other\n" });
+      const vault = await openTestVault(join(tempDir(), "not-on-disk"), {
+        files: state.port,
+        onError: () => {},
+        retryMs: 5,
+      });
+      const told: unknown[] = [];
+      vault.unsaved.subscribe(() => told.push(vault.unsaved.get()?.reason ?? null));
+      const id = (await idOf(vault, "Note"))!;
+      expect(vault.unsaved.get()).toBeNull();
+      state.why = denied();
+      await vault.runtime.ops.doc.updateBody({ id, markdown: "new\n" });
+      const made = await vault.runtime.ops.doc.create({
+        workspaceId: vault.workspaceId,
+        title: "Made",
+      });
+      expect(vault.unsaved.get()).toEqual({ ids: [id, made.id], reason: DENIED });
+      expect((await vault.store.getDoc(id))?.body?.markdown).toBe("new\n");
+      expect(await text(files, "Note.md")).toBe("old\n");
+
+      state.why = null;
+      await waitFor(
+        () => vault.unsaved.get(),
+        (unsaved) => unsaved === null,
+      );
+      expect(vault.unsaved.get()).toBeNull();
+      expect(told).toEqual([DENIED, DENIED, null]);
+      expect(await text(files, "Note.md")).toBe("new\n");
+      expect(await text(files, "Made.md")).toBe(`---\nid: ${made.id}\n---\n`);
+    });
+
+    for (const theirs of [null, "Top, theirs.\n\nBottom.\n"]) {
+      test(`closing meanwhile loses nothing${theirs ? ", and what another program wrote is merged" : ""}`, async () => {
+        const { files, state } = refusing({
+          "Note.md": "Top.\n\nBottom.\n",
+          "Renamed.md": "r\n",
+          "Trashed.md": "t\n",
+        });
+        const folder = join(tempDir(), "not-on-disk");
+        const databasePath = join(tempDir("lydie-db-"), "workspace.sqlite");
+        const options = { files: state.port, databasePath, onError: () => {}, retryMs: 60_000 };
+        const vault = await openTestVault(folder, options);
+        const { ops } = vault.runtime;
+        const { workspaceId } = vault;
+        const ids = {
+          note: (await idOf(vault, "Note"))!,
+          renamed: (await idOf(vault, "Renamed"))!,
+          trashed: (await idOf(vault, "Trashed"))!,
+        };
+        const tasks = (await ops.database.create({ workspaceId, title: "Tasks" })).database;
+        state.why = denied();
+        await ops.doc.updateBody({ id: ids.note, markdown: "Top.\n\nBottom, ours.\n" });
+        await ops.doc.rename({ id: ids.renamed, title: "New name" });
+        await ops.doc.delete({ id: ids.trashed });
+        const parent = await ops.doc.create({ workspaceId, title: "Parent", markdown: "p\n" });
+        const child = await ops.doc.create({ workspaceId, title: "Child", parentId: parent.id });
+        await ops.database.addProperty({ databaseId: tasks.id, name: "Due", type: "date" });
+        await vault.close();
+
+        if (theirs) await files.write("Note.md", theirs);
+        // Opened while the folder still refuses, then again when it does not.
+        const still = await openTestVault(folder, options);
+        expect(still.unsaved.get()?.reason).toBe(DENIED);
+        expect((await still.store.getDoc(ids.note))?.body?.markdown).toBe(
+          "Top.\n\nBottom, ours.\n",
+        );
+        await still.close();
+        state.why = null;
+        const again = await openTestVault(folder, options);
+        expect(again.unsaved.get()).toBeNull();
+        expect(await text(files, "Note.md")).toBe(
+          theirs ? "Top, theirs.\n\nBottom, ours.\n" : "Top.\n\nBottom, ours.\n",
+        );
+        expect(await text(files, "New name.md")).toBe("r\n");
+        expect(await text(files, "Renamed.md")).toBeNull();
+        expect(await text(files, "Trashed.md")).toBeNull();
+        expect(await text(files, ".trash/Trashed.md")).toBe("t\n");
+        expect(await text(files, "Parent.md")).toContain("p\n");
+        expect(await text(files, "Parent/Child.md")).toContain(child.id);
+        expect(await text(files, "Tasks/Tasks.base")).toContain("Due");
+        const before = await workspaceOf(again);
+        await again.close();
+        // Nothing is left marked.
+        const last = await openTestVault(folder, options);
+        expect(last.index.read).toBe(0);
+        expect(await workspaceOf(last)).toEqual(before);
+      });
+    }
+
+    test("the reason is said so that a person can act on it", () => {
+      const coded = (code: string) => whyUnsaved(Object.assign(new Error("raw"), { code }));
+      expect(coded("EACCES")).toBe(DENIED);
+      expect(whyUnsaved(new DOMException("raw", "NoModificationAllowedError"))).toBe(DENIED);
+      expect(coded("ENOSPC")).toBe(
+        "This device is out of storage space. Free up some space, then try again.",
+      );
+      expect(coded("EIO")).toBe("The folder cannot be reached. Is its disk connected?");
+      expect(whyUnsaved(new Error("Something else"))).toBe("Something else");
+    });
   });
 
   test("a conflicting edit keeps both versions and flags the document", async () => {

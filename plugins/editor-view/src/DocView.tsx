@@ -61,7 +61,7 @@ import type { KeyboardEvent, RefObject } from "react";
 import { BodySaver } from "./body-save.ts";
 import { Breadcrumbs } from "./Breadcrumbs.tsx";
 import { BubbleMenu } from "./BubbleMenu.tsx";
-import { ConflictBanner, EXTERNAL, useFileSession } from "./file-session.tsx";
+import { ConflictBanner, EXTERNAL, UnsavedBanner, useFileSession } from "./file-session.tsx";
 import { FindBar } from "./FindBar.tsx";
 import { PageMenu, shownFullWidth } from "./PageMenu.tsx";
 import { rankSlash, recordSlashUse } from "./slash-ranking.ts";
@@ -749,6 +749,7 @@ function DocEditor({
               here: {unfit.reason}.
             </StatusBanner>
           )}
+          <UnsavedBanner id={id} className={`sticky top-0 z-20 shrink-0 ${ACROSS}`} />
           {file.conflict && file.conflict.at !== dismissedConflict && (
             <ConflictBanner
               docId={id}

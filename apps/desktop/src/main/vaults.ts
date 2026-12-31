@@ -143,6 +143,7 @@ export class VaultManager {
         welcomeDocId: vault.gettingStartedId ?? null,
       },
       events: { port: { publish() {} }, subscribe: (listener) => vault.subscribe(listener) },
+      unsaved: vault.unsaved,
     });
     let mcp: VaultHost["mcp"];
     try {

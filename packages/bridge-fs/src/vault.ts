@@ -69,6 +69,8 @@ export type OpenVaultOptions = {
   // `@lydie/bridge-fs/extract-worker`. null: extract in this thread. Without a working thread the
   // index extracts here, with the same result.
   extractWorker?: ExtractWorker | null;
+  // How long after a write the folder refused it is tried again. Default 5 s, then longer.
+  retryMs?: number;
 };
 
 // Per-user data directory for databases of the CLI and MCP server (the desktop app passes its own).
@@ -172,5 +174,6 @@ export async function openVault(options: OpenVaultOptions): Promise<Vault> {
     ...(options.exports ? { exports: options.exports } : {}),
     ...(options.indexInBackground ? { indexInBackground: true } : {}),
     ...(options.indexAfter ? { indexAfter: options.indexAfter } : {}),
+    ...(options.retryMs !== undefined ? { retryMs: options.retryMs } : {}),
   });
 }

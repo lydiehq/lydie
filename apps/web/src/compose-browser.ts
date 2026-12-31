@@ -458,6 +458,7 @@ export async function composeBrowser(
           port: { publish() {} },
           subscribe: (listener) => folder.vault.subscribe(listener),
         },
+        unsaved: folder.vault.unsaved,
         info: {
           workspaceId: workspace.id,
           persistent: folder.persistent,

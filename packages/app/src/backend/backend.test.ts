@@ -34,6 +34,7 @@ async function openLocal(
     remoteSearch?: Parameters<typeof createLocalBackend>[0]["remoteSearch"];
     exports?: Exports;
     blobPut?: Blob["put"];
+    unsaved?: Parameters<typeof createLocalBackend>[0]["unsaved"];
     info?: Parameters<typeof createLocalBackend>[0]["info"];
   } = {},
 ) {
@@ -410,6 +411,31 @@ for (const [kind, open] of [
       expect(url).toStartWith("blob:");
       URL.revokeObjectURL(url!);
       expect(await backend.attachments.url("0197ffff-ffff-ffff-ffff-ffffffffffff")).toBeNull();
+    });
+
+    test("status: pages the folder does not take, until it does", async () => {
+      let pages: { ids: string[]; reason: string } | null = null;
+      const listeners = new Set<() => void>();
+      const backend = await open({
+        unsaved: {
+          get: () => pages,
+          subscribe: (listener) => (listeners.add(listener), () => listeners.delete(listener)),
+        },
+      });
+      const seen: unknown[] = [];
+      const next = (when: typeof pages) =>
+        new Promise<void>((resolve) => {
+          const off = backend.status.subscribe(() => {
+            off();
+            resolve();
+          });
+          pages = when;
+          for (const listener of listeners) listener();
+        }).then(() => seen.push(backend.status.get().unsaved));
+      await next({ ids: ["a"], reason: "Full." });
+      expect(backend.status.get()).toBe(backend.status.get());
+      await next(null);
+      expect(seen).toEqual([{ documentIds: ["a"], reason: "Full." }, undefined]);
     });
 
     test("attachments: a file the browser has no room for says so", async () => {

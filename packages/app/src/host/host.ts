@@ -50,6 +50,7 @@ import { createStore, pluginEnabled, setPluginEnabled } from "./stores.ts";
 import type { DeviceStorage, Store } from "./stores.ts";
 import { createTabPool } from "./tab-pool.ts";
 import type { TabPool } from "./tab-pool.ts";
+import { watchUnsaved } from "./unsaved.ts";
 import { findView } from "./views.ts";
 import { carryOnHandoff } from "./workspace-storage.ts";
 
@@ -1096,7 +1097,7 @@ export function createHost(options: HostOptions): Host {
     }
   }
 
-  const disposers: (() => void)[] = [];
+  const disposers: (() => void)[] = [watchUnsaved(backend.status, notify)];
   if (platform.appLock) {
     disposers.push(platform.appLock.onChange((state) => (appLockEnabled = state.enabled)));
   }
