@@ -706,6 +706,21 @@ function summaryParts(p: PropertyLike, i: number): SummaryParts {
       text: none,
     };
   }
+  if (p.type === "relation") {
+    const none = raw("NULL");
+    return {
+      read: [
+        sql`(SELECT json_group_array(id) FROM (SELECT r.id AS id FROM ${pages(p)} ORDER BY ri.key))
+          AS j${raw(String(i))}`,
+      ],
+      empty: sql`(${j} IS '[]')`,
+      num: none,
+      on: raw("0"),
+      key: sql`NULLIF(${j}, '[]')`,
+      date: none,
+      text: none,
+    };
+  }
   const column = COLUMNS[p.type];
   if (column) {
     return {
@@ -1148,7 +1163,7 @@ export async function docVersions(read: Read, ids: readonly string[]): Promise<D
 }
 
 // The pages the compiled statement itself reads through relations, for every row of the view: the
-// titles a sort or a group orders by and the targets of its rollups.
+// titles a sort or a group orders by, the pages a summary counts and the targets of its rollups.
 async function sqlRelated(read: Read, q: ViewQuery): Promise<string[]> {
   const used = [
     ...q.config.sorts.map((s) => s.propertyId),
@@ -1156,7 +1171,11 @@ async function sqlRelated(read: Read, q: ViewQuery): Promise<string[]> {
     q.config.subGroupBy?.propertyId,
   ];
   const relations = [
-    ...q.properties.filter((p) => p.type === "relation" && used.includes(p.id)),
+    ...q.properties.filter(
+      (p) =>
+        p.type === "relation" &&
+        (used.includes(p.id) || (q.aggregates && Object.hasOwn(q.config.summaries, p.id))),
+    ),
     ...[...viewRollups(q).values()].flatMap(({ plan }) =>
       plan.source === "none" ? [] : [plan.relation],
     ),

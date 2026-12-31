@@ -2,6 +2,7 @@
 // formula columns and for filter statements Lydie does not model as conditions.
 import { ownValue, refOf } from "@lydie/contract";
 import type { Expr, PropertyRef } from "@lydie/contract";
+import { addMonths } from "@lydie/contract/collection";
 
 import { compareKeys } from "./order.ts";
 import type { Key } from "./order.ts";
@@ -110,10 +111,8 @@ export function addDuration(date: DateValue, text: string, sign: 1 | -1): DateVa
   if (!m) throw new EvalError(`Invalid duration "${text}"`);
   const n = Number(m[1]) * sign;
   const unit = m[2]!;
-  const d = new Date(date.ms);
-  if (unit === "y" || unit.startsWith("year")) d.setUTCFullYear(d.getUTCFullYear() + n);
-  else if (unit === "M" || unit.startsWith("month")) d.setUTCMonth(d.getUTCMonth() + n);
-  else {
+  const isYear = unit === "y" || unit.startsWith("year");
+  if (!isYear && unit !== "M" && !unit.startsWith("month")) {
     const ms =
       unit === "d" || unit.startsWith("day")
         ? 86_400_000
@@ -126,7 +125,7 @@ export function addDuration(date: DateValue, text: string, sign: 1 | -1): DateVa
               : 1000;
     return new DateValue(date.ms + n * ms, date.time || ms < 86_400_000);
   }
-  return new DateValue(d.getTime(), date.time);
+  return new DateValue(addMonths(date.ms, isYear ? n * 12 : n).getTime(), date.time);
 }
 
 export function isEmptyValue(v: Value | undefined): boolean {

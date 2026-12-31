@@ -5,7 +5,7 @@ import type { Actor, AutomationInput } from "@lydie/contract";
 
 import { createMemoryPorts } from "../memory/index.ts";
 import { createRuntime } from "../runtime.ts";
-import { AUTOMATION_KEY, titleFrom, triggers } from "./automations.ts";
+import { AUTOMATION_KEY, shifted, titleFrom, triggers } from "./automations.ts";
 
 const WS = "ws1";
 const user = { type: "user", id: "u1" } as const;
@@ -843,4 +843,14 @@ it("a relation that gets its first page sets off an automation that waits for on
   const clock = { me: null, now: NOW, today: "2026-11-12" };
   const sets = (after: string[]) => triggers(automations![0]!, change(after), [w.project], clock);
   expect([sets([w.atlas.id]), sets([])]).toEqual([true, false]);
+});
+
+it.each([
+  [[2026, 0, 31], 1, "month", [2026, 1, 28]],
+  [[2026, 2, 31], -1, "month", [2026, 1, 28]],
+  [[2024, 1, 29], 1, "year", [2025, 1, 28]],
+  [[2026, 0, 31], 1, "week", [2026, 1, 7]],
+] as const)("a date %j shifted by %d %s keeps to the month's end", (from, amount, unit, to) => {
+  const date = shifted(new Date(from[0], from[1], from[2], 9, 30), amount, unit);
+  expect(date).toEqual(new Date(to[0], to[1], to[2], 9, 30));
 });

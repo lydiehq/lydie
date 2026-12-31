@@ -373,7 +373,7 @@ export const databaseQuery = defineQuery({
       .optional()
       .describe(
         "The caller's IANA time zone, e.g. Europe/Copenhagen: the days created and updated times " +
-          "are filtered and grouped by. Default: UTC.",
+          "are filtered and grouped by. Default: UTC, or a folder's own device's.",
       ),
   }),
   output: ViewResult,

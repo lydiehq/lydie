@@ -315,12 +315,17 @@ const pad = (n: number) => String(n).padStart(2, "0");
 const localDate = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDateTime = (d: Date) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
-function shifted(base: Date, amount: number, unit: "day" | "week" | "month" | "year"): Date {
+export function shifted(base: Date, amount: number, unit: "day" | "week" | "month" | "year"): Date {
   const d = new Date(base);
-  if (unit === "day") d.setDate(d.getDate() + amount);
-  else if (unit === "week") d.setDate(d.getDate() + amount * 7);
-  else if (unit === "month") d.setMonth(d.getMonth() + amount);
-  else d.setFullYear(d.getFullYear() + amount);
+  if (unit === "day" || unit === "week") {
+    d.setDate(d.getDate() + amount * (unit === "week" ? 7 : 1));
+    return d;
+  }
+  // As `addMonths`, in the device's time.
+  const day = d.getDate();
+  d.setDate(1);
+  d.setMonth(d.getMonth() + amount * (unit === "year" ? 12 : 1));
+  d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
   return d;
 }
 

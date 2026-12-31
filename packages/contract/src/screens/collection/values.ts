@@ -1,3 +1,4 @@
+import { appName } from "../../app-name.ts";
 import {
   isEmptyValue,
   optionFor,
@@ -5,7 +6,7 @@ import {
   rowValue,
   valueText,
 } from "../../collection/index.ts";
-import type { Color, DatabaseProperty, ViewRow } from "../../database/index.ts";
+import type { Color, DatabaseProperty, GroupKey, ViewRow } from "../../database/index.ts";
 // What the values of a row say.
 import { parseActorRef } from "../../entities.ts";
 
@@ -16,7 +17,20 @@ export function personName(names: Names, ref: string): string | null {
   const known = names.get(ref);
   if (known) return known;
   const actor = parseActorRef(ref);
-  return actor.type === "agent" ? actor.app : null;
+  return actor.type === "agent" ? appName(actor.app) : null;
+}
+
+// What the header of a group says that its key does not: who, where that is an id.
+export function groupWho(
+  key: GroupKey,
+  property: DatabaseProperty | undefined,
+  names: Names,
+): string | undefined {
+  if (key === null || !property) return undefined;
+  if (property.type === "createdBy" || property.type === "updatedBy")
+    return personName(names, key) ?? "A former member";
+  // A person property also holds names as they were typed.
+  return property.type === "person" ? (personName(names, key) ?? key) : undefined;
 }
 
 export type RowValue = {

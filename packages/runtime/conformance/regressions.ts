@@ -99,6 +99,52 @@ export function regressions(s: SeedIds): Regression[] {
       ],
     },
     {
+      name: "summaries: a relation counts the pages its cell shows",
+      about: "One that names only pages in the trash is empty, as filters and groups have it.",
+      steps: [
+        run("database.create", { workspaceId: "ws1", id: NEW(1), title: "People" }),
+        run("database.create", { workspaceId: "ws1", id: NEW(2), title: "Jobs", viewId: NEW(3) }),
+        run("database.addProperty", {
+          databaseId: NEW(2),
+          id: NEW(4),
+          name: "Who",
+          type: "relation",
+          config: { relation: { databaseId: NEW(1) } },
+        }),
+        ...[5, 6].map((n) =>
+          run("database.createRow", { databaseId: NEW(1), id: NEW(n), title: `Person ${n}` }),
+        ),
+        ...[[5], [6], [5, 6], []].map((who, i) =>
+          run("database.createRow", {
+            databaseId: NEW(2),
+            id: NEW(10 + i),
+            title: `Job ${i}`,
+            values: { [NEW(4)]: who.map(NEW) },
+          }),
+        ),
+        run("doc.delete", { id: NEW(6) }),
+        // Left: 5, none, 5, none.
+        ...(
+          [
+            ["Filled", 2],
+            ["Empty", 2],
+            ["Unique", 1],
+            ["Count", 4],
+          ] as const
+        ).map(([name, value]) =>
+          run(
+            "database.query",
+            {
+              databaseId: NEW(2),
+              today: "2027-01-05",
+              view: { config: { summaries: { [NEW(4)]: name } } },
+            },
+            { output: { summaries: { [NEW(4)]: value } } },
+          ),
+        ),
+      ],
+    },
+    {
       name: "unique ids: a key with a quote and a backslash",
       about:
         "A new row gets a number no other row has, whatever characters the property's key has.",

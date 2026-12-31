@@ -996,9 +996,11 @@ export type ViewSpec = {
   aggregates?: boolean;
 };
 
-// A page's value as a summary reads it: what it stores, or the document's column.
-function summaryInput(row: RowDoc, p: PropertyLike): unknown {
+// A page's value as a summary reads it: what it stores, a relation's live pages, or the document's column.
+function summaryInput(row: RowDoc, p: PropertyLike, ctx: ViewContext): unknown {
   switch (p.type) {
+    case "relation":
+      return relatedOf(row, p, ctx).map((d) => d.id);
     case "title":
       return row.title;
     case "createdTime":
@@ -1030,13 +1032,14 @@ export function viewSummaries(
 function summariesOver(
   wanted: readonly { property: PropertyLike; name: string }[],
   rows: readonly RowDoc[],
+  ctx: ViewContext,
 ): ViewSummaries {
   const out: ViewSummaries = {};
   for (const { property, name } of wanted) {
     const value = summaryValue(
       name,
       property.type,
-      rows.map((row) => summaryInput(row, property)),
+      rows.map((row) => summaryInput(row, property, ctx)),
     );
     if (value !== undefined) out[property.id] = value;
   }
@@ -1160,13 +1163,14 @@ export function runView(
   const wanted = spec.aggregates ? viewSummaries(config, ctx.properties) : [];
   if (wanted.length === 0) return result;
   const pages = new Map(entries.map((e) => [e.row.id, e.row]));
-  result.summaries = summariesOver(wanted, [...pages.values()]);
+  result.summaries = summariesOver(wanted, [...pages.values()], ctx);
   if (gp && !sgp) {
     result.groups = groups.map((group) => ({
       ...group,
       summaries: summariesOver(
         wanted,
         entries.filter((e) => e.g === group.key).map((e) => e.row),
+        ctx,
       ),
     }));
   }
