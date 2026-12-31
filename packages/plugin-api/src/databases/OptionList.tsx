@@ -377,22 +377,26 @@ export function OptionList({ property }: { property: PropertyLike }) {
   const [drag, setDrag] = useState<Drag | null>(null);
   const root = useRef<HTMLDivElement>(null);
 
+  // Before paint, so the option is never drawn back where it came from.
+  const order = groups.map((group) => inGroup(group).map((o) => o.id)).join("|");
+  useLayoutEffect(() => {
+    setDrag((current) => (current?.settling ? null : current));
+  }, [order]);
+
   // An option moved from the keyboard takes its buttons with it (moving the element drops focus).
+  // Once the order has changed: anything else that changes the options may come first. Focus that has
+  // gone elsewhere meanwhile stays there.
   const refocus = useRef<{ id: string; control: string } | null>(null);
   useLayoutEffect(() => {
     const target = refocus.current;
     if (!target) return;
     refocus.current = null;
+    const focused = document.activeElement;
+    if (focused && focused !== document.body && !root.current?.contains(focused)) return;
     const row = root.current?.querySelector(`[data-option-id="${target.id}"]`);
     // The name first: the buttons are only there to take focus while the row has it.
     row?.querySelector<HTMLElement>("input")?.focus();
     row?.querySelector<HTMLElement>(`[data-control="${target.control}"]:enabled`)?.focus();
-  }, [options]);
-
-  // Before paint, so the option is never drawn back where it came from.
-  const order = groups.map((group) => inGroup(group).map((o) => o.id)).join("|");
-  useLayoutEffect(() => {
-    setDrag((current) => (current?.settling ? null : current));
   }, [order]);
 
   // One place up or down; past the end of its group, a status moves to the next one.
@@ -511,7 +515,9 @@ export function OptionList({ property }: { property: PropertyLike }) {
                   const to = step(option, by);
                   if (!to) return;
                   refocus.current = { id: option.id, control };
-                  void ops.move(option, to.group, to.beforeId);
+                  void ops.move(option, to.group, to.beforeId)?.then((ok) => {
+                    if (!ok) refocus.current = null;
+                  });
                 };
                 return (
                   <li
@@ -605,7 +611,9 @@ export function OptionList({ property }: { property: PropertyLike }) {
                         onPress={() => {
                           const near = list[index + 1] ?? list[index - 1];
                           if (near) refocus.current = { id: near.id, control: "delete" };
-                          void ops.remove(option);
+                          void ops.remove(option).then((ok) => {
+                            if (!ok) refocus.current = null;
+                          });
                         }}
                         data-control="delete"
                         className="shrink-0 text-gray-500"
