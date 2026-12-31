@@ -873,6 +873,28 @@ describe("external changes", () => {
     expect(await titles(vault)).toEqual(["Other"]);
   });
 
+  test("a note deleted while the links in it are written again stays deleted", async () => {
+    const files = memoryVaultFiles({ "Target.md": "target\n", "Ref.md": "[[Target]]\n" });
+    let deleted = false;
+    const vault = await openTestVault(join(tempDir(), "not-on-disk"), {
+      files: {
+        ...files,
+        async replace(path, data) {
+          if (path === "Ref.md" && !deleted) {
+            deleted = true;
+            await files.remove(path);
+          }
+          return files.replace(path, data);
+        },
+      },
+    });
+    await vault.runtime.ops.doc.rename({ id: (await idOf(vault, "Target"))!, title: "Renamed" });
+    expect(deleted).toBe(true);
+    expect(Object.keys(files.snapshot())).toEqual(["Renamed.md"]);
+    await vault.bridge.rescan(["Ref.md"]);
+    expect(await titles(vault)).toEqual(["Renamed"]);
+  });
+
   test("a row moved by another program while its relation is written again is not doubled", async () => {
     const files = memoryVaultFiles();
     const { port, next } = beforeRead(files);

@@ -3028,7 +3028,12 @@ export class Bridge {
       const head = Object.keys(frontmatter).length ? frontmatterBlock(frontmatter) : "";
       source = head + (body ?? "");
     }
-    const { final, conflicts, external } = await this.writeFile(entry, source, current);
+    const wrote = await this.writeFile(entry, source, current, tidies);
+    if (!wrote) {
+      this.missing.add(entry.id);
+      return null;
+    }
+    const { final, conflicts, external } = wrote;
     const from = { body, parentId: row.document.parentId, properties: row.document.properties };
     return { entry, source, final, conflicts, external, from, emptyBody: body === null && created };
   }
@@ -3078,7 +3083,9 @@ export class Bridge {
   // Writes a document's file and brings the database to what landed (see writeFile).
   private async writeDocument(entry: Entry, source: string, state: FileRead | null) {
     const agreed = { lca: entry.lca, hash: entry.hash };
-    const { final, conflicts } = await this.writeFile(entry, source, state);
+    const wrote = await this.writeFile(entry, source, state, true);
+    if (!wrote) return;
+    const { final, conflicts } = wrote;
     if (conflicts) await this.saveConflict(entry, source, conflicts);
     await this.landed(entry, final, null, agreed);
   }
@@ -3087,7 +3094,8 @@ export class Bridge {
   // since the bridge last saw it: then the change is merged three ways (base: the last agreed
   // text). A true conflict keeps the disk version in the file; the caller saves this version next
   // to it as `<name>.conflict-<time>.md` (`conflicts`). `external`: the file had changed.
-  private async writeFile(entry: Entry, source: string, state: FileRead | null) {
+  // `tidies`: null when the file is gone by then (see Placed).
+  private async writeFile(entry: Entry, source: string, state: FileRead | null, tidies = false) {
     const path = filePath(entry.key);
     let final = source;
     let conflicts: TextConflict[] | null = null;
@@ -3105,7 +3113,9 @@ export class Bridge {
     if (current !== final) {
       // The bytes written are the text's UTF-8, so its hash is theirs: no reading back.
       const hash = await hashOf(final);
-      const { mtime, size, id } = await this.files.write(path, final);
+      const written = await this.files[tidies && state ? "replace" : "write"](path, final);
+      if (!written) return null;
+      const { mtime, size, id } = written;
       entry.hash = hash;
       entry.mtime = mtime;
       entry.size = size;

@@ -106,6 +106,7 @@ VaultFiles = {
   read(path): Promise<{ bytes; mtime; size; id? } | null>
   readText(path): Promise<string | null>            // lossy UTF-8
   write(path, data): Promise<{ mtime; size; id? }>  // atomic, creates parents
+  replace(path, data): Promise<{ … } | null>        // `write`, but never makes a file: null
   move(from, to): Promise<boolean>                  // refuses to overwrite (case-only renames
                                                     // allowed); false: nothing at `from`
   remove(path, { recursive? }?): Promise<void>      // nothing there is fine
@@ -318,6 +319,8 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
   contents, and apply the difference as operations by `BRIDGE_ACTOR` (`history: false`: journaled
   for session undo, never on an undo stack). The file index is recorded once per batch, after
   the operations.
+  @parcel/watcher can lose an event, so the Node files ask for a rescan once the folder is quiet
+  after a change, at most every 30 s (`watchSurely`, native-watch.ts, says how).
   One half of a move can be reported long before the other, and a scan lists folders one after
   another, so a file moved meanwhile can be found nowhere or twice. A document is purged, or a file
   that matches one becomes a new document, only after a scan of the whole folder that began when the
@@ -353,7 +356,7 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
   (`merge-definition.ts`): by property and view id, the file's value where both changed one
   setting. A .base file that is not valid YAML changes nothing.
 - **Writes no operation asked for** (rows after a two-way relation or a move, `Placed.tidies`) never
-  make a file that is gone: another program deleted or moved it since the batch read it. They wait
+  make a file that is gone (`VaultFiles.replace`): another program deleted or moved it since the batch read it. They wait
   for the flush after the rescan that sees it (`missing`).
 - **Own writes** are recognised by hash (the index is updated before the watcher reports them).
 - **Writing over an external change** the bridge has not processed yet: three-way merge with the last
