@@ -250,3 +250,38 @@ test("a cell edited while the columns move is saved in the property it was opene
   );
   expect(inputs).toEqual([{ databaseId: "db", rowIds: ["r0"], set: { note: "typed in note" } }]);
 });
+
+test("Delete and paste past the loaded rows change nothing when the pages moved meanwhile", async () => {
+  let moved = false;
+  const { inputs, told } = setup(
+    () => Promise.resolve(),
+    windowOf,
+    // One page fewer before them all.
+    ({ offset, limit } = { offset: 0, limit: 0 }) =>
+      windowOf({ offset: offset + (moved ? 1 : 0), limit }),
+  );
+  await act(async () => {});
+  const grid = screen.getByRole("grid");
+  grid.focus();
+  await act(async () => fireEvent.keyDown(grid, { key: "ArrowDown" }));
+  await act(async () => fireEvent.keyDown(grid, { key: "ArrowRight" }));
+  await act(async () => fireEvent.keyDown(grid, { key: "a", metaKey: true, shiftKey: true }));
+  const paste = () =>
+    fireEvent.paste(grid, {
+      clipboardData: { getData: (type: string) => (type === "text/plain" ? "new" : "") },
+    });
+  moved = true;
+  await act(async () => fireEvent.keyDown(grid, { key: "Delete" }));
+  await waitFor(() => expect(told).toEqual(["Could not save"]));
+  await act(async () => paste());
+  await waitFor(() => expect(told).toHaveLength(2));
+  expect(inputs).toEqual([]);
+
+  moved = false;
+  await act(async () => fireEvent.keyDown(grid, { key: "Delete" }));
+  await waitFor(() => expect(inputs).toHaveLength(1));
+  const { updates } = inputs[0] as { updates: { rowId: string }[] };
+  expect(updates.map(({ rowId }) => rowId)).toEqual(
+    Array.from({ length: COUNT }, (_, i) => `r${i}`),
+  );
+});
