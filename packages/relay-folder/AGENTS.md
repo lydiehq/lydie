@@ -14,35 +14,58 @@ imports the bridge from `@lydie/bridge-fs/browser`, so it runs where the bridge 
 ## Public API
 
 ```ts
-new FolderPeer({ vault, client, placement?, agreed?, onError? })
+new FolderPeer({ vault, client, placement?, agreed?, storage?, onError? })
                       // settle() resolves once folder and pages agree; settled; stop()
 materialise({ client, files, workspaceId, placement? }): Promise<Agreed>
                       // writes the workspace into an empty folder in one pass, without opening a page.
                       // Open the folder as a vault, then pass the result to FolderPeer as `agreed`.
+PeerStorage { load(): StoredPeer | null, save(change) }   // all of a change or nothing; memoryPeerStorage()
 ```
 
 - The first device opens its folder and starts a peer without `agreed`: everything in it is
   published. Another device materialises, opens the folder, and starts a peer with `agreed`.
-- `Placement` (`@lydie/relay`) is where pages sit: `all()`, `set(id, change)`, `subscribe(fn)`. The
-  peer knows nothing of what is behind it; the default is `treePlacement(client)`. What `all()`
-  says is followed, also when it is not what was `set`.
+- A device that starts again opens its client from its storage and the same vault, and passes the same
+  `storage` and no `agreed`. The only implementation is in memory: an app brings its own.
+- `Placement` (`@lydie/relay`) is where pages sit: `all()`, `set(id, change)`, `subscribe(fn)`, and
+  if it can say so `ready()` and `mayPlace(id)`. The peer knows nothing of what is behind it; the
+  default is `treePlacement(client)`. What `all()` says is followed, also when it is not what was `set`.
 
 ## How it works
 
-- `agreed` holds each document as the folder and the workspace last agreed on it. A turn is one
-  task on the bridge's queue. It first **captures**: where the folder differs from `agreed`, that
+- `rows` has what is known of each document (`Row`): `shared`, as the folder and the workspace last
+  agreed on it; `emptied`; `taken`, no longer this device's to read; `local`, only here. A turn is one
+  task on the bridge's queue. It first **captures**: where the folder differs from that, that
   difference was made here, and is written into the page (`applyFile` from the agreed text) and
-  its place. Then it **applies**: where the workspace differs from `agreed`, the bridge is handed
+  its place. Then it **applies**: where the workspace differs from it, the bridge is handed
   the documents as they should be (`PeerFolder.apply`). Local changes go first, so one made while
   remote ones arrive is shared, never undone.
 - While an operation's files are still to be written nothing is captured or placed: half of a
   change would be shared.
-- Titles are shared as people gave them, `agreed` has the file's name. Two pages called "Plan" are
+- Titles are shared as people gave them, `rows` has the file's name. Two pages called "Plan" are
   "Plan" and "Plan 1" on every device, and nobody shares the number as a rename.
 - What the folder refuses (`refused`) is asked again only after something in the folder changed.
+- After a turn `rows` is stored, always after `client.save()`: an agreement on a change the client then
+  lost would undo that change in the folder. What the client hands back or loses is stored at once.
+- The bridge's own last agreed text is no substitute for the one in `rows`: the bridge brings it up to
+  the file as it opens, before the peer can see what another program changed meanwhile.
 
 ## Rules
 
+- **What this device may not change is put back.** Without `mayWrite` for a page, or `mayPlace` for
+  where it sits, a change made here is not pushed: the folder goes back to the page. An edited text
+  is kept as a conflict copy first. Links in such a page are not rewritten by a rename here.
+- **Copies of edits to pages it may not write stay on this device** (`local`, `copy`): shared, they would
+  show others what someone tried in a page, or the text of a page they may not read. The copy of
+  a clash in a page it may write is a page like any other.
+- **Refused edits** come back from the client: the edit becomes a copy, and the file follows the page
+  once the relay's is here. Nothing is done with a page while `client.awaits(id)`.
+- **A page made here that the relay does not take** stays in the folder as `local`. `unplaced` is tried
+  again when places may be set, `refused` when the file or the level changes.
+- **A page taken away** goes to this device's trash, and only there, after the pages under it have moved
+  out. It comes back when access does.
+- **A page and its place are one push**, all or nothing, together with the moves into it.
+- **A page the relay has is never made from its file**: two documents of one text add up. With no
+  agreement on it the page wins, and a file that differs is kept as a copy.
 - **Derived edits are made once.** Links in other notes are rewritten by the device that made the
   rename; the others get that as text. A `.base` file names its folder, so its text is not shared:
   the definition is (`writeDatabase`), and every device writes the file for where it has it.
@@ -54,20 +77,25 @@ materialise({ client, files, workspaceId, placement? }): Promise<Agreed>
   has documents in it, the folder stays without the note, unless someone else edited the note:
   then it is back.
 - **A clash** (`applyFile` says `conflict`): the page keeps the others' version, this device's goes
-  to a conflict copy (`PeerFolder.keepConflict`), which is a page like any other.
+  to a conflict copy (`PeerFolder.keepConflict`).
 
 ## Tests and tools
 
-- `test/relay.ts` is a test double of a relay, `test/device.ts` a device (a vault from `openVault` on
+- The relay is `TestRelay` (`@lydie/relay/testing`). `test/device.ts` is a device (a vault from `openVault` on
   memory files, or a folder on disk), `test/fuzz.ts` the run: three devices, random operations,
-  edits by another program and time offline; at the end the folders are compared byte for byte.
+  edits by another program, time offline and restarts, half of them killed before what was still to
+  be stored was; at the end the folders are compared byte for byte.
 - `bun scripts/fuzz.ts --seeds=1-60 --steps=80 [--disk] [--log]`: zero failures is the bar. A seed
   gives the same choices every time, not the same timing, so one that failed may need a few runs.
   Run it through `scripts/heavy.sh`.
 
 ## Known limits
 
-- `agreed`, the pages and what is still to be sent are in memory: a restart is a new device.
+- Every page made here is a push of its own, so publishing a large folder is as many pushes as it
+  has pages.
+- With the tree document one refused place takes back every place change still waiting, since they are
+  in one document. The peer offers new pages again; moves are undone.
+- A guest, who has pages and no tree, gets no folder.
 - A folder with documents in it cannot join a workspace that has some; only an empty one can.
 - Attachments, settings and a `.base` file kept outside its folder are not shared.
 - Links are shared as text. When two devices rename one page at once, a link may keep the name that
