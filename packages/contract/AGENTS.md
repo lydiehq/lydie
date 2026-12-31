@@ -352,6 +352,9 @@ rowId }` → `{ changed, created }` (composite; REST `POST /database-rows/{rowId
   `database.changeSchema` and `database.changeViews` (both return a `DatabaseOutline`).
 - `mcp.outputSchema?: boolean`: output schemas are opt-in. Set it only where an agent needs to know
   the shape of the result.
+- `mcp.answer?: { schema, of }`: what an agent gets of the output, where most of it is what only an app
+  needs. `get_database` and `create_database` answer without audit fields, sort keys and settings that
+  are not set (LYD-371); REST, the SDK and the CLI keep the whole definition.
 - Hints (LYD-447): `destructiveHint` is the operation's `destructive` unless `mcp.destructive`
   says otherwise, and `openWorldHint` is `mcp.openWorld ?? false`. The directories count
   overwriting, taking access away and sending outside the workspace as destructive even when Lydie

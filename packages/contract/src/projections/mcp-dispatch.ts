@@ -164,7 +164,9 @@ export function createMcpDispatcher(
           if (!connection.whoami) throw new LydieError("internal", "whoami is not available here");
           return mcpResult(await connection.whoami());
         }
-        const output = await execute(resolved.op, resolved.input);
+        const whole = await execute(resolved.op, resolved.input);
+        const answer = mcpToolOf(resolved.op)?.answer;
+        const output = answer ? answer.of(whole as never) : whole;
         if (!connection.docUrl) return mcpResult(output);
         const inputWorkspace = (resolved.input as Record<string, unknown>).workspaceId;
         const workspaceId =

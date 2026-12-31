@@ -40,6 +40,8 @@ export type McpToolSpec = {
   destructive?: boolean;
   // openWorldHint: the tool reaches past the workspace (publishing to a blog). Default false.
   openWorld?: boolean;
+  // What an agent gets of the output, where the whole of it is mostly what only an app needs.
+  answer?: { schema: z.ZodType; of: (output: never) => unknown };
 };
 
 // Not a tool. The reason names the tool that covers the operation ("update_doc sets the title"),

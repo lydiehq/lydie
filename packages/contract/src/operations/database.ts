@@ -15,6 +15,7 @@ import {
   MAX_AUTOMATIONS,
   NewPropertyKey,
   PageLayouts,
+  PropertyConfig,
   PropertyConfigAgentInput,
   PropertyConfigInput,
   PropertyKeyName,
@@ -66,6 +67,55 @@ const write = {
   emits: ["database.changed"] as const,
 };
 
+// A definition as an agent reads it: what names and settles things, without who made each part when, and
+// without settings that are not set. Options keep their ids, so that a list of them can be written back.
+export const DatabaseForAgents = z
+  .object({
+    database: z.object({ id: Uuid, config: z.record(z.string(), z.unknown()).optional() }),
+    properties: z.array(
+      z.object({
+        id: Uuid,
+        name: z.string(),
+        type: PropertyType,
+        key: z.string(),
+        config: PropertyConfig.optional(),
+      }),
+    ),
+    views: z.array(
+      z.object({ id: Uuid, name: z.string(), type: ViewType, config: ViewConfigPatch.optional() }),
+    ),
+  })
+  .meta({ id: "DatabaseForAgents" });
+
+const isUnset = (value: unknown) =>
+  value === null || (typeof value === "object" && Object.keys(value).length === 0);
+
+function configForAgents({ extra: _, ...config }: Record<string, unknown>) {
+  const set = Object.entries(config).filter(([, v]) => v !== undefined && !isUnset(v));
+  return set.length > 0 ? { config: Object.fromEntries(set) } : {};
+}
+
+export function definitionForAgents({ database, properties, views }: DatabaseDefinition) {
+  return {
+    database: { id: database.id, ...configForAgents(database.config) },
+    properties: properties.map(({ id, name, type, key, config }) => ({
+      id,
+      name,
+      type,
+      key,
+      ...configForAgents(config),
+    })),
+    views: views.map(({ id, name, type, config }) => ({
+      id,
+      name,
+      type,
+      ...configForAgents(config),
+    })),
+  };
+}
+
+const forAgents = { schema: DatabaseForAgents, of: definitionForAgents };
+
 export const databaseCreate = defineOperation({
   id: "database.create",
   summary: "Create a database",
@@ -101,7 +151,7 @@ export const databaseCreate = defineOperation({
   idempotent: false,
   emits: ["database.changed", "doc.created"],
   rest: { method: "POST", path: "/databases" },
-  mcp: { name: "create_database", title: "Create database" },
+  mcp: { name: "create_database", title: "Create database", answer: forAgents },
   cli: { command: ["db", "create"], args: ["title"] },
   ui: { commandPalette: { title: "New database", group: "Database" } },
 });
@@ -257,7 +307,11 @@ export const databaseGet = defineQuery({
   output: DatabaseDefinition,
   scopes: ["docs:read"],
   rest: { method: "GET", path: "/databases/{id}" },
-  mcp: { name: "get_database", title: "Get database" },
+  mcp: {
+    name: "get_database",
+    title: "Get database",
+    answer: forAgents,
+  },
   cli: { command: ["db", "get"], args: ["id"] },
 });
 

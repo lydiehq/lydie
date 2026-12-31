@@ -347,3 +347,49 @@ test("agentActor cleans client names and session ids", () => {
   });
   expect(agentActor("x".repeat(100), { sessionId: "s" })).toMatchObject({ app: "x".repeat(64) });
 });
+
+test("get_database says what is set, and what it says of options and views can be written back", async () => {
+  const { out } = await setup();
+  type Answer = {
+    database: { id: string };
+    properties: { name: string; config?: { options?: { id: string; name: string }[] } }[];
+    views: { name: string; config?: object }[];
+  };
+  const made = await out<Answer>("create_database", { title: "Shelf" });
+  const databaseId = made.database.id;
+  await out("change_database_schema", {
+    databaseId,
+    add: [
+      { name: "Status", type: "select", config: { options: [{ name: "Read", color: "green" }] } },
+      { name: "Pages", type: "number" },
+    ],
+  });
+  const filter = { type: "condition", propertyId: "Status", op: "eq", value: "Read" };
+  await out("change_database_views", {
+    databaseId,
+    add: [{ name: "Read", type: "list", config: { filter } }],
+  });
+  const answer = await out<Answer>("get_database", { id: databaseId });
+  const uuid = expect.stringMatching(UUID) as unknown as string;
+  const options = [{ id: uuid, name: "Read", color: "green" }];
+  expect(answer).toEqual({
+    database: { id: databaseId },
+    properties: [
+      { id: uuid, name: "Name", type: "title", key: "name" },
+      { id: uuid, name: "Status", type: "select", key: "Status", config: { options } },
+      { id: uuid, name: "Pages", type: "number", key: "Pages" },
+    ],
+    views: [
+      { id: uuid, name: expect.any(String), type: "table" },
+      { id: uuid, name: "Read", type: "list", config: { filter: { ...filter, propertyId: uuid } } },
+    ],
+  } as never);
+
+  const had = answer.properties[1]!.config!.options!;
+  await out("change_database_schema", {
+    databaseId,
+    update: [{ property: "Status", config: { options: [...had, { name: "Want" }] } }],
+  });
+  const again = await out<Answer>("get_database", { id: databaseId });
+  expect(again.properties[1]!.config!.options).toMatchObject([had[0]!, { name: "Want" }]);
+});

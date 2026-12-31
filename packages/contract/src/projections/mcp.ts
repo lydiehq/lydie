@@ -123,7 +123,9 @@ export function toMcpTool(op: AnyOperation, options: { outputSchema?: boolean } 
     inputSchema: typedParameters(
       withConnectionDefaults(selfContained(op.input, "input", op.recorded)),
     ),
-    ...(withOutput ? { outputSchema: withUrlProperty(selfContained(op.output, "output")) } : {}),
+    ...(withOutput
+      ? { outputSchema: withUrlProperty(selfContained(tool.answer?.schema ?? op.output, "output")) }
+      : {}),
     annotations: {
       title: tool.title,
       readOnlyHint: op.readOnly,
