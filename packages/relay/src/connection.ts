@@ -25,6 +25,7 @@ export function stayConnected(
   { minMs = 500, maxMs = 30_000, heartbeatMs = 20_000 }: ConnectionOptions = {},
 ): KeptConnection {
   const watched = heartbeatMs ? heartbeat(transport, { everyMs: heartbeatMs }) : transport;
+  let isStopped = false;
   let attempt = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const cancel = () => {
@@ -32,6 +33,7 @@ export function stayConnected(
     timer = null;
   };
   const connect = () => {
+    if (isStopped) return;
     cancel();
     client.connect(watched);
   };
@@ -47,6 +49,7 @@ export function stayConnected(
   return {
     wake: connect,
     stop() {
+      isStopped = true;
       off();
       cancel();
       client.disconnect();

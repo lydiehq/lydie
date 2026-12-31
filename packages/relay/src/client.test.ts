@@ -306,6 +306,55 @@ describe("what a device may do", () => {
   });
 });
 
+describe("what is typed after a change was refused", () => {
+  const start = async () => {
+    const relay = new TestRelay();
+    const bob = await device(relay, "bob");
+    append(bob.client.doc(PAGE), "Start.");
+    await bob.client.whenIdle();
+    const ada = await device(relay, "ada");
+    return { relay, ada, doc: ada.client.doc(PAGE) };
+  };
+  const shown = ({ refusals }: { refusals: Refusal[] }) =>
+    refusals.flatMap((r) => (r.kind === "document" ? [[r.follows, textOf(r.state)]] : []));
+
+  test("in the old document is handed back with it, until the relay's copy is here", async () => {
+    const { relay, ada, doc } = await start();
+    const steps: string[] = [];
+    ada.client.subscribe((event) => {
+      if (event.type === "refused" || event.type === "reload") steps.push(event.type);
+      if (event.type === "refused" && steps.length < 3) append(doc, `Typed ${steps.length}.`);
+    });
+    append(doc, "Refused.");
+    relay.setLevel("ada", PAGE, "view");
+    await until(() => steps.includes("reload"), "the reload");
+    expect(steps).toEqual(["refused", "refused", "refused", "reload"]);
+    expect(shown(ada)).toEqual([
+      [false, "Start.\n\nRefused.\n"],
+      [true, "Start.\n\nRefused.\n\nTyped 1.\n"],
+      [true, "Start.\n\nRefused.\n\nTyped 1.\n\nTyped 2.\n"],
+    ]);
+    const lost = ada.refusals.at(-1);
+    expect(lost?.kind === "document" && Y.decodeUpdate(lost.lost).structs.length).toBeTruthy();
+    // Dead now.
+    append(doc, "Too late.");
+    await ada.client.whenIdle();
+    expect(shown(ada)).toHaveLength(3);
+    expect(fileText(ada.client.doc(PAGE))).toBe("Start.\n");
+  });
+
+  test("is handed back when the connection ends before the copy comes", async () => {
+    const { relay, ada, doc } = await start();
+    append(doc, "Refused.");
+    relay.setLevel("ada", PAGE, "view");
+    await until(() => ada.refusals.length === 1, "the refusal");
+    ada.client.disconnect();
+    append(doc, "On the train.");
+    await until(() => ada.refusals.length === 2, "what was typed");
+    expect(shown(ada)[1]).toEqual([true, "Start.\n\nRefused.\n\nOn the train.\n"]);
+  });
+});
+
 describe("a push larger than a message may be", () => {
   const LIMIT = 4096;
 

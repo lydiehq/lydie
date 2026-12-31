@@ -109,10 +109,11 @@ export class Rows {
     return row?.kind === "shared" ? row.document : null;
   }
 
-  owe(owed: Owed): void {
-    const key = crypto.randomUUID();
+  // `key`: of what this one takes the place of.
+  owe(owed: Owed, key: string = crypto.randomUUID()): string {
     this.owed.set(key, owed);
     this.client.keep(OWED + key, JSON.stringify(owed));
+    return key;
   }
 
   paid(key: string): void {

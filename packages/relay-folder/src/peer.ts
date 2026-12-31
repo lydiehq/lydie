@@ -66,6 +66,8 @@ export class FolderPeer {
   private readonly refused = new Map<string, string>();
   // What the files of pages that cannot be read say: a change in one waits until its page can be.
   private readonly held = new Map<string, string | null>();
+  // The last refused edit of each page, among those still to be kept.
+  private readonly handed = new Map<string, string>();
   // Documents another program deleted, as they were: it may only have been moving them.
   private readonly removed = new Map<string, PeerDocument>();
   private readonly folder: AttachedPeer;
@@ -200,7 +202,8 @@ export class FolderPeer {
     if (this.stored.has(id)) {
       const { text, folder } = pageFileOf(refusal.state);
       if (folder) return;
-      this.rows.owe({ id, text, conflicts: [] });
+      const before = refusal.follows ? this.handed.get(id) : undefined;
+      this.handed.set(id, this.rows.owe({ id, text, conflicts: [] }, before));
       return;
     }
     // A page made here that the relay never had: its file is all there is of it. One that was only

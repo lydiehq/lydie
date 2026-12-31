@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { memoryVaultFiles } from "@lydie/bridge-fs/memory";
 import { decodeClient, place, SyncClient, TREE, treePlacement } from "@lydie/relay";
 import type { Place, Placement } from "@lydie/relay";
-import { pushRaw, TestRelay } from "@lydie/relay/testing";
+import { append, pushRaw, TestRelay } from "@lydie/relay/testing";
 
 import { materialise } from "../src/index.ts";
 import { landedOf } from "../src/rows.ts";
@@ -335,6 +335,23 @@ describe("a page this device may only view or comment on", () => {
     expect(Object.keys(await a.folder()).sort()).toEqual(["Folder/Moved.md", "New/Inside.md"]);
     expect(await b.folder()).toEqual(await a.folder());
   });
+});
+
+test("what is typed after an edit was refused is in the one copy that is made of it", async () => {
+  const { relay, a, settle } = await devices({ "Note.md": "note\n" });
+  const id = idAt(a, "Note");
+  const doc = a.client.doc(id);
+  append(doc, "Refused.");
+  a.client.subscribe((event) => {
+    if (event.type !== "refused") return;
+    if (event.refusals.every((r) => r.kind === "document" && !r.follows)) append(doc, "Typed on.");
+  });
+  relay.setLevel("a", id, "view");
+  await settle();
+  expect(a.conflicts).toHaveLength(1);
+  const folder = await a.folder();
+  expect(body(folder["Note.md"])).toBe("note\n");
+  expect(body(folder[a.conflicts[0]!.conflictPath!])).toBe("note\n\nRefused.\n\nTyped on.\n");
 });
 
 test("an edit the relay refuses is kept as a copy, and the file says what the page does", async () => {

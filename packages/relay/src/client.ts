@@ -65,10 +65,18 @@ export type ClientOptions = {
 
 // What the relay did not take and this device no longer has.
 // - document: `lost` is the updates that had not been stored, `state` the document as it was here
-//   with them in it, enough to keep as a conflict copy;
+//   with them in it, enough to keep as a conflict copy. `follows`: typed into the old document after
+//   the last refusal of it, which this one takes the place of: its `state` has both;
 // - record: a log record.
 export type Refusal =
-  | { kind: "document"; doc: string; reason: Reason; lost: Uint8Array; state: Uint8Array }
+  | {
+      kind: "document";
+      doc: string;
+      reason: Reason;
+      lost: Uint8Array;
+      state: Uint8Array;
+      follows: boolean;
+    }
   | { kind: "record"; doc: string; reason: Reason; draft: LogDraft };
 
 // Each has a hook of the same name on the client, for one listener; `subscribe` hears them all.
@@ -174,6 +182,10 @@ function ownAfter(log: LogRecord[], from: number, me: string): LogDraft[] {
     .map(({ op, id, target, payload }) => ({ op, id, target, payload }));
 }
 
+// The document of a refused change, until the relay's copy is here. Whoever holds it does not know yet,
+// so what they type into it (`typed`, not handed over yet) is handed back as well.
+type Retired = { ydoc: Y.Doc; reason: Reason; typed: Uint8Array[]; isTold: boolean };
+
 // A doc this device holds but has not opened: its parts as they arrived. They are looked into only
 // when something reads the doc, so what is wrong with one is found then.
 type Closed = { parts: Uint8Array[] };
@@ -204,6 +216,7 @@ export class SyncClient {
   private current: ClientState = "offline";
   private open = new Map<string, Y.Doc>();
   private closed = new Map<string, Closed>();
+  private retired = new Map<string, Retired>();
   private logs = new Map<string, LogRecord[]>();
   // By page, for every page the relay has told this device of.
   private levels = new Map<string, Level>();
@@ -437,6 +450,7 @@ export class SyncClient {
     this.closed.delete(id);
     ydoc.on("update", (update: Uint8Array, origin: unknown) => {
       if (origin === REMOTE) return;
+      if (this.open.get(id) !== ydoc) return this.typedLate(id, update);
       const batch = this.batch();
       const { group } = batch;
       const edit: Edit = { id: rowId(), update, group, state: "waiting", row: null };
@@ -463,7 +477,9 @@ export class SyncClient {
 
   private shut(id: string, ydoc: Y.Doc, part = wrap(Y.encodeStateAsUpdate(ydoc))) {
     this.open.delete(id);
-    this.closed.set(id, { parts: [part] });
+    // One that was only looked at, and that nobody has, is no page.
+    const isEmpty = !ydoc.store.clients.size && this.level(id) === null;
+    if (!isEmpty) this.closed.set(id, { parts: [part] });
     ydoc.destroy();
   }
 
@@ -850,7 +866,28 @@ export class SyncClient {
     }
   }
 
+  private typedLate(doc: string, update: Uint8Array) {
+    const retired = this.retired.get(doc);
+    if (retired?.typed.push(update) === 1) later(() => this.handOver(doc, retired));
+  }
+
+  private handOver(doc: string, retired: Retired) {
+    const { ydoc, reason, typed, isTold: follows } = retired;
+    if (!typed.length) return;
+    const lost = mergeUpdates(typed.splice(0));
+    retired.isTold = true;
+    const state = Y.encodeStateAsUpdate(ydoc);
+    this.tell({
+      type: "refused",
+      refusals: [{ kind: "document", doc, reason, lost, state, follows }],
+    });
+  }
+
   private forget(doc: string) {
+    const retired = this.retired.get(doc);
+    if (retired) this.handOver(doc, retired);
+    retired?.ydoc.destroy();
+    this.retired.delete(doc);
     this.open.get(doc)?.destroy();
     this.open.delete(doc);
     this.closed.delete(doc);
@@ -907,11 +944,23 @@ export class SyncClient {
       const state = ydoc
         ? Y.encodeStateAsUpdate(ydoc)
         : (readParts(this.closed.get(doc)?.parts ?? []).update ?? update);
-      refusals.push({ kind: "document", doc, reason: reasons.get(doc)!, lost: update, state });
+      refusals.push({
+        kind: "document",
+        doc,
+        reason: reasons.get(doc)!,
+        lost: update,
+        state,
+        follows: false,
+      });
       this.saver?.settled(doc, edits, "lost");
       this.sentAgain(edits);
     }
-    for (const doc of reasons.keys()) this.forget(doc);
+    for (const [doc, reason] of reasons) {
+      const ydoc = this.open.get(doc);
+      this.open.delete(doc);
+      this.forget(doc);
+      if (ydoc) this.retired.set(doc, { ydoc, reason, typed: [], isTold: lost.has(doc) });
+    }
     return refusals;
   }
 
@@ -965,6 +1014,7 @@ export class SyncClient {
     const refusals = this.lose(reasons);
     for (const doc of docs) {
       const page = kindOf(doc)?.page ?? doc;
+      this.forget(doc);
       this.wanted.delete(doc);
       this.newer.delete(doc);
       this.readable(doc);

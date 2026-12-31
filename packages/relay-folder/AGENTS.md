@@ -63,6 +63,8 @@ materialise({ client, files, workspaceId, placement? }): Promise<Agreed>
   a clash in a page it may write is a page like any other.
 - **Refused edits** come back from the client: the edit becomes a copy, and the file follows the page
   once the relay's is here. Nothing is done with a page while `client.awaits(id)`.
+- **A page that cannot be read** (`client.isUnreadable`) keeps the file it had. It still moves with its
+  place, and what someone writes in its file waits. One that never had a file here gets none.
 - **A page made here that the relay does not take** stays in the folder as `local`. `unplaced` is tried
   again when places may be set, `refused` when the file or the level changes.
 - **A page taken away** goes to this device's trash, and only there, after the pages under it have moved

@@ -217,5 +217,6 @@ test("a connection that was stopped while it waited is not opened again", async 
   connection.stop();
   // Longer than the wait it was in.
   await Bun.sleep(60);
+  connection.wake();
   expect(opened).toHaveLength(1);
 });

@@ -299,3 +299,14 @@ test("a page that was taken away and is shared again opens", async () => {
   collab.close();
   client.disconnect();
 });
+
+test("a page that nobody has is not made by looking at it", async () => {
+  const relay = new TestRelay();
+  const ada = await device(relay, "ada");
+  const page = ada.collab.open(PAGE);
+  expect(page.hasBody()).toBe(false);
+  page.release();
+  await until(() => ada.client.openCount === 0, "the page to close");
+  expect(ada.client.ids()).toEqual([]);
+  expect(ada.collab.open(PAGE).hasBody()).toBe(false);
+});
