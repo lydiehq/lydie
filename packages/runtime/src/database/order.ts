@@ -1,4 +1,5 @@
 // The one order of values: what view sorts, groups, rollups and formulas compare by.
+import { foldText } from "@lydie/contract";
 
 export type Key = number | string | readonly Key[];
 
@@ -14,6 +15,12 @@ export function compareText(a: string, b: string): number {
     if (x !== y) return unit(x) - unit(y);
   }
   return a.length - b.length;
+}
+
+// A key as views order it (`foldText`); formulas tell case and accents apart.
+export function foldKey(k: Key): Key {
+  if (typeof k === "number") return k;
+  return typeof k === "string" ? foldText(k) : k.map(foldKey);
 }
 
 const kind = (k: Key) => (typeof k === "number" ? 0 : typeof k === "string" ? 1 : 2);

@@ -57,6 +57,8 @@ mcpToolOf(op): McpToolSpec | null         // the operation's tool, or null
 createRegistry(...ops): RegistryOf<T>     // rejects duplicate ids, routes, MCP names, CLI commands
 operations                                // every operation (typed by id)
 type OperationId, Operations, Registry, AnyOperation, InputOf<O>, ParsedInputOf<O>, OutputOf<O>, UndoSpec
+foldText(text), FOLDED_LETTERS            // text as collection views order and match it, in every engine:
+                                          // Latin letters lower-case and without marks, from one table
 SCOPES, type Scope, hasScope(granted, scope) // "docs:read" | "docs:write" | "inbox:write";
                                           // docs:write covers inbox:write
 CAPTURE_TYPES, CaptureType                // inbox.capture's `type`: article | selection |

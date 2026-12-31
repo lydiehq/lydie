@@ -19,7 +19,7 @@
 //   startsWith, endsWith), or use a raw Bases expression filter. Measured in the bench.
 // One known difference: SQLite (3.43+) adds with compensation, so a sum or average of fractions
 // can differ from JavaScript's in the last bit, which only matters for an exact comparison.
-import { summaryValue, zoneOffsets } from "@lydie/contract";
+import { FOLDED_LETTERS, foldText, summaryValue, zoneOffsets } from "@lydie/contract";
 import type {
   DatabaseProperty,
   FilterNode,
@@ -32,7 +32,6 @@ import type {
 } from "@lydie/contract";
 import { completeFilter, isInstantType } from "@lydie/contract/collection";
 import {
-  asciiLower,
   comparands,
   computeCells,
   countKey,
@@ -88,6 +87,35 @@ function sql(strings: TemplateStringsArray, ...parts: Part[]): Frag {
 const raw = (s: string): Frag => ({ s, p: [] });
 function join(parts: readonly Frag[], sep: string): Frag {
   return { s: parts.map((x) => x.s).join(sep), p: parts.flatMap((x) => x.p) };
+}
+
+const literal = (s: string) => `'${s.replaceAll("'", "''")}'`;
+// The commonest first: ltrim() looks through them for every character.
+const ASCII = literal(
+  [
+    ..." etaoinsrhldcumfpgwybvkxjqz",
+    ...Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).filter(
+      (c) => !/[ a-z]/.test(c),
+    ),
+  ].join(""),
+);
+const FOLD_FROM = literal([...FOLDED_LETTERS.keys()].join(""));
+const FOLD_TO = literal([...FOLDED_LETTERS.values()].map((to) => to.padEnd(2)).join(""));
+
+// `foldText` in SQL. ASCII text is only lower()ed. In other text each kind of character past ASCII is
+// looked up once, where the rest of the text begins with it: a replace() per letter of the table
+// takes four times as long.
+export function fold(x: Frag): Frag {
+  const c = "substr(rest, 1, 1)";
+  const at = `instr(${FOLD_FROM}, ${c})`;
+  const to = `CASE ${at} WHEN 0 THEN ${c} ELSE rtrim(substr(${FOLD_TO}, 2 * ${at} - 1, 2)) END`;
+  return sql`(CASE WHEN length(CAST(${x} AS BLOB)) > length(${x}) THEN (
+    WITH RECURSIVE folding(done, rest) AS (
+      SELECT lower(${x}), ltrim(lower(${x}), ${raw(ASCII)})
+      UNION ALL
+      SELECT replace(done, ${raw(c)}, ${raw(to)}), ltrim(replace(rest, ${raw(c)}, ''), ${raw(ASCII)})
+      FROM folding WHERE rest <> '')
+    SELECT done FROM folding WHERE rest = '') ELSE lower(${x}) END)`;
 }
 
 const LIST = new Set(["multiSelect", "person", "files", "relation"]);
@@ -216,7 +244,7 @@ function rollupValueSql(plan: RollupPlan): Frag {
   const pick = (k: Frag, more: Frag) => {
     const dir = raw(fn === "latest" ? " DESC" : "");
     return sql`(SELECT ${k} AS picked FROM ${from} ${more} AND picked IS NOT NULL
-      ORDER BY lower(picked)${dir}, picked${dir} LIMIT 1)`;
+      ORDER BY ${fold(raw("picked"))}${dir}, picked${dir} LIMIT 1)`;
   };
   const agg = (e: Frag) => sql`(SELECT ${e} FROM ${from})`;
   const ratio = (k: Frag) =>
@@ -369,9 +397,9 @@ const listed = (values: readonly (string | number | boolean)[]) =>
     ", ",
   );
 
-function rollupSortKey({ plan, v }: Rollup): [Frag, Frag] {
+function rollupSortKey({ plan, v }: Rollup): SortKey {
   if (plan.result === "text") {
-    return [sql`(${v} IS NULL OR ${v} = '')`, sql`NULLIF(lower(${v}), '')`];
+    return [sql`(${v} IS NULL OR ${v} = '')`, ...textKey(v)];
   }
   return [sql`(${v} IS NULL)`, v];
 }
@@ -426,21 +454,22 @@ function textCondition(
   folds: boolean,
 ): Frag {
   const needle = String(targets[0]);
+  const folded = foldText(needle);
+  // LIMIT keeps SQLite from reading the value out of the JSON at each place `fold` names it.
+  const text = sql`(SELECT ${fold(raw("x"))} FROM (SELECT ${s} AS x LIMIT 1))`;
   const same = (texts: readonly string[]) =>
-    folds
-      ? sql`(lower(${s}) IN (${listed(texts.map(asciiLower))}))`
-      : sql`(${s} IN (${listed(texts)}))`;
+    folds ? sql`(${text} IN (${listed(texts.map(foldText))}))` : sql`(${s} IN (${listed(texts)}))`;
   switch (op) {
     case "eq":
       return same([needle]);
     case "in":
       return same(targets.map(String));
     case "contains":
-      return sql`(instr(lower(${s}), lower(${needle})) > 0)`;
+      return sql`(instr(${text}, ${folded}) > 0)`;
     case "startsWith":
-      return sql`(substr(lower(${s}), 1, length(${needle})) = lower(${needle}))`;
+      return sql`(substr(${text}, 1, length(${folded})) = ${folded})`;
     case "endsWith":
-      return sql`(${needle} = '' OR substr(lower(${s}), -length(${needle})) = lower(${needle}))`;
+      return sql`(${folded} = '' OR substr(${text}, -length(${folded})) = ${folded})`;
     case "lt":
     case "lte":
     case "gt":
@@ -489,24 +518,24 @@ function optionPlaces(p: DatabaseProperty): Frag {
     FROM ${items(p)} AS i ORDER BY i.key))`;
 }
 
-// Sorts whose [emptiness, key] depend on one value of the row (sortValue): the view stores that
-// value once per row and derives both while ordering (no JSON reads in the sort).
+// Sorts whose SortKey depends on one value of the row (sortValue): the view stores that
+// value once per row and derives the rest while ordering (no JSON reads in the sort).
 const scalarSort = (p: DatabaseProperty) => p.type !== "files" && p.type !== "checkbox";
 
-// The titles of a relation's live pages in the order listed, as sortRank joins them; NULL with
+// The titles of a relation's live pages in the order listed, as runView's sorts join them; NULL with
 // none. An ordered subquery, not `group_concat(… ORDER BY …)`: a phone's SQLite may predate it.
 const relationTitles = (p: DatabaseProperty) =>
-  sql`(SELECT group_concat(t, ${TITLE_SEPARATOR}) FROM (SELECT lower(r.title) AS t
+  sql`(SELECT group_concat(t, ${TITLE_SEPARATOR}) FROM (SELECT r.title AS t
     FROM ${pages(p)} ORDER BY ri.key))`;
 
 // The same of a person property's names, an unknown person's id among them.
 const personNames = (p: DatabaseProperty, known: boolean) =>
   sql`(SELECT group_concat(t, ${TITLE_SEPARATOR}) FROM (
-    SELECT lower(${raw(known ? "coalesce(n.name, i.value)" : "i.value")}) AS t
+    SELECT ${raw(known ? "coalesce(n.name, i.value)" : "i.value")} AS t
     FROM ${items(p)} AS i ${raw(known ? "LEFT JOIN people n ON n.id = i.value" : "")}
     ORDER BY i.key))`;
 
-// What a sort reads of a row: the one value its [emptiness, key] are derived from. `known`: the
+// What a sort reads of a row: the one value its SortKey is derived from. `known`: the
 // `people` CTE has names, and `alias` is the row's person in it.
 function sortValue(p: DatabaseProperty, known: boolean, alias: string): Frag {
   if (p.type === "relation") return relationTitles(p);
@@ -516,12 +545,17 @@ function sortValue(p: DatabaseProperty, known: boolean, alias: string): Frag {
   return p.type === "number" || p.type === "uniqueId" ? value(p) : text(p);
 }
 
-// [emptiness, key] of a sort, as runView's sortRank. `v`: the value (default: read from the row).
-function sortKey(p: DatabaseProperty, v: Frag = value(p)): [Frag, Frag] {
+// [emptiness, key, as written] of a sort, as runView's sortRank; the last where the key is folded.
+type SortKey = [Frag, Frag, Frag?];
+
+// Empty values tie (NULL), as they do in runView.
+const textKey = (v: Frag): [Frag, Frag] => [sql`NULLIF(${fold(v)}, '')`, sql`NULLIF(${v}, '')`];
+
+// `v`: the value (default: read from the row).
+function sortKey(p: DatabaseProperty, v: Frag = value(p)): SortKey {
   if (p.type === "checkbox") return [raw("0"), sql`${isTrue(p)}`];
-  if (p.type === "relation" || p.type === "person" || p.type === "multiSelect") {
-    return [sql`(${v} IS NULL)`, v];
-  }
+  if (p.type === "multiSelect") return [sql`(${v} IS NULL)`, v];
+  if (p.type === "relation" || p.type === "person") return [sql`(${v} IS NULL)`, ...textKey(v)];
   const empty = emptiness(p, v);
   switch (p.type) {
     case "select":
@@ -537,8 +571,7 @@ function sortKey(p: DatabaseProperty, v: Frag = value(p)): [Frag, Frag] {
       ];
     }
     default:
-      // Empty values tie (NULL key), as they do in runView.
-      return [empty, DATES.has(p.type) ? sql`NULLIF(${v}, '')` : sql`NULLIF(lower(${v}), '')`];
+      return DATES.has(p.type) ? [empty, sql`NULLIF(${v}, '')`] : [empty, ...textKey(v)];
   }
 }
 
@@ -631,13 +664,13 @@ function grouping(
     return {
       ...named,
       tier: (k) => sql`(CASE WHEN ${k} IS NULL THEN 2 WHEN ${isNumber(k)} THEN 0 ELSE 1 END)`,
-      rank: (k) => sql`(CASE WHEN ${isNumber(k)} THEN CAST(${k} AS REAL) ELSE lower(${k}) END)`,
+      rank: (k) => sql`(CASE WHEN ${isNumber(k)} THEN CAST(${k} AS REAL) ELSE ${fold(k)} END)`,
     };
   }
   return {
     ...named,
     tier,
-    rank: (k, l) => (label ? sql`lower(coalesce(${l}, ${k}))` : sql`lower(${k})`),
+    rank: (k, l) => fold(label ? sql`coalesce(${l}, ${k})` : k),
   };
 }
 
@@ -992,8 +1025,8 @@ export function compileView(q: ViewQuery): CompiledView {
     }
     sorts.forEach((s, i) => {
       const desc = raw(s.desc ? " DESC" : "");
-      const [empty, key] = s.scalar ? s.key(col(`s${i}`)) : [col(`e${i}`), col(`k${i}`)];
-      parts.push(empty, sql`${key}${desc}`);
+      const [empty, key, written] = s.scalar ? s.key(col(`s${i}`)) : [col(`e${i}`), col(`k${i}`)];
+      parts.push(empty, sql`${key}${desc}`, ...(written ? [written] : []));
     });
     parts.push(col("sort_key"), col("id"));
     // A constant term orders nothing, and SQLite would read a bare integer as a column number.

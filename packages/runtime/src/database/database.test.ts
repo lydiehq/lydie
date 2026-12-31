@@ -547,7 +547,7 @@ describe("queries", () => {
       "review draft",
       "Plan",
     ]);
-    // Text sorts ignore ASCII case; empty values go last both ways.
+    // Empty values go last both ways.
     expect(ids(await q({ sorts: [{ propertyId: f.due.id, direction: "desc" }] }))).toEqual([
       "review draft",
       "Write intro",
@@ -604,6 +604,48 @@ describe("queries", () => {
       { range: { start: "2026-03-11", end: "2026-03-20" } },
     );
     expect(ids(calendar)).toEqual(["review draft"]);
+  });
+
+  it("orders and matches text without regard to case and accents", async () => {
+    const { ops } = setup();
+    const created = await ops.database.create({ workspaceId: WS, title: "People" });
+    const databaseId = created.database.id;
+    const title = created.properties[0]!.id;
+    const city = await ops.database.addProperty({ databaseId, name: "City", type: "text" });
+    for (const [name, place] of [
+      ["Zoe", "Århus"],
+      ["Ørsted", "Oslo"],
+      ["Émile", "arhus"],
+      ["Emil", "Zürich"],
+      ["Ängel", "ÅRHUS"],
+      ["Emile", "Bergen"],
+    ] as const) {
+      await ops.database.createRow({ databaseId, title: name, values: { [city.id]: place } });
+    }
+    const q = (config: Record<string, unknown>) =>
+      ops.database.query({ databaseId, view: { type: "table", config } });
+    const sorted = async (direction: string) =>
+      ids(await q({ sorts: [{ propertyId: title, direction }] }));
+    expect(await sorted("asc")).toEqual(["Ängel", "Emil", "Emile", "Émile", "Ørsted", "Zoe"]);
+    // What only an accent tells apart keeps its order in both directions.
+    expect(await sorted("desc")).toEqual(["Zoe", "Ørsted", "Emile", "Émile", "Emil", "Ängel"]);
+
+    const found = async (op: string, value: unknown) =>
+      ids(
+        await q({
+          filter: { type: "condition", propertyId: city.id, op, value },
+          sorts: [{ propertyId: title }],
+        }),
+      );
+    const inArhus = ["Ängel", "Émile", "Zoe"];
+    expect(await found("contains", "århu")).toEqual(inArhus);
+    expect(await found("startsWith", "ÅR")).toEqual(inArhus);
+    expect(await found("endsWith", "RHUS")).toEqual(inArhus);
+    expect(await found("eq", "århus")).toEqual(inArhus);
+    expect(await found("in", ["ARHUS", "zurich"])).toEqual(["Ängel", "Emil", "Émile", "Zoe"]);
+
+    const groups = (await q({ groupBy: { propertyId: city.id } })).groups.map((g) => g.key);
+    expect(groups).toEqual(["arhus", "ÅRHUS", "Århus", "Bergen", "Oslo", "Zürich"]);
   });
 
   it("sorts a relation by the titles of the pages it links to (lydiehq/lydie#383)", async () => {

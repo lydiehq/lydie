@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, setSystemTime } from "bun:test";
 
-import { SUMMARY_NAMES } from "@lydie/contract";
+import { FOLDED_LETTERS, foldText, SUMMARY_NAMES } from "@lydie/contract";
 import type {
   FilterNode,
   GroupBy,
@@ -18,6 +18,7 @@ import { createMemoryPorts } from "@lydie/runtime/memory";
 import { liveDefinition } from "./live-definition.ts";
 import { queries } from "./queries.ts";
 import { closeTestStores, nextLive, openTestStore, waitFor } from "./test-utils.ts";
+import { fold } from "./views.ts";
 
 afterEach(closeTestStores);
 
@@ -143,7 +144,7 @@ async function scenario(runtime: Runtime) {
 
 // Links and people whose ids sort otherwise than what they show, added to `scenario`: a project
 // titled as another but for case, tasks that link trashed and missing pages (beside a live one, and
-// alone), and text and a boolean in a number property.
+// alone), text and a boolean in a number property, and text that differs in case and accents alone.
 async function labelScenario(runtime: Runtime, s: Awaited<ReturnType<typeof scenario>>) {
   const { ops } = runtime;
   const project = (title: string) =>
@@ -169,6 +170,18 @@ async function labelScenario(runtime: Runtime, s: Awaited<ReturnType<typeof scen
   await set(2, { Project: [missing], Estimate: true });
   await set(3, { Project: [accented.id], Estimate: "1e1" });
   await set(4, { Project: same.id, Estimate: "0x10" });
+  const plain = await project("epic");
+  const upper = await project("ÉPIC");
+  await set(5, { Project: [plain.id], Notes: "Århus", Link: "https://example.com/Ærø" });
+  await set(6, { Project: [upper.id], Notes: "ÅRHUS", Link: "https://example.com/ÆRØ" });
+  await set(7, { Project: [accented.id, same.id], Notes: "arhus" });
+  await set(8, { Project: [plain.id, first.id], Notes: "Straße Жук" });
+  await set(9, { Notes: "STRASSE Жук" });
+  await set(10, { Notes: "épsilon", Estimate: "Été" });
+  await set(11, { Notes: "漢字 é", Estimate: "ete" });
+  for (const [i, title] of ["Émile", "emile", "ÉMILE", "Emile", "Ørsted", "Zoe"].entries()) {
+    await ops.doc.rename({ id: tasks[12 + i]!.id, title });
+  }
   return { gone: gone.id, missing, unlinked: unlinked.id, first: first.id };
 }
 
@@ -567,6 +580,15 @@ describe("database view parity (SQL vs JavaScript)", () => {
       c(P.notes.id, "gt", "delta"),
       c(P.title.id, "startsWith", "write"),
       c(P.title.id, "contains", "ád"),
+      c(P.title.id, "contains", "AD"),
+      c(P.title.id, "eq", "émile"),
+      c(P.title.id, "startsWith", "ør"),
+      c(P.notes.id, "contains", "ÅRH"),
+      c(P.notes.id, "notContains", "é"),
+      c(P.notes.id, "in", ["århus", "strasse жук", "Strasse Жук"]),
+      c(P.notes.id, "endsWith", "É"),
+      c(P.notes.id, "startsWith", "straß"),
+      c(P.url.id, "endsWith", "aero"),
       c(P.owner.id, "contains", { me: true }),
       c(P.owner.id, "in", ["solo", "ana"]),
       c(P.files.id, "isNotEmpty"),
@@ -583,6 +605,10 @@ describe("database view parity (SQL vs JavaScript)", () => {
     ];
     const sorts = [
       [{ propertyId: P.title.id }],
+      [{ propertyId: P.title.id, direction: "desc" }],
+      [{ propertyId: P.notes.id }, { propertyId: P.created.id, direction: "desc" }],
+      [{ propertyId: P.notes.id, direction: "desc" }, { propertyId: P.title.id }],
+      [{ propertyId: P.project.id, direction: "desc" }],
       [{ propertyId: P.status.id }, { propertyId: P.estimate.id, direction: "desc" }],
       [{ propertyId: P.priority.id, direction: "desc" }],
       [{ propertyId: P.tags.id }],
@@ -605,6 +631,7 @@ describe("database view parity (SQL vs JavaScript)", () => {
       { groupBy: g(P.estimate.id, { direction: "desc" }) },
       { groupBy: g(P.owner.id) },
       { groupBy: g(P.notes.id) },
+      { groupBy: g(P.notes.id, { direction: "desc" }) },
       { groupBy: g(P.project.id) },
       { groupBy: g(P.project.id, { direction: "desc", hideEmpty: true }) },
       { groupBy: g(P.project.id, { order: [L.gone, L.unlinked, null, L.first, L.missing] }) },
@@ -675,6 +702,26 @@ describe("database view parity (SQL vs JavaScript)", () => {
       checked++;
     }
     expect(checked).toBe(cases.length);
+  });
+
+  it("folds text in SQL as foldText does", async () => {
+    const { store } = await openTestStore();
+    const texts = [
+      ...FOLDED_LETTERS.keys(),
+      [...FOLDED_LETTERS.keys()].join(""),
+      "",
+      "Plain 'ASCII' ~ text",
+      "ÅRHUS straße ÆØ, ŁÓDŹ",
+      "ΑΒΓ Жук É 漢字 é漢 😀Ä😀",
+      "E\u0301 × ÷ \u00a0İ",
+      "Tab\tÉ\nLine\u0001\u007fÉnd",
+    ];
+    const folded = fold({ s: "value", p: [] });
+    const rows = await store.db.getAll<{ folded: string }>(
+      `SELECT ${folded.s} AS folded FROM json_each(?) ORDER BY key`,
+      [...folded.p, JSON.stringify(texts)],
+    );
+    expect(rows.map((r) => r.folded)).toEqual(texts.map(foldText));
   });
 
   it("agrees on values a file holds in another type than their property's", async () => {
