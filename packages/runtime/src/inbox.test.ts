@@ -55,6 +55,52 @@ describe("inbox.capture (LYD-385)", () => {
     expect((await capture()).inboxId).toBe(theirs.id);
   });
 
+  describe("sent again with the id it had (LYD-709)", () => {
+    const id = "01973200-0000-7000-8000-0000000000aa";
+    const clip = { workspaceId: WS, markdown: "Text", title: "Soup", type: "recipe", id } as const;
+
+    it("answers with the page it made, wherever that is now", async () => {
+      const { ports, runtime } = setup();
+      const first = await runtime.ops.inbox.capture(clip);
+      expect(first).toMatchObject({ documentId: id, created: true });
+      const rows = structuredClone(ports.state.docs);
+      expect(await runtime.ops.inbox.capture({ ...clip, markdown: "Other" })).toEqual(first);
+      expect(ports.state.docs).toEqual(rows);
+      await runtime.ops.doc.delete({ id });
+      expect(await runtime.ops.inbox.capture(clip)).toEqual(first);
+      expect(ports.state.docs.get(id)!.deletedAt).not.toBeNull();
+    });
+
+    it("lands in the collection that takes it, once", async () => {
+      const { runtime } = setup();
+      const { database } = await runtime.ops.database.create({ workspaceId: WS, title: "Recipes" });
+      await runtime.ops.database.update({ id: database.id, clips: [{ type: "recipe" }] });
+      const first = await runtime.ops.inbox.capture(clip);
+      expect(first).toMatchObject({ documentId: id, destination: { title: "Recipes" } });
+      expect(await runtime.ops.inbox.capture(clip)).toEqual(first);
+    });
+
+    it("tells inbox:write alone nothing of a page elsewhere", async () => {
+      const { ports, runtime } = setup();
+      const home = await runtime.ops.doc.create({ workspaceId: WS, title: "Secret" });
+      await runtime.ops.doc.create({ workspaceId: WS, parentId: home.id, title: "Mine", id });
+      const narrow = createRuntime({
+        ...ports,
+        actor: { type: "user", id: "u" },
+        scopes: ["inbox:write"],
+      });
+      const error = await narrow.ops.inbox.capture(clip).catch((e: unknown) => e as Error);
+      expect(error).toMatchObject({ code: "conflict" });
+      expect(String(error)).not.toContain("Secret");
+    });
+
+    it("needs a title", async () => {
+      const { runtime } = setup();
+      const { title: _, ...untitled } = clip;
+      await expect(runtime.ops.inbox.capture(untitled)).rejects.toThrow("needs a title");
+    });
+  });
+
   it("creates the inbox once, then appends to it", async () => {
     const { runtime } = setup();
     const first = await runtime.ops.inbox.capture({

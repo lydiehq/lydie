@@ -64,6 +64,10 @@ export const inboxCapture = defineOperation({
       workspaceId: WorkspaceId,
       markdown: z.string().trim().min(1).max(CAPTURE_MARKDOWN_MAX),
       title: z.string().trim().min(1).max(255).optional(),
+      id: Uuid.optional().describe(
+        "The id of the page a titled capture makes, minted by the caller. Sent again after a lost " +
+          "answer, it returns that page and adds nothing.",
+      ),
       url: z
         .url({ protocol: /^https?$/ })
         .max(4096)
@@ -93,6 +97,10 @@ export const inboxCapture = defineOperation({
     .refine((v) => !v.attachments?.length || v.title !== undefined, {
       message: "Attachments need a title: only a titled capture makes a page to hold them",
       path: ["attachments"],
+    })
+    .refine((v) => v.id === undefined || v.title !== undefined, {
+      message: "An id needs a title: only a titled capture makes a page",
+      path: ["id"],
     }),
   output: z.object({
     inboxId: Uuid,

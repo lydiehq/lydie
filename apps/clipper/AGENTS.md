@@ -44,8 +44,10 @@ is authoritative.
   (`auth/sender.ts`). `ui/save-job.ts` runs a save and writes how far it is to
   `chrome.storage.session`, one record per tab (`save:<tab id>`, with the address it was for);
   `ui/use-save.ts` starts one and follows it, so a popup opened again on that page shows it saving,
-  saved with its link, or what went wrong (once). A save cut off with the worker is reported, never
-  sent again: `inbox.capture` isn't idempotent. A save that fails with no popup open puts "!" on
+  saved with its link, or what went wrong (once). The page's id is minted with the first save of a
+  clip and kept until one arrived (`clip-page:<tab id>`), so saving again after a lost answer makes
+  no second page (LYD-709). A save cut off with the worker is reported, never sent again by itself: a
+  server from before that id would add the page twice. A save that fails with no popup open puts "!" on
   the toolbar button. A video saved before its transcript arrived is handed over with the page, and
   the worker asks the tab for the transcript itself. The worker has no DOM: HTML is converted in the
   popup, and `@lydie/markdown` has to be bundled with the `worker` export condition.

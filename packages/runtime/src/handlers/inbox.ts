@@ -91,6 +91,32 @@ async function refuseBackLinks(
   }
 }
 
+// The answer to a capture that was made before, whose answer the caller did not get. Also when the page is in
+// the trash or somewhere else by now: whoever put it there had it.
+async function madeBefore(
+  ctx: MutationContext,
+  input: { workspaceId: string; id?: string | undefined; inbox: string },
+) {
+  const page = input.id ? await ctx.tx.docs.get(input.id) : null;
+  if (!page) return null;
+  const home = page.parentId ? await ctx.tx.docs.get(page.parentId) : null;
+  const isInbox =
+    home?.parentId === null && home.title.trim().toLowerCase() === input.inbox.toLowerCase();
+  const isHome =
+    home !== null &&
+    (isInbox || (await takers(ctx, input.workspaceId)).some((t) => t.doc.id === home.id));
+  // inbox:write alone may not learn of other pages.
+  if (page.workspaceId !== input.workspaceId || !home || (isNarrow(ctx) && !isHome)) {
+    throw new LydieError("conflict", `Document ${page.id} already exists`);
+  }
+  return {
+    inboxId: home.id,
+    documentId: page.id,
+    created: true,
+    destination: { id: home.id, title: home.title },
+  };
+}
+
 type Taker = { database: Database; doc: Document; rule: ClipRule };
 
 // The collections that take a type of clip, the oldest first: the one a clip of that type goes
@@ -157,6 +183,8 @@ export const inboxHandlers: Handlers<Operations> = {
     if (narrow && name !== "inbox") {
       throw beyondInbox("Adding to another page than the inbox requires docs:write");
     }
+    const before = await madeBefore(ctx, input);
+    if (before) return before;
     const markdown = input.markdown.endsWith("\n") ? input.markdown : `${input.markdown}\n`;
     // Someone who names another inbox chose where it goes.
     const taker =
@@ -183,6 +211,7 @@ export const inboxHandlers: Handlers<Operations> = {
         workspaceId: input.workspaceId,
         parentId: database.id,
         title: input.title,
+        ...(input.id ? { id: input.id } : {}),
         markdown,
         ...(Object.keys(own).length ? { properties: own } : {}),
       })) as Document;
@@ -254,6 +283,7 @@ export const inboxHandlers: Handlers<Operations> = {
         workspaceId: input.workspaceId,
         parentId: inbox.id,
         title: input.title,
+        ...(input.id ? { id: input.id } : {}),
         markdown,
         ...(Object.keys(properties).length ? { properties } : {}),
       })) as Document;

@@ -357,7 +357,8 @@ Parity with Bases (help.obsidian.md/bases/functions, checked Nov 2026; added in 
   collection and was turned back into a page (its database row has `deletedAt`) is left a page.
   An inbox collection whose Type select lacks the captured type (made before that type existed)
   gets the option (`database.addOption`), since `doc.create` adds none; it stays when the capture
-  is undone (`exec`'s `keep`). `attachments` become
+  is undone (`exec`'s `keep`). With an `id` (titled only), a capture whose page exists answers with that page and adds nothing
+  (`madeBefore`, LYD-709). `attachments` become
   `attachment.create` steps on the new page. Its steps run without their own scope check
   (`exec`): the composite's `inbox:write` authorises them. With that scope alone it adds only to the
   page named Inbox, or to a collection set to take the clip (below), and refuses a two-way relation's ids, which would write on the pages named.

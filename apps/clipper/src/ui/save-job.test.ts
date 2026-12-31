@@ -56,6 +56,7 @@ function setup(initial: Record<string, unknown> = {}) {
   const store = memoryStore(initial);
   const runs: {
     id: string;
+    pageId: string;
     progress: (done: number, total: number) => void;
     finish: (saved: Saved) => void;
     fail: (error: unknown) => void;
@@ -63,8 +64,8 @@ function setup(initial: Record<string, unknown> = {}) {
   const failed: string[] = [];
   const saver = createSaver({
     store,
-    run: ({ id }, progress) =>
-      new Promise((finish, fail) => void runs.push({ id, progress, finish, fail })),
+    run: ({ id }, progress, pageId) =>
+      new Promise((finish, fail) => void runs.push({ id, pageId, progress, finish, fail })),
     failure: async (error) => ({ kind: "failed", message: (error as Error).message }),
     onFailed: async (record) => void failed.push(record.id),
   });
@@ -72,6 +73,26 @@ function setup(initial: Record<string, unknown> = {}) {
 }
 
 describe("a tab's save", () => {
+  test("sends one clip with one page id until it is known to have arrived", async () => {
+    const { runs, saver } = setup();
+    const save = async (n: number, sent: SaveMessage, end: "lost" | "saved") => {
+      const { finished } = saver.start(sent);
+      while (runs.length < n) await Bun.sleep(0);
+      if (end === "lost") runs[n - 1]!.fail(new Error("Lydie could not be reached."));
+      else runs[n - 1]!.finish(SAVED);
+      await finished;
+      return runs[n - 1]!.pageId;
+    };
+    const first = await save(1, message("s1"), "lost");
+    expect(first).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(await save(2, message("s2"), "lost")).toBe(first);
+    const renamed = { ...message("s3"), clip: { ...clip, title: "Another title" } };
+    expect(await save(3, renamed, "lost")).not.toBe(first);
+    const again = await save(4, message("s4"), "saved");
+    // Saved on purpose once more: a page of its own.
+    expect(await save(5, message("s5"), "saved")).not.toBe(again);
+  });
+
   test("a popup opened later finds how far it is, then where it went", async () => {
     const { runs, saver } = setup();
     const { accepted, finished } = saver.start(message("s1"));
