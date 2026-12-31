@@ -69,6 +69,9 @@ import type { SlashRecents } from "./slash-ranking.ts";
 import { TabIcon } from "./TabIcon.tsx";
 import { clearTitleDraft, setTitleDraft, useTitleDraft } from "./title-drafts.ts";
 
+// A banner runs over the room that comments keep at the right.
+const ACROSS = "-mr-[var(--doc-margin,0px)]";
+
 const SAVE_DELAY = 400;
 // Renames wait for a pause in typing: each one is a write, and in a folder a file rename that
 // rewrites the files linking to it.
@@ -722,25 +725,26 @@ function DocEditor({
       <div className={collection ? "flex w-max min-w-full shrink-0 grow flex-col" : "contents"}>
         <div className={collection ? `${DOCUMENT_PINNED_X} shrink-0` : "contents"}>
           {binding?.readOnly && (
-            <StatusBanner kind="info">
+            <StatusBanner kind="info" className={ACROSS}>
               You can view this page but not edit it.
               {binding.isCutOff &&
                 " What you wrote last was not sent: only you see it, on this device."}
             </StatusBanner>
           )}
+          {/* Stays in view: whoever writes further down is the one it is for. */}
           {binding?.isUnsafe && (
-            <StatusBanner kind="error">
+            <StatusBanner kind="error" className={`sticky top-0 z-20 shrink-0 ${ACROSS}`}>
               What you write here cannot be saved on this device, which may be out of storage space.
               Keep this page open until you are online.
             </StatusBanner>
           )}
           {isUnsent && (
-            <StatusBanner kind="info">
+            <StatusBanner kind="info" className={ACROSS}>
               This page is still on its way to Lydie Cloud. You can edit it once it is there.
             </StatusBanner>
           )}
           {binding && !binding.readOnly && unfit && unfit.ydoc === binding.session.ydoc && (
-            <StatusBanner kind="info">
+            <StatusBanner kind="info" className={ACROSS}>
               This page has something this version of Lydie cannot show, so it cannot be edited
               here: {unfit.reason}.
             </StatusBanner>
