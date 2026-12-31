@@ -154,3 +154,41 @@ test("a file of the vault that someone deletes in Lydie stays deleted after a re
   await again.runtime.ops.attachment.restore({ id: photo.id });
   expect(await filesOf(again)).toEqual(FOUND);
 });
+
+test("an export keeps front matter Lydie has no property for, and the folder's settings", async () => {
+  const head = "location: { lat: 41.9, lon: 12.5 } # Rome\nscores: [1, 2]\nstate: draft\n---\n";
+  const vault = await openTestVault(
+    fixtureVault({
+      ".obsidian/app.json": JSON.stringify({ attachmentFolderPath: "assets" }),
+      ".lydie/workspace.json": JSON.stringify({
+        version: 1,
+        workspaceId: "01938000-0000-7000-8000-000000000001",
+        exclude: ["Old"],
+        linkFormat: "markdown",
+      }),
+      "Rome.md": `---\n${head}Body\n`,
+      "Windows.md": "---\r\na: 1\r\n---\r\nBody\r\n",
+      "Plain.md": "Body\n",
+      "Empty/": "",
+    }),
+  );
+  const id = async (title: string) =>
+    (await vault.store.listTree(vault.workspaceId)).find((d) => d.title === title)!.id;
+  await vault.runtime.ops.doc.setProperties({ id: await id("Rome"), set: { state: "done" } });
+  const files: Record<string, string> = {};
+  const source = { read: vault.store.ports.db.read.bind(vault.store.ports.db), blob: vault.blob };
+  for await (const e of exportWorkspace(source, vault.workspaceId)) files[e.path] = String(e.data);
+  expect(files["Rome.md"]).toBe(
+    `---\nid: ${await id("Rome")}\n${head.replace("draft", "done")}Body\n`,
+  );
+  expect(files["Windows.md"]).toBe(`---\r\nid: ${await id("Windows")}\r\na: 1\r\n---\r\nBody\r\n`);
+  expect(files["Plain.md"]).toBe(`---\nid: ${await id("Plain")}\n---\nBody\n`);
+  expect(files["Empty/"]).toBe("");
+  expect(JSON.parse(files[".lydie/workspace.json"]!)).toEqual({
+    version: 1,
+    workspaceId: "01938000-0000-7000-8000-000000000001",
+    attachmentsFolder: "assets",
+    exclude: ["Old"],
+    linkFormat: "markdown",
+  });
+});

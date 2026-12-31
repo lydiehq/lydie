@@ -43,6 +43,10 @@ data class CommentsThread(
     /** The same moment, as a timestamp. */
     val at: String? = null,
     val text: String,
+    /** `editComment`. */
+    val canEdit: Boolean,
+    /** While its text is being changed: in place of the text. */
+    val edit: CommentsField? = null,
     val canDelete: Boolean,
     /** With every reply and what can be done; closed, the first message. */
     val open: Boolean,
@@ -69,6 +73,10 @@ data class CommentsReply(
     /** The same moment, as a timestamp. */
     val at: String? = null,
     val text: String,
+    /** `editComment`. */
+    val canEdit: Boolean,
+    /** While its text is being changed: in place of the text. */
+    val edit: CommentsField? = null,
     val canDelete: Boolean,
 )
 
@@ -107,6 +115,32 @@ sealed interface CommentsAction {
     data class SendComment(
         /** Null: a comment of its own. */
         val thread: String? = null,
+    ) : CommentsAction
+
+    @Serializable
+    @SerialName("editComment")
+    data class EditComment(
+        /** A thread, or a reply. */
+        val comment: String,
+    ) : CommentsAction
+
+    @Serializable
+    @SerialName("typeEdit")
+    data class TypeEdit(
+        val comment: String,
+        val text: String,
+    ) : CommentsAction
+
+    @Serializable
+    @SerialName("saveEdit")
+    data class SaveEdit(
+        val comment: String,
+    ) : CommentsAction
+
+    @Serializable
+    @SerialName("cancelEdit")
+    data class CancelEdit(
+        val comment: String,
     ) : CommentsAction
 
     @Serializable

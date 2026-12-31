@@ -23,6 +23,7 @@ import {
   CreateWorkspaceDialog,
   HandoffDialog,
   preloadAccountUi,
+  SecurityPage,
   SignInDialog,
 } from "./lazy.tsx";
 import {
@@ -244,16 +245,10 @@ export const accountPlugin = definePlugin({
       title: "Account",
       order: 10,
       description: "Your account, sync and this device.",
-      keywords: ["sign in", "sign out", "email", "password", "cloud"],
+      keywords: ["sign in", "sign out", "email", "cloud"],
       // Signed out, the page only offers to sign in.
       sections: [
         { title: "Plan", keywords: ["lydie cloud", "free", "billing"], when: signedIn },
-        {
-          title: "Security",
-          keywords: ["two-step verification", "2fa", "authenticator", "password"],
-          when: signedIn,
-        },
-        { title: "Signed-in devices", keywords: ["sessions", "sign out"], when: signedIn },
         { title: "Sync", keywords: ["offline"], when: () => signedIn() && Boolean(api.sync) },
         {
           title: "This workspace",
@@ -267,6 +262,31 @@ export const accountPlugin = definePlugin({
         },
       ],
       component: AccountPage,
+    });
+    // `settings/security` is linked from the password reset page and mail.
+    ctx.settings.register({
+      id: "security",
+      group: "Personal",
+      title: "Security & access",
+      order: 15,
+      description:
+        "How you sign in, and the devices, tokens and apps that can get at your account.",
+      keywords: ["password", "access"],
+      sections: [
+        {
+          title: "Signing in",
+          keywords: ["two-step verification", "2fa", "authenticator", "password", "security"],
+          when: signedIn,
+        },
+        { title: "Signed-in devices", keywords: ["sessions", "sign out"], when: signedIn },
+        { title: "API tokens", keywords: ["api keys", "revoke"], when: signedIn },
+        {
+          title: "Connected apps",
+          keywords: ["oauth", "claude", "chatgpt", "clipper", "revoke", "disconnect"],
+          when: signedIn,
+        },
+      ],
+      component: SecurityPage,
     });
     ctx.commands.register({
       id: "account.signIn",

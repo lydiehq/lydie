@@ -96,7 +96,7 @@ Loads the body with `useQuery("doc.get", { includeBody })`, converts with `app.e
 - The scroll container carries `data-scroll-root` so overlays find it without a computed-style walk.
   Its right padding is `var(--doc-margin, 0px)`: an overlay that puts something beside the text
   (the threads plugin's comment margin) sets it for room, and the title and body move left
-  together.
+  together: smoothly once it has set `data-margin-moves`, which it does after the page has opened.
 - Without the links plugin, Mod-click on a wiki link still follows, in a new tab (`app.modeFor(gesture)`).
 
 The tab's title (`DocTabTitle`) draws the page's icon with `TabIcon.tsx`. On the selected tab the icon is a button ("Change icon") that opens page-decor's icon picker under it: that plugin's `documentMenu` item `page-decor.setIcon`, its `submenu`; without the plugin the icon is a picture. On other tabs the button takes no pointer (`in-aria-selected:`), so a press selects the tab. The popover is rendered inside the tab, so its React events are stopped before the tab (`apart`): the tab closes on Backspace and has its own context menu.

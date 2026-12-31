@@ -78,7 +78,8 @@ import { bucketOf, runView, templatesOf } from "../database/view.ts";
 import type { ViewContext } from "../database/view.ts";
 import { plain } from "../places.ts";
 import type { DatabasesRead, DatabasesWrite, DbRead, DbTx } from "../ports.ts";
-import { placeKey } from "../position.ts";
+import { placeInTie, placePage, rekey, stillTied } from "../position.ts";
+import type { Place, Placement } from "../position.ts";
 import { relationKeysIn } from "../property-links.ts";
 import { relinkRelations, renameLinkProperty } from "../relation-links.ts";
 import type { Handlers, MutationContext, QueryContext } from "../runtime.ts";
@@ -92,12 +93,15 @@ function dbs(tx: Tx): DatabasesRead {
   return tx.databases ?? unsupported("Databases");
 }
 
+// `workspaceId`: the only one it may be in, for one that something else names by its id.
 export async function requireDatabase(
   tx: Tx,
   id: string,
+  workspaceId?: string,
 ): Promise<{ database: Database; doc: Document }> {
   const database = await dbs(tx).get(id);
-  if (!database || database.deletedAt)
+  const isElsewhere = workspaceId !== undefined && database?.workspaceId !== workspaceId;
+  if (!database || database.deletedAt || isElsewhere)
     throw new LydieError("not_found", `Database ${id} not found`);
   const doc = await requireLive(tx, id);
   return { database, doc };
@@ -176,17 +180,34 @@ function changed(
 
 // Ordering of properties and views (fractional keys, like documents)
 
-type Placement = {
-  afterId?: string | undefined;
-  beforeId?: string | undefined;
-  sortKey?: string | undefined;
-};
+type Item = { id: string; sortKey: string };
 
-function placeAmong(
-  items: readonly { id: string; sortKey: string }[],
+// The slot of a property or a view, with room made for it among those that share a key.
+async function placeWithRoom(
+  ctx: MutationContext,
+  table: "properties" | "views",
+  items: readonly Item[],
   placement: Placement,
-  excludeId?: string,
-): string {
+  moving?: Item,
+): Promise<{ sortKey: string; back: string | undefined }> {
+  const { sortKey } = placement;
+  const anchor = items.find((i) => i.id === (placement.afterId ?? placement.beforeId));
+  const next = items.find((i) => anchor && i.id !== moving?.id && i.sortKey > anchor.sortKey);
+  const place: Place = (sortKey
+    ? { sortKey, siblings: stillTied(items, placement.siblings), back: moving?.sortKey }
+    : placeInTie(items, placement, next?.sortKey ?? null, moving)) ?? {
+    sortKey: placeAmong(items, placement, moving?.id),
+    siblings: [],
+    back: moving?.sortKey,
+  };
+  const store = dbs(ctx.tx);
+  await rekey(ctx, place.siblings, (id, patch) =>
+    table === "views" ? store.updateView(id, patch) : store.updateProperty(id, patch),
+  );
+  return place;
+}
+
+function placeAmong(items: readonly Item[], placement: Placement, excludeId?: string): string {
   if (placement.sortKey) return placement.sortKey;
   const list = items.filter((i) => i.id !== excludeId);
   const at = (id: string, field: string) => {
@@ -282,7 +303,7 @@ async function normaliseConfig(
     const relation = out.relation;
     if (!relation)
       throw new LydieError("invalid_input", "A relation needs config.relation.databaseId");
-    await requireDatabase(ctx.tx, relation.databaseId);
+    await requireDatabase(ctx.tx, relation.databaseId, await workspaceOf(ctx, databaseId));
     // The filter limiting the choices names the other database's properties.
     if (relation.filter) {
       const targets = await dbs(ctx.tx).properties(relation.databaseId);
@@ -340,17 +361,21 @@ async function normaliseConfig(
     out.button = {
       ...(button.label ? { label: button.label } : {}),
       actions: await resolveActions(button.actions, properties, (id) =>
-        collectionProperties(ctx, id),
+        collectionProperties(ctx, id, databaseId),
       ),
     };
   } else delete out.button;
   return out;
 }
 
+const workspaceOf = async (ctx: MutationContext, databaseId: string) =>
+  (await dbs(ctx.tx).get(databaseId))?.workspaceId;
+
 // A live collection's properties, for rules that name another collection's (null: none such).
-async function collectionProperties(ctx: MutationContext, id: string) {
+async function collectionProperties(ctx: MutationContext, id: string, forDatabase: string) {
   const database = await dbs(ctx.tx).get(id);
   if (!database || database.deletedAt) return null;
+  if (database.workspaceId !== (await workspaceOf(ctx, forDatabase))) return null;
   return dbs(ctx.tx).properties(id);
 }
 
@@ -442,6 +467,12 @@ type Pending = Map<
 async function loadDocs(tx: Tx, ids: readonly string[]): Promise<Map<string, Document>> {
   const unique = [...new Set(ids)];
   return new Map((await tx.docs.getMany(unique)).map((d) => [d.id, d]));
+}
+
+// Pages a value or a setting names by id, which may be of any workspace the caller is in: those of this one.
+async function namedDocs(tx: Tx, workspaceId: string, ids: readonly string[]) {
+  const docs = await loadDocs(tx, ids);
+  return new Map([...docs].filter(([, d]) => d.workspaceId === workspaceId));
 }
 
 async function writeRows(ctx: MutationContext, pending: Pending): Promise<string[]> {
@@ -1200,7 +1231,8 @@ async function changePropertyType(
       : new Map<string, string>();
     if (p.type === "relation") {
       const ids = rows.flatMap((r) => listOf(ownValue(r.properties, p.key)));
-      for (const d of (await loadDocs(ctx.tx, ids)).values()) titles.set(d.id, d.title);
+      for (const d of (await namedDocs(ctx.tx, p.workspaceId, ids)).values())
+        titles.set(d.id, d.title);
     }
     // Record the exact values first so undo restores them after the type is back.
     converted = await rewriteRows(ctx, p, "type", (value) => {
@@ -1328,7 +1360,7 @@ export const databaseHandlers: Handlers<Operations> = {
         if (parent.workspaceId !== input.workspaceId)
           throw new LydieError("invalid_input", "The parent is in another workspace");
       }
-      const sortKey = await placeKey(ctx.tx, input.workspaceId, input.parentId, input);
+      const { sortKey } = await placePage(ctx, input.workspaceId, input.parentId, input);
       doc = {
         id,
         workspaceId: input.workspaceId,
@@ -1406,7 +1438,7 @@ export const databaseHandlers: Handlers<Operations> = {
       ? input.automations
       : input.automations &&
         (await resolveAutomations(input.automations, properties, (id) =>
-          collectionProperties(ctx, id),
+          collectionProperties(ctx, id, database.id),
         ));
     if (automations) ctx.pin({ automations });
     // A field can only go to a property this collection has, of a kind that holds a value.
@@ -1759,7 +1791,8 @@ export const databaseHandlers: Handlers<Operations> = {
 
   async "database.query"(ctx, input) {
     const def = await definitionOf(ctx.tx, input.databaseId);
-    const saved = input.viewId ? resolveView(def.views, input.viewId) : def.views[0];
+    // A saved view narrows the answer only for who names it.
+    const saved = input.viewId ? resolveView(def.views, input.viewId) : undefined;
     const patch = resolveViewConfig(input.view?.config, def.properties);
     const config = ViewConfig.parse({ ...saved?.config, ...patch });
     const window = resolveWindow(input.window, def.properties);
@@ -1785,7 +1818,7 @@ export const databaseHandlers: Handlers<Operations> = {
       throw new LydieError("conflict", `Another property uses the key "${input.key}"`);
     if (FILE_KEYS[input.type]) key = FILE_KEYS[input.type]!;
     let config = await normaliseConfig(ctx, database.id, input.type, input.config, id);
-    const sortKey = placeAmong(all, input);
+    const { sortKey } = await placeWithRoom(ctx, "properties", all, input);
     const base = {
       workspaceId: doc.workspaceId,
       createdAt: ctx.now,
@@ -1800,7 +1833,7 @@ export const databaseHandlers: Handlers<Operations> = {
       const reverseId = relation.reversePropertyId ?? ctx.ids.uuid();
       await requireFreeProperty(ctx, reverseId);
       config = { ...config, relation: { ...relation, reversePropertyId: reverseId } };
-      const target = await requireDatabase(ctx.tx, relation.databaseId);
+      const target = await requireDatabase(ctx.tx, relation.databaseId, database.workspaceId);
       // A self-relation's other side lives in this database, after the new property.
       const targetProps =
         target.database.id === database.id
@@ -1909,7 +1942,7 @@ export const databaseHandlers: Handlers<Operations> = {
         : null;
       if (!existing) {
         const reverseId = relation.reversePropertyId ?? ctx.ids.uuid();
-        const target = await requireDatabase(ctx.tx, relation.databaseId);
+        const target = await requireDatabase(ctx.tx, relation.databaseId, p.workspaceId);
         const { doc } = await requireDatabase(ctx.tx, p.databaseId);
         const targetProps = await store.properties(relation.databaseId);
         await store.insertProperty({
@@ -2037,11 +2070,11 @@ export const databaseHandlers: Handlers<Operations> = {
   async "database.moveProperty"(ctx, input) {
     const p = await requireProperty(ctx.tx, input.id);
     const all = await dbs(ctx.tx).properties(p.databaseId);
-    const sortKey = placeAmong(all, input, p.id);
+    const { sortKey, back } = await placeWithRoom(ctx, "properties", all, input, p);
     if (sortKey === p.sortKey) return p;
     await dbs(ctx.tx).updateProperty(p.id, { sortKey, ...stamp(ctx) });
     ctx.pin({ sortKey });
-    ctx.inverse("database.moveProperty", { id: p.id, sortKey: p.sortKey });
+    ctx.inverse("database.moveProperty", { id: p.id, sortKey: back });
     changed(ctx, p.workspaceId, p.databaseId, "properties");
     return { ...p, sortKey, ...stamp(ctx) };
   },
@@ -2159,7 +2192,7 @@ export const databaseHandlers: Handlers<Operations> = {
     const id = input.id ?? ctx.ids.uuid();
     await requireFreeView(ctx, id);
     const views = await store.views(database.id);
-    const sortKey = placeAmong(views, input);
+    const { sortKey } = await placeWithRoom(ctx, "views", views, input);
     const properties = await store.properties(database.id);
     const config = completeView(
       input.type,
@@ -2200,9 +2233,10 @@ export const databaseHandlers: Handlers<Operations> = {
     const store = dbs(ctx.tx);
     const id = input.newId ?? ctx.ids.uuid();
     await requireFreeView(ctx, id);
-    const sortKey = placeAmong(await store.views(v.databaseId), {
+    const { sortKey } = await placeWithRoom(ctx, "views", await store.views(v.databaseId), {
       afterId: v.id,
       sortKey: input.sortKey,
+      siblings: input.siblings,
     });
     const copy: DatabaseView = {
       ...v,
@@ -2222,11 +2256,12 @@ export const databaseHandlers: Handlers<Operations> = {
 
   async "database.moveView"(ctx, input) {
     const v = await requireView(ctx.tx, input.id);
-    const sortKey = placeAmong(await dbs(ctx.tx).views(v.databaseId), input, v.id);
+    const views = await dbs(ctx.tx).views(v.databaseId);
+    const { sortKey, back } = await placeWithRoom(ctx, "views", views, input, v);
     if (sortKey === v.sortKey) return v;
     await dbs(ctx.tx).updateView(v.id, { sortKey, ...stamp(ctx) });
     ctx.pin({ sortKey });
-    ctx.inverse("database.moveView", { id: v.id, sortKey: v.sortKey });
+    ctx.inverse("database.moveView", { id: v.id, sortKey: back });
     changed(ctx, v.workspaceId, v.databaseId, "views");
     return { ...v, sortKey, ...stamp(ctx) };
   },
@@ -2295,6 +2330,8 @@ export const databaseHandlers: Handlers<Operations> = {
     let markdown: string | undefined;
     if (input.templateId) {
       const template = await requireLive(ctx.tx, input.templateId);
+      if (template.workspaceId !== database.workspaceId)
+        throw new LydieError("not_found", `Document ${template.id} not found`);
       base = { ...template.properties };
       markdown = (await ctx.tx.bodies.get(template.id))?.markdown;
     }
@@ -2344,7 +2381,7 @@ export const databaseHandlers: Handlers<Operations> = {
 
   async "database.listTemplates"(ctx, input) {
     const { database } = await requireDatabase(ctx.tx, input.databaseId);
-    const docs = await loadDocs(ctx.tx, templatesOf(database.config));
+    const docs = await namedDocs(ctx.tx, database.workspaceId, templatesOf(database.config));
     const templates = templatesOf(database.config).flatMap((id) => {
       const d = docs.get(id);
       return d && !d.deletedAt ? [d] : [];
@@ -2916,7 +2953,7 @@ export async function queryView(
   if (port.query) return port.query(query);
   const rows = await ctx.tx.docs.children(database.workspaceId, database.id);
   const related = await queryRelated(query, rows, async (ids) =>
-    [...(await loadDocs(ctx.tx, ids)).values()].filter((d) => !d.deletedAt),
+    [...(await namedDocs(ctx.tx, database.workspaceId, ids)).values()].filter((d) => !d.deletedAt),
   );
   const vctx: ViewContext = { ...queryContext(query, related), now };
   return runView(rows, { config, database: database.config, aggregates: true }, window, vctx);

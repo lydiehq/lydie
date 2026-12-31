@@ -135,6 +135,8 @@ export type MutationContext = BaseContext & {
   // Record values the client resolved (minted ids, sort keys) into the logged input, so the server
   // replays the same operation instead of re-deciding them.
   pin(values: Record<string, unknown>): void;
+  // Runs writes that put things in order and are nobody's edit (`ExecuteOptions.tidies`).
+  tidy(write: () => Promise<void>): Promise<void>;
   // Record an operation that undoes (part of) this one. Undo runs them in reverse order of
   // recording, as ordinary operations. Required for operations declared `undo: "inverse"`.
   inverse(op: string, input: unknown, options?: { rewrite?: SchemaRewrite }): void;
@@ -521,6 +523,11 @@ export function createRuntime<R extends Registry = Operations>(
       },
       pin(values) {
         pinned = { ...pinned, ...values };
+      },
+      async tidy(write) {
+        const { tidies } = frame;
+        frame.tidies = true;
+        await write().finally(() => (frame.tidies = tidies));
       },
       inverse(stepOp, stepInput, stepOptions) {
         // Journaled with no steps rather than null, which would make the whole undo step impossible.

@@ -7,6 +7,9 @@ import type { CommonPowerSyncDatabase, LockContext } from "@powersync/common";
 //
 // search_map gives each document a stable FTS rowid. PowerSync may rewrite rows of its internal
 // tables (with new rowids) while syncing, so the FTS table must not reuse those rowids.
+// The index has a page's words. Whoever saves a body lays them in search_words first, and the trigger takes
+// them from there. A body saved without them is indexed as Markdown and marked (search_map.plain = 0), as is
+// every page indexed before version 8: plain-text.ts gives those their words later.
 // doc_keys holds each document's lower-cased title, indexed, for link resolution.
 // doc_props mirrors every document's columns with its properties as JSONB, indexed by parent: the
 // table database views query (2–3× faster than parsing the JSON text through PowerSync's views).
@@ -16,7 +19,7 @@ import type { CommonPowerSyncDatabase, LockContext } from "@powersync/common";
 
 // Bump when the derived objects change shape; the next open rebuilds them (inside the migration
 // transaction, see migrations.ts).
-const DERIVED_VERSION = 7;
+const DERIVED_VERSION = 8;
 
 // The title as @lydie/runtime's `trigrams` sees it, as one string: ASCII lower-case (lower()),
 // separators as spaces, and every word padded "  word " with a "|" between words. A query trigram
@@ -33,6 +36,7 @@ function gramText(title: string): string {
 export const DERIVED_TABLES = [
   "search_fts",
   "search_map",
+  "search_words",
   "doc_keys",
   "doc_props",
   "doc_parent_versions",
@@ -60,7 +64,7 @@ function triggerStatements({ documents, bodies }: InternalNames): string[] {
   // Upserts, never INSERT OR REPLACE/IGNORE: when PowerSync writes a synced row with an upsert,
   // SQLite runs the triggers of its DO UPDATE with ABORT, which overrides a trigger's OR clause.
   const indexDoc = `
-    INSERT INTO search_map(doc_id) VALUES (NEW.id) ON CONFLICT(doc_id) DO NOTHING;
+    INSERT INTO search_map(doc_id) VALUES (NEW.id) ON CONFLICT(doc_id) DO UPDATE SET plain = 0;
     DELETE FROM search_fts WHERE rowid = ${rowid("NEW.id")};
     INSERT INTO search_fts(rowid, title, body)
       VALUES (${rowid("NEW.id")}, coalesce(json_extract(NEW.data, '$.title'), ''), ${bodyOf("NEW.id")});`;
@@ -89,14 +93,21 @@ function triggerStatements({ documents, bodies }: InternalNames): string[] {
       coalesce(${field("sort_key")}, ''), ${props}, ${field("created_at")}, ${field("updated_at")},
       ${field("created_by")}, ${field("updated_by")}, ${field("deleted_at")}, ${gramText(field("title"))})
     ON CONFLICT(id) DO UPDATE SET ${propsColumns.map((c) => `${c} = excluded.${c}`).join(", ")};`;
-  const setBody = (value: string, idExpr: string) => `
-    UPDATE search_fts SET body = ${value} WHERE rowid = ${rowid(idExpr)};`;
+  const setTitle = `
+    UPDATE search_fts SET title = coalesce(json_extract(NEW.data, '$.title'), '')
+      WHERE rowid = ${rowid("NEW.id")};`;
+  const setBody = `
+    UPDATE search_fts SET body = coalesce((SELECT words FROM search_words WHERE doc_id = NEW.id),
+      json_extract(NEW.data, '$.markdown'), '') WHERE rowid = ${rowid("NEW.id")};
+    UPDATE search_map SET plain = EXISTS (SELECT 1 FROM search_words WHERE doc_id = NEW.id)
+      WHERE doc_id = NEW.id;
+    DELETE FROM search_words WHERE doc_id = NEW.id;`;
   return [
     `CREATE TRIGGER IF NOT EXISTS lydie_search_doc_insert AFTER INSERT ON ${documents}
      BEGIN ${indexDoc} ${keyDoc} END`,
     `CREATE TRIGGER IF NOT EXISTS lydie_search_doc_update AFTER UPDATE ON ${documents}
      WHEN json_extract(OLD.data, '$.title') IS NOT json_extract(NEW.data, '$.title')
-     BEGIN ${indexDoc} ${keyDoc} END`,
+     BEGIN ${setTitle} ${keyDoc} END`,
     `CREATE TRIGGER IF NOT EXISTS lydie_search_doc_delete AFTER DELETE ON ${documents}
      BEGIN
        DELETE FROM search_fts WHERE rowid = ${rowid("OLD.id")};
@@ -136,11 +147,11 @@ function triggerStatements({ documents, bodies }: InternalNames): string[] {
     `CREATE TRIGGER IF NOT EXISTS lydie_version_body_delete AFTER DELETE ON ${bodies}
      BEGIN ${bumpDoc("OLD", "body")} END`,
     `CREATE TRIGGER IF NOT EXISTS lydie_search_body_insert AFTER INSERT ON ${bodies}
-     BEGIN ${setBody("coalesce(json_extract(NEW.data, '$.markdown'), '')", "NEW.id")} END`,
+     BEGIN ${setBody} END`,
     `CREATE TRIGGER IF NOT EXISTS lydie_search_body_update AFTER UPDATE ON ${bodies}
-     BEGIN ${setBody("coalesce(json_extract(NEW.data, '$.markdown'), '')", "NEW.id")} END`,
+     BEGIN ${setBody} END`,
     `CREATE TRIGGER IF NOT EXISTS lydie_search_body_delete AFTER DELETE ON ${bodies}
-     BEGIN ${setBody("''", "OLD.id")} END`,
+     BEGIN UPDATE search_fts SET body = '' WHERE rowid = ${rowid("OLD.id")}; END`,
   ];
 }
 
@@ -181,7 +192,13 @@ async function create(tx: LockContext, names: InternalNames): Promise<void> {
     "CREATE TABLE IF NOT EXISTS doc_versions (id TEXT PRIMARY KEY, version INTEGER NOT NULL DEFAULT 0, body INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID",
   );
   await tx.execute(
-    "CREATE TABLE IF NOT EXISTS search_map (rowid INTEGER PRIMARY KEY, doc_id TEXT NOT NULL UNIQUE)",
+    "CREATE TABLE IF NOT EXISTS search_map (rowid INTEGER PRIMARY KEY, doc_id TEXT NOT NULL UNIQUE, plain INTEGER NOT NULL DEFAULT 0)",
+  );
+  await tx.execute(
+    "CREATE INDEX IF NOT EXISTS search_map_marked ON search_map (rowid) WHERE plain = 0",
+  );
+  await tx.execute(
+    "CREATE TABLE IF NOT EXISTS search_words (doc_id TEXT PRIMARY KEY, words TEXT NOT NULL) WITHOUT ROWID",
   );
   await tx.execute(
     `CREATE VIRTUAL TABLE IF NOT EXISTS search_fts USING fts5(
@@ -247,6 +264,18 @@ async function rebuildIn(tx: LockContext, names: InternalNames): Promise<void> {
   );
 }
 
+// Version 7's index stays as it is, with every page marked: indexing them all again here would keep the
+// workspace from opening.
+async function upgradeFrom7(tx: LockContext, names: InternalNames): Promise<void> {
+  for (const name of TRIGGERS.filter((trigger) => trigger.startsWith("lydie_search_")))
+    await tx.execute(`DROP TRIGGER IF EXISTS ${name}`);
+  await tx.execute("ALTER TABLE search_map ADD COLUMN plain INTEGER NOT NULL DEFAULT 0");
+  await create(tx, names);
+  await tx.execute("UPDATE lydie_meta SET value = ? WHERE key = 'derived_version'", [
+    String(DERIVED_VERSION),
+  ]);
+}
+
 // What opening needs to know, in two reads (each statement is a round trip to the database
 // worker): which of the store's tables and triggers exist, and the versions it recorded.
 export type StoreMeta = {
@@ -287,11 +316,10 @@ export async function ensureDerivedIn(
   if (!current.tables.has("lydie_meta")) {
     await tx.execute("CREATE TABLE IF NOT EXISTS lydie_meta (key TEXT PRIMARY KEY, value TEXT)");
   }
-  if (
-    !current.tables.has("search_fts") ||
-    current.values.derived_version !== String(DERIVED_VERSION) ||
-    current.values.derived_for !== names.documents
-  ) {
+  const isBuilt =
+    current.tables.has("search_fts") && current.values.derived_for === names.documents;
+  if (isBuilt && current.values.derived_version === "7") await upgradeFrom7(tx, names);
+  else if (!isBuilt || current.values.derived_version !== String(DERIVED_VERSION)) {
     await rebuildIn(tx, names);
   } else if (TRIGGERS.some((name) => !current.triggers.has(name))) {
     // Current, but a trigger is missing: create whatever is.

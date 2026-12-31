@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import type { Event, SubscribeCallback } from "@parcel/watcher";
 
-import { createNativeWatch } from "./native-watch.ts";
+import { createNativeWatch, watchSurely } from "./native-watch.ts";
 import { waitFor } from "./test-utils.ts";
 
 function setup(keep: boolean) {
@@ -145,5 +145,26 @@ describe("native watching", () => {
       await new Promise((r) => setTimeout(r, 20));
       expect(attempts()).toBe(after);
     });
+  });
+});
+
+describe("watching surely", () => {
+  it("looks at everything once more when the folder is quiet, and no more often than allowed", async () => {
+    const { made, watch } = setup(false);
+    const { seen, listener } = recorder();
+    const handle = await watchSurely(watch, { quietMs: 5, everyMs: 100_000 })("/a", [], listener);
+    expect(seen).toEqual([]);
+    made[0]!.callback(null, [event("x")]);
+    // All that was left of a file made and deleted at once.
+    made[0]!.callback(null, []);
+    await waitFor(
+      () => seen.length,
+      (n) => n === 3,
+    );
+    expect(seen).toEqual(["x", "", "error Looking again"]);
+    made[0]!.callback(null, [event("y")]);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(seen.slice(3)).toEqual(["y"]);
+    await handle.close();
   });
 });

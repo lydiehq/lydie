@@ -73,7 +73,7 @@ describe("a post clip", () => {
         "![A fern](https://cdn.example.com/2.jpg?sig=b)\n\n" +
         "Spring in the \\*greenhouse\\*\n\n" +
         "Repotted the ferns\\\nwith moss\n\n" +
-        "#ferns #moss\n\n" +
+        "\\#ferns \\#moss\n\n" +
         "https://www.instagram.com/p/CAR0usel1/\n",
     });
   });

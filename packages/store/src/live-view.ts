@@ -8,6 +8,8 @@ import { viewQueryOf } from "@lydie/runtime";
 import type { ViewQuery } from "@lydie/runtime";
 import type { CommonPowerSyncDatabase } from "@powersync/common";
 
+import { haveMoved, versionOf } from "./arranged.ts";
+import type { DocVersions, KeptViews } from "./arranged.ts";
 import { coalescedRerun, DEFAULT_COALESCE_MS } from "./coalesce.ts";
 import {
   DATABASE_COLUMNS,
@@ -18,8 +20,7 @@ import {
   VIEW_COLUMNS,
 } from "./rows.ts";
 import type { LiveQuery, LiveState } from "./store.ts";
-import { docVersions, peopleOf, runViewQuery } from "./views.ts";
-import type { DocVersions } from "./views.ts";
+import { peopleOf, runViewQuery } from "./views.ts";
 
 export type LiveView = LiveQuery<ViewItem> & {
   // The same data as a ViewResult (rows keep their identity), or null while loading.
@@ -79,7 +80,7 @@ export function rowKey(row: Pick<ViewRow, "id" | "group" | "subGroup">): string 
   return `r:${row.id}:${JSON.stringify([row.group, row.subGroup])}`;
 }
 
-export function createViews(db: CommonPowerSyncDatabase) {
+export function createViews(db: CommonPowerSyncDatabase, kept: KeptViews = new Map()) {
   const read = (sql: string, params: unknown[]) => db.getAll<Row>(sql, params);
 
   async function resolve(params: ViewParams): Promise<{ query: ViewQuery; type: ViewType }> {
@@ -138,7 +139,14 @@ export function createViews(db: CommonPowerSyncDatabase) {
     related?: DocVersions,
   ): Promise<ViewResult & { viewType: ViewType }> {
     const { query, type } = cached ?? (await resolve(params));
-    return { ...(await runViewQuery(read, query, related)), viewType: type };
+    return {
+      ...(await runViewQuery(read, query, {
+        ...(related ? { related } : {}),
+        kept,
+        mayWait: true,
+      })),
+      viewType: type,
+    };
   }
 
   function liveView(params: ViewParams, options: { throttleMs?: number } = {}): LiveView {
@@ -158,14 +166,6 @@ export function createViews(db: CommonPowerSyncDatabase) {
     // elsewhere in the workspace leaves them alone, and the view does not re-run for it.
     let version: unknown = null;
     let related: DocVersions = new Map();
-    const versionOf = async (databaseId: string) =>
-      (await read("SELECT version FROM doc_parent_versions WHERE parent_id = ?", [databaseId]))[0]
-        ?.version ?? null;
-    const relatedMoved = async () => {
-      if (related.size === 0) return false;
-      const current = await docVersions(read, [...related.keys()]);
-      return [...related].some(([id, was]) => current.get(id) !== was);
-    };
 
     const emit = () => {
       for (const listener of listeners) listener();
@@ -181,10 +181,10 @@ export function createViews(db: CommonPowerSyncDatabase) {
         const { now: _, ...stable } = query;
         const nextDefinition = JSON.stringify([resolved.type, stable]);
         // Read before the view, so a write in between only causes one more run.
-        const current = await versionOf(query.databaseId);
+        const current = await versionOf(read, query.databaseId);
         const settled = !state.isLoading && state.error === undefined;
         const same = settled && nextDefinition === definition && current === version;
-        if (same && !(await relatedMoved())) return;
+        if (same && !(await haveMoved(read, related))) return;
         definition = nextDefinition;
         version = current;
         related = new Map();

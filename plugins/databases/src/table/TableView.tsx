@@ -90,7 +90,7 @@ import type {
 import { useViewContext } from "../context.tsx";
 import type { CreateRowOp } from "../context.tsx";
 import { FILTER_MENU, useFilterUi } from "../filter-ui.tsx";
-import { scrollParent, shownOf } from "../flow-scroll.ts";
+import { pinHeader, scrollParent, shownOf } from "../flow-scroll.ts";
 import { useNextWindow } from "../next-window.ts";
 import { notifyError } from "../notify.ts";
 import { scrolledBehind, scrollerOf, usePageScroll } from "../page-scroll.tsx";
@@ -187,6 +187,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
   const page = usePageScroll();
   // In a page (`flow`): what scrolls the table up and down.
   const outer = useRef<HTMLElement | null>(null);
+  const pinned = useRef<ReturnType<typeof pinHeader> | null>(null);
   // A row drag's ghost and the pointer it follows.
   const ghost = useRef<HTMLDivElement>(null);
   const ghostAt = useRef({ x: 0, y: 0 });
@@ -339,6 +340,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
     if (scrollFrame.current) return;
     scrollFrame.current = requestAnimationFrame(() => {
       scrollFrame.current = 0;
+      pinned.current?.update();
       store.scrolled(readScroll());
     });
   };
@@ -348,9 +350,14 @@ export function TableView({ flow = false }: { flow?: boolean }) {
     if (!el) return;
     const measure = () => {
       viewportSize.current = { width: el.clientWidth, height: el.clientHeight };
+      pinned.current?.update();
       store.scrolled(readScroll());
     };
     outer.current = flow ? scrollParent(el) : null;
+    const table = content.current;
+    const header = table?.querySelector<HTMLElement>("[aria-rowindex='1']");
+    pinned.current =
+      outer.current && table && header ? pinHeader(header, table, outer.current) : null;
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
@@ -361,6 +368,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
     return () => {
       observer.disconnect();
       for (const target of scrolling) target.removeEventListener("scroll", onScroll);
+      pinned.current?.stop();
       cancelAnimationFrame(scrollFrame.current);
       scrollFrame.current = 0;
     };
@@ -470,7 +478,8 @@ export function TableView({ flow = false }: { flow?: boolean }) {
     w.updates.set(row.id, update);
   };
 
-  // Rows [top, bottom] (navigable indexes): from the loaded window, else read in pages.
+  // Rows [top, bottom] (navigable indexes): from the loaded window, else read in pages. Refuses when
+  // the view changed since the window was loaded: other pages would stand where these are shown.
   async function rowsBetween(top: number, bottom: number): Promise<(ViewRow | undefined)[]> {
     const out: (ViewRow | undefined)[] = [];
     const missing: number[] = [];
@@ -482,8 +491,9 @@ export function TableView({ flow = false }: { flow?: boolean }) {
     }
     if (missing.length === 0) return out;
     const fetched = new Map<number, ViewRow>();
-    const from = Math.min(...missing);
-    const to = Math.max(...missing) + 1;
+    // With the loaded rows next to them, to see that nothing moved.
+    const from = Math.max(0, Math.min(...missing) - 1);
+    const to = Math.max(...missing) + 2;
     for (let offset = from; offset < to; offset += 1000) {
       const page = await backend.query("database.view", {
         ...params,
@@ -492,6 +502,14 @@ export function TableView({ flow = false }: { flow?: boolean }) {
       let i = 0;
       for (const item of page) if (item.kind === "row") fetched.set(offset + i++, item.row);
     }
+    const moved = [...fetched].some(([position, row]) => {
+      const known = rowAtPosition(position);
+      return known !== undefined && known.id !== row.id;
+    });
+    // A page read twice moved between two reads; in groups it can be in the view more than once.
+    const twice =
+      !grouped && new Set([...fetched.values()].map((row) => row.id)).size < fetched.size;
+    if (moved || twice) throw new Error("The pages moved meanwhile. Nothing was changed.");
     return out.map((row, i) => row ?? fetched.get(rowItems[top + i]?.position ?? -1));
   }
 
@@ -641,11 +659,14 @@ export function TableView({ flow = false }: { flow?: boolean }) {
         }),
       ),
     ];
-    const resolvers = await resolversFor(lookups);
+    const top = targets[0]?.row ?? 0;
+    // Together: the pages to write to are those shown now, not after the lookups.
+    const [rows, resolvers] = await Promise.all([
+      targets.length > 0 ? rowsBetween(top, targets.at(-1)!.row) : [],
+      resolversFor(lookups),
+    ]);
     const w: Write = { renames: [], updates: new Map(), creates: [] };
     if (targets.length > 0) {
-      const top = targets[0]!.row;
-      const rows = await rowsBetween(top, targets.at(-1)!.row);
       for (const target of targets) {
         const row = rows[target.row - top];
         const property = columns[target.col]?.property;
@@ -989,13 +1010,14 @@ export function TableView({ flow = false }: { flow?: boolean }) {
   // ---- Pointer gestures (positions from the geometry, not from the cells)
 
   // Embedded in a page (`flow`) the grid's box is the whole table and moves with the page: read
-  // where it is now, and nothing of it is scrolled away inside it.
+  // where it is now. Its header is at the top of what shows (`pinHeader`), as in a scrolled table.
   const hitAt = (clientX: number, clientY: number, box: DOMRect) => {
     // The store's: a drag's handlers are from the render it started in.
     const shown = store.getState().geometry ?? geometry;
     if (!flow) return hitTest(shown, clientX - box.left, clientY - box.top, readScroll());
     const at = grid.current?.getBoundingClientRect() ?? box;
-    return hitTest(shown, clientX - at.left, clientY - at.top, { ...readScroll(), top: 0 });
+    const scroll = readScroll();
+    return hitTest(shown, clientX - at.left, clientY - at.top - scroll.top, scroll);
   };
 
   // Window listeners for one drag; scrolls when the pointer leaves the body.

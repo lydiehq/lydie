@@ -269,7 +269,7 @@ function withUnknown(text: string, after: number, block = future()) {
 const element = (name: string, text: string, attributes: Record<string, unknown> = {}) => {
   const el = new Y.XmlElement(name);
   for (const [key, value] of Object.entries(attributes)) el.setAttribute(key, value as string);
-  el.push([new Y.XmlText(text)]);
+  el.insert(0, [new Y.XmlText(text)]);
   return el;
 };
 const future = () => element("futureBlock", "From the future.", { depth: "3" });

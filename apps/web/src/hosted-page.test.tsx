@@ -303,3 +303,55 @@ test("a collection's first rows are fetched before its page opens, as its view t
   // All of them: the page is fetched ahead once more as it opens, before the table asks.
   for (const params of asked) expect(ahead).toContainEqual(params);
 }, 30_000);
+
+test("text that was not sent when access to its page went is offered, not passed over", async () => {
+  // Happy DOM reports an animation that ends early (the page's drawing) as an unhandled error.
+  const { animate } = Element.prototype;
+  Reflect.deleteProperty(Element.prototype, "animate");
+  cleanup.push(async () => void Object.assign(Element.prototype, { animate }));
+  const page = await openWindow();
+  const { markdownToYjs } = await import("./to-yjs.ts");
+  const doc = await page.backend.ops.doc.create({ workspaceId: WS, title: "Theirs" });
+  await page.persistence.append(doc.id, markdownToYjs("What I wrote on the train"));
+  await page.persistence.setDirty(doc.id, true);
+  await page.act(async () => page.host.app.openDoc(doc.id));
+  await page.until(() => page.container.textContent!.includes("on the train"));
+
+  const server = await startTestCollabServer();
+  cleanup.unshift(() => server.stop());
+  server.setAccess("ada", doc.id, "none");
+  page.connect(server.url);
+  await page.until(() => page.container.textContent!.includes("You no longer have access"));
+  expect(page.container.textContent).toContain("What you wrote last was not sent");
+  const copied: string[] = [];
+  const { clipboard } = navigator;
+  clipboard.writeText = async (text) => void copied.push(text);
+  const button = [...page.container.querySelectorAll("button")].find(
+    (b) => b.textContent === "Copy the text",
+  )!;
+  await page.act(async () => button.click());
+  expect(copied).toEqual(["What I wrote on the train"]);
+}, 30_000);
+
+test("a page being written in says when neither the device nor the server has the text", async () => {
+  const page = await openWindow();
+  const doc = await page.backend.ops.doc.create({ workspaceId: WS, title: "Diary" });
+  await page.act(async () => page.host.app.openDoc(doc.id));
+  const editable = '[data-doc-content][contenteditable="true"]';
+  await page.until(() => page.container.querySelector(editable) !== null);
+  expect(page.container.textContent).not.toContain("cannot be saved on this device");
+
+  const { append, replace, setDirty } = page.persistence;
+  const refuse = async () => {
+    throw new Error("database or disk is full");
+  };
+  Object.assign(page.persistence, { append: refuse, replace: refuse, setDirty: refuse });
+  const session = page.host.app.services!.collab!.open(doc.id);
+  cleanup.push(async () => session.release());
+  const { applyUpdate } = await import("yjs");
+  const { markdownToYjs } = await import("./to-yjs.ts");
+  applyUpdate(session.ydoc as Parameters<typeof applyUpdate>[0], markdownToYjs("Dear diary"));
+  await page.until(() => page.container.textContent!.includes("cannot be saved on this device"));
+  Object.assign(page.persistence, { append, replace, setDirty });
+  await page.until(() => !page.container.textContent!.includes("cannot be saved on this device"));
+}, 30_000);

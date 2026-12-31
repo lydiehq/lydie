@@ -1,9 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { openVault } from "@lydie/bridge-fs";
+import { parse } from "@lydie/markdown";
 
 import { seedDemo } from "./demo.ts";
 
@@ -42,6 +43,17 @@ test("the demo workspace seeds into a folder", async () => {
     expect(readFileSync(join(folder, "Projects", "Kitchen renovation.md"), "utf8")).toContain(
       '"[[Tasks/Book the skip]]"',
     );
+    // A line break in a paragraph shows as one, so the text here is not wrapped as code is.
+    const wrapped: string[] = [];
+    for (const file of readdirSync(folder, { recursive: true, encoding: "utf8" })) {
+      if (!file.endsWith(".md")) continue;
+      parse(readFileSync(join(folder, file), "utf8")).doc.descendants((node) => {
+        if (node.type.name === "blockquote" || node.type.spec.code) return false;
+        if (node.isText && /[^\n]{70}\n/.test(node.text!)) wrapped.push(`${file}: ${node.text}`);
+        return true;
+      });
+    }
+    expect(wrapped).toEqual([]);
   } finally {
     await vault.close();
   }

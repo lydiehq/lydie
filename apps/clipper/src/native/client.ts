@@ -365,8 +365,9 @@ function statusOf(error: unknown): NativeStatus {
 
 // The capture's input for a folder (`inbox.capture` without the workspace): always a titled page,
 // so the inbox gets a row.
-export function nativeCapture(clip: Clip): NativeCapture {
+export function nativeCapture(clip: Clip, pageId?: string): NativeCapture {
   return {
+    ...(pageId ? { id: pageId } : {}),
     title: captureTitle(clip),
     markdown: clip.markdown.trim() ? clip.markdown : clip.url,
     url: clip.url,

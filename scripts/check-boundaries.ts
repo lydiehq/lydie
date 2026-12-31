@@ -155,6 +155,7 @@ export const PORTABLE_CORE: Record<string, readonly string[]> = {
     "src/extract-worker.ts",
     "src/git-versions.ts",
     "src/index.ts",
+    "src/kept-data.ts",
     "src/native-watch.ts",
     "src/node-files.ts",
     "src/vault.ts",

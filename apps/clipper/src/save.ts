@@ -50,7 +50,7 @@ export async function saveTo(
   // Before the images, so starting Lydie doesn't use up their time.
   await client.ready();
   const ready = await copyImagesTo(folderImageStore(folder.id, client), clip, images);
-  const saved = await client.capture(folder.id, nativeCapture(ready));
+  const saved = await client.capture(folder.id, nativeCapture(ready, options.pageId));
   await rememberLast(destination.id);
   return {
     where: `${collectionName(saved.inbox)} in ${saved.folder.name}`,

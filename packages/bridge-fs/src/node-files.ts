@@ -17,9 +17,9 @@ import {
 } from "node:fs/promises";
 import path, { basename, dirname, join } from "node:path";
 
-import { isAsSeen } from "./files.ts";
+import { mayReplace } from "./files.ts";
 import type { VaultChange, VaultDirEntry, VaultFiles, VaultPath } from "./files.ts";
-import { watchNative } from "./native-watch.ts";
+import { watchNative, watchSurely } from "./native-watch.ts";
 import { isPlainRelativePath, TEMP_MARKER } from "./paths.ts";
 import { IGNORED } from "./watch.ts";
 
@@ -30,7 +30,8 @@ type PlatformPath = typeof path.posix;
 // simulate a crash at the worst moment. Paths are absolute.
 export type WriteHooks = { beforeRename?(temp: string, target: string): void | Promise<void> };
 
-export type NodeVaultFilesOptions = { hooks?: WriteHooks };
+// `makeRoot`: a folder of our own, made with its first file. A person's is not (see `rootIsThere`).
+export type NodeVaultFilesOptions = { hooks?: WriteHooks; makeRoot?: boolean };
 
 // `root`: the folder's absolute (real) path.
 export function nodeVaultFiles(root: string, options: NodeVaultFilesOptions = {}): VaultFiles {
@@ -46,6 +47,11 @@ export function nodeVaultFiles(root: string, options: NodeVaultFilesOptions = {}
       if (isMissing(error)) return root;
       throw error;
     }
+  };
+  // Missing parents are made, but never the folder itself: gone with its disk, or moved, it would
+  // come back holding one file, and every other note would read as deleted.
+  const rootIsThere = async () => {
+    if (!options.makeRoot) await stat(root);
   };
   return {
     platform: process.platform,
@@ -92,36 +98,30 @@ export function nodeVaultFiles(root: string, options: NodeVaultFilesOptions = {}
         throw error;
       }
     },
-    write: (path, data) => atomicWrite(abs(path), data, options.hooks),
+    async write(path, data) {
+      await rootIsThere();
+      return atomicWrite(abs(path), data, options.hooks);
+    },
     async replace(path, data, seen) {
+      if (seen === null) await rootIsThere();
       const target = abs(path);
-      const unchanged = async () => {
+      const isRight = async () => {
         const info = await lstatOrNull(target);
-        return isAsSeen(info && shapeOf(info, true), seen);
+        return mayReplace(info && shapeOf(info, true), seen);
       };
-      if (!(await unchanged())) return null;
-      try {
-        return await atomicWrite(target, data, {
-          async beforeRename(temp, to) {
-            await options.hooks?.beforeRename?.(temp, to);
-            if (!(await unchanged())) throw CHANGED;
-          },
-        });
-      } catch (error) {
-        if (error === CHANGED) return null;
-        throw error;
-      }
+      return writeOver(target, data, isRight, options.hooks);
     },
     move: (from, to) => move(abs(from), abs(to)),
     remove: (path, removeOptions) => remove(abs(path), removeOptions),
     removeIfEmpty: (dir) => removeIfEmpty(abs(dir)),
     async mkdir(path) {
+      await rootIsThere();
       await mkdir(abs(path), { recursive: true });
     },
     contains: async (path, containsOptions) =>
       (await resolveInside(await resolvedRoot(), path, containsOptions)) !== null,
     watch: (listener) =>
-      watchNative(root, IGNORED, (error, events) => {
+      watchSurely(watchNative)(root, IGNORED, (error, events) => {
         if (error) {
           listener([{ type: "rescan" }]);
           return;
@@ -140,8 +140,6 @@ export function nodeVaultFiles(root: string, options: NodeVaultFilesOptions = {}
       }),
   };
 }
-
-const CHANGED = new Error("The file changed while it was being replaced");
 
 export function isMissing(error: unknown): boolean {
   const code = (error as NodeJS.ErrnoException | null)?.code;
@@ -174,7 +172,19 @@ export async function atomicWrite(
   data: Uint8Array | string,
   hooks?: WriteHooks,
 ): Promise<{ mtime: number; size: number; id?: string }> {
+  return (await writeOver(target, data, null, hooks))!;
+}
+
+// null, and nothing written, when `isRight` says no, asked at once and again when the new file is ready.
+// The flush takes milliseconds; between the look and the rename are none.
+async function writeOver(
+  target: string,
+  data: Uint8Array | string,
+  isRight: (() => Promise<boolean>) | null,
+  hooks?: WriteHooks,
+): Promise<{ mtime: number; size: number; id?: string } | null> {
   const dir = dirname(target);
+  if (isRight && !(await isRight())) return null;
   await mkdir(dir, { recursive: true });
   const temp = join(dir, `.${basename(target)}${TEMP_MARKER}${randomBytes(4).toString("hex")}`);
   let mode = 0o644;
@@ -199,6 +209,10 @@ export async function atomicWrite(
   }
   try {
     await hooks?.beforeRename?.(temp, target);
+    if (isRight && !(await isRight())) {
+      await rm(temp, { force: true });
+      return null;
+    }
     await retryLocked(() => rename(temp, target));
   } catch (error) {
     await rm(temp, { force: true });

@@ -115,6 +115,8 @@
      "when": "2 h",
      "at": "2027-01-05T10:00:00Z",
      "text": "Which day?",
+     "canEdit": false,
+     "edit": null,
      "canDelete": true,
      "open": true,
      "passage": null,
@@ -127,6 +129,8 @@
        "when": "1 h",
        "at": "2027-01-05T11:00:00Z",
        "text": "Friday",
+       "canEdit": true,
+       "edit": null,
        "canDelete": true
       }
      ],

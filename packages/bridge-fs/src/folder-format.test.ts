@@ -175,11 +175,8 @@ describe("folder format examples", () => {
 
     const copy = await reopen(files);
     expect(copy.workspaceId).toBe(vault.workspaceId);
-    // A folder without a note is exported with a note of its own, so its body is empty, not null.
-    const original = (await workspaceOf(vault)).map((d) =>
-      d.title === "Daily" ? { ...d, body: "" } : d,
-    );
-    expect(await workspaceOf(copy)).toEqual(original);
+    expect(files.has("Daily.md")).toBe(false);
+    expect(await workspaceOf(copy)).toEqual(await workspaceOf(vault));
     expect(await definitions(copy)).toEqual(await definitions(vault));
   });
 });

@@ -1,5 +1,6 @@
 // A save, run by the service worker (`background.ts`) so it finishes with the popup closed. How far
 // it is lives in session storage, one record per tab, which the popup shows whenever it is open.
+import { uuidFloor } from "@lydie/contract";
 import type { CaptureType, FolderDestination } from "@lydie/contract";
 
 import { ConnectError } from "../auth/oauth.ts";
@@ -68,12 +69,33 @@ export const isSaveStateMessage = (value: unknown): value is SaveStateMessage =>
 const PREFIX = "save:";
 export const saveKey = (tabId: number) => `${PREFIX}${tabId}`;
 
+// The page a clip becomes, kept until a save of it is known to have arrived: saving again after a lost
+// answer sends the same one, which Lydie then has already.
+const pageKey = (tabId: number) => `clip-page:${tabId}`;
+type ClipPage = { of: string; id: string };
+
+async function clipPage(store: Store, { tabId, url, destination, clip }: SaveMessage) {
+  const to = destination.kind === "cloud" ? destination.id : `folder:${destination.folder.id}`;
+  const inbox = destination.kind === "cloud" && destination.useInbox === true;
+  const of = JSON.stringify([url, to, inbox, clip.type, clip.title]);
+  const kept = (await store.get(pageKey(tabId))) as ClipPage | undefined;
+  if (kept?.of === of) return kept.id;
+  // In order of time, as Lydie's own ids are.
+  const id = `${uuidFloor(Date.now()).slice(0, 14)}7${crypto.randomUUID().slice(15)}`;
+  await store.set(pageKey(tabId), { of, id } satisfies ClipPage);
+  return id;
+}
+
 const INTERRUPTED =
   "The browser stopped this save before it finished. Look for the page in Lydie, then save again if it isn’t there.";
 
 export type SaverDeps = {
   store: Store & { all(): Promise<Record<string, unknown>> };
-  run(message: SaveMessage, onProgress: (done: number, total: number) => void): Promise<Saved>;
+  run(
+    message: SaveMessage,
+    onProgress: (done: number, total: number) => void,
+    pageId: string,
+  ): Promise<Saved>;
   failure(error: unknown, message: SaveMessage): Promise<Extract<SaveState, { kind: "failed" }>>;
   onFailed(record: SaveRecord): Promise<void>;
 };
@@ -127,7 +149,11 @@ export function createSaver(deps: SaverDeps): Saver {
         finished: Promise.resolve(),
       };
       running.set(tabId, entry);
-      let writes: Promise<void> = swept;
+      let pageId = "";
+      // First, so that whoever is told the save was accepted finds it running.
+      let writes: Promise<void> = swept.then(async () => {
+        pageId = await clipPage(deps.store, message);
+      });
       const put = (state: SaveState): Promise<void> => {
         const record = { ...entry.record, state };
         entry.record = record;
@@ -146,7 +172,9 @@ export function createSaver(deps: SaverDeps): Saver {
           const saved = await deps.run(
             message,
             (done, total) => void put({ kind: "saving", copying: { done, total } }),
+            pageId,
           );
+          await deps.store.remove(pageKey(tabId));
           await put({ kind: "saved", saved });
         } catch (error) {
           await put(await deps.failure(error, message));
@@ -202,6 +230,7 @@ async function resolveDestination(to: SaveMessage["destination"]): Promise<Desti
 export async function runSave(
   message: SaveMessage,
   onProgress: (done: number, total: number) => void,
+  pageId?: string,
 ): Promise<Saved> {
   const destination = await resolveDestination(message.destination);
   let { clip } = message;
@@ -221,5 +250,6 @@ export async function runSave(
   const { destination: to } = message;
   return saveTo(destination, clip, images, {
     useInbox: to.kind === "cloud" && to.useInbox === true,
+    ...(pageId ? { pageId } : {}),
   });
 }

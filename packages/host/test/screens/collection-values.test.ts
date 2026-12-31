@@ -176,7 +176,7 @@ test("a page's own row has its relations, rollups and formulas, and who made it"
   const { rows } = await store.queryView(pageRowViewParams(await definition(), row));
   const shown = pageRow({ ...(await page(row.id)), createdBy: "agent:claude:1:u1" }, rows);
   expect(valueParts(twice, shown, names)).toEqual([{ key: twice.id, text: "8" }]);
-  expect(valueParts(by, shown, names)).toEqual([{ key: by.id, text: "claude" }]);
+  expect(valueParts(by, shown, names)).toEqual([{ key: by.id, text: "Claude" }]);
   expect(valueParts(points, pageRow(await page(row.id), []), names)[0]?.text).toBe("4");
 });
 

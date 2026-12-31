@@ -28,6 +28,14 @@ const run = (operation: string, input: unknown, must?: Must, as?: As): Checked =
   ...(must ? { must } : {}),
 });
 
+const finds = (query: string, hits: readonly object[]): Checked => ({
+  do: "execute",
+  operation: "doc.search",
+  input: { workspaceId: "ws1", query },
+  excerpts: true,
+  must: { output: { hits } },
+});
+
 const undo = (must?: Must): Checked => ({ do: "undo", ...(must ? { must } : {}) });
 const redo = (must?: Must): Checked => ({ do: "redo", ...(must ? { must } : {}) });
 
@@ -63,6 +71,233 @@ export function regressions(s: SeedIds): Regression[] {
           { rows: { documents: { [s.atlas]: null }, attachments: { [s.picture]: null } } },
         ),
         run("trash.empty", { workspaceId: "ws1" }),
+      ],
+    },
+    {
+      name: "database.query: every row, unless a view is asked for",
+      about:
+        "What the first view hides is there for who names no view, or gives one with other settings.",
+      steps: [
+        run("database.create", { workspaceId: "ws1", id: NEW(1), title: "Films", viewId: NEW(2) }),
+        ...["Alien", "Brazil", "Cube"].map((title, i) =>
+          run("database.createRow", { databaseId: NEW(1), id: NEW(3 + i), title }),
+        ),
+        run("database.updateView", {
+          id: NEW(2),
+          config: {
+            filter: { type: "condition", propertyId: "Name", op: "eq", value: "Brazil" },
+            limit: 1,
+          },
+        }),
+        ...(
+          [
+            [{}, 3],
+            [{ view: { type: "table" } }, 3],
+            [{ view: { config: { sorts: [{ propertyId: "Name", direction: "desc" }] } } }, 3],
+            [{ viewId: NEW(2) }, 1],
+            [{ viewId: NEW(2), view: { config: { filter: null, limit: null } } }, 3],
+          ] as const
+        ).map(([asked, total]) =>
+          run(
+            "database.query",
+            { databaseId: NEW(1), today: "2027-01-05", ...asked },
+            { output: { total } },
+          ),
+        ),
+      ],
+    },
+    {
+      name: "relations: a text where the ids of pages go",
+      about: "As a file can have it. It names no page, and no store is asked for one by it.",
+      steps: [
+        run("doc.setProperties", { id: s.write, set: { Client: "red" } }),
+        run("database.query", { databaseId: s.db, today: "2027-01-05" }, { output: {} }),
+        run("doc.setProperties", { id: s.write, set: { Client: [true, s.bolt] } }),
+        run("database.query", { databaseId: s.db, today: "2027-01-05" }, { output: {} }),
+      ],
+    },
+    {
+      name: "workspaces: an id from another workspace is not found",
+      about: "Relations, templates and automations name only what is in their own workspace.",
+      steps: [
+        run("database.create", { workspaceId: "ws1", id: NEW(1), title: "Here" }),
+        run("database.createRow", { databaseId: NEW(1), id: NEW(2), title: "Row" }),
+        run("database.create", { workspaceId: "ws2", id: NEW(3), title: "There" }),
+        run("database.createRow", { databaseId: NEW(3), id: NEW(4), title: "Other" }),
+        run("doc.updateBody", { id: NEW(4), markdown: "Text\n" }),
+        ...[false, true].map((twoWay) =>
+          run(
+            "database.addProperty",
+            {
+              databaseId: NEW(1),
+              name: "There",
+              type: "relation",
+              config: { relation: { databaseId: NEW(3), twoWay } },
+            },
+            { error: { code: "not_found" } },
+          ),
+        ),
+        run(
+          "database.update",
+          {
+            id: NEW(1),
+            automations: [
+              {
+                id: NEW(20),
+                name: "Add",
+                trigger: { type: "pageAdded" },
+                actions: [{ type: "addPage", databaseId: NEW(3), title: "New" }],
+              },
+            ],
+          },
+          { error: { code: "invalid_input" } },
+        ),
+        run("database.update", { id: NEW(1), templateIds: [NEW(4)], defaultTemplateId: NEW(4) }),
+        run("database.listTemplates", { databaseId: NEW(1) }, { output: { templates: [] } }),
+        run(
+          "database.createRow",
+          { databaseId: NEW(1), title: "Row 2", templateId: NEW(4) },
+          { error: { code: "not_found" } },
+        ),
+        run("database.addProperty", {
+          databaseId: NEW(1),
+          id: NEW(5),
+          name: "Rows",
+          type: "relation",
+          config: { relation: { databaseId: NEW(1) } },
+        }),
+        run("doc.setProperties", { id: NEW(2), set: { Rows: [NEW(4)] } }),
+        run(
+          "database.query",
+          {
+            databaseId: NEW(1),
+            today: "2027-01-05",
+            view: {
+              config: {
+                sorts: [{ propertyId: NEW(5) }],
+                groupBy: { propertyId: NEW(5) },
+                filter: { type: "condition", propertyId: NEW(5), op: "isEmpty" },
+                summaries: { [NEW(5)]: "Filled" },
+              },
+            },
+          },
+          { output: { total: 1, groups: [{ key: null, count: 1 }], summaries: { [NEW(5)]: 0 } } },
+        ),
+        run(
+          "database.query",
+          { databaseId: NEW(1), today: "2027-01-05" },
+          { output: { total: 1 } },
+        ),
+        run("database.changePropertyType", { id: NEW(5), type: "text" }),
+      ],
+    },
+    {
+      name: "search: excerpts are the words a reader sees",
+      about:
+        "Links by what they are called, headings, marks, tables and code without their signs, and the " +
+        "words inside all of them found. After an edit too.",
+      steps: [
+        ...[
+          "## Contacts\n\nAsk [[Expenses.base#Kitchen renovation]] or **Ada**.\n",
+          "| Item | Cost |\n| --- | --- |\n| Tap | 120 |\n",
+          "Run `tiles(4)` with [the guide](https://example.com/hidden).\n\n```sh\norder sink\n```\n",
+        ].map((markdown, i) =>
+          run("doc.create", {
+            workspaceId: "ws1",
+            id: NEW(i + 1),
+            title: `Page ${i + 1}`,
+            markdown,
+          }),
+        ),
+        ...(
+          [
+            ["renovation", 1, "Contacts\nAsk Expenses > Kitchen <mark>renovation</mark> or Ada."],
+            ["tap", 2, "Item\nCost\n<mark>Tap</mark>\n120"],
+            ["tiles", 3, "Run <mark>tiles</mark>(4) with the guide.\norder sink"],
+            ["sink", 3, "Run tiles(4) with the guide.\norder <mark>sink</mark>"],
+          ] as const
+        ).map(([query, n, snippet]) => finds(query, [{ id: NEW(n), title: `Page ${n}`, snippet }])),
+        finds("hidden", []),
+        run("doc.updateBody", { id: NEW(2), markdown: "# Now *about* taps\n" }),
+        run("doc.rename", { id: NEW(2), title: "Renamed" }),
+        finds("about", [{ id: NEW(2), title: "Renamed", snippet: "Now <mark>about</mark> taps" }]),
+      ],
+    },
+    {
+      name: "order: pages made and moved without a position",
+      about:
+        "They go last among their siblings, and nothing is looked up for a neighbour nobody named.",
+      steps: [
+        run("doc.create", { workspaceId: "ws1", id: NEW(1), title: "Folder" }),
+        ...[2, 3].map((n, i) =>
+          run(
+            "doc.create",
+            { workspaceId: "ws1", id: NEW(n), parentId: NEW(1), title: `Page ${n}` },
+            { rows: { documents: { [NEW(n)]: { sortKey: `a${i}` } } } },
+          ),
+        ),
+        run("doc.create", { workspaceId: "ws1", id: NEW(4), title: "Elsewhere" }),
+        run(
+          "doc.move",
+          { id: NEW(4), parentId: NEW(1) },
+          { rows: { documents: { [NEW(4)]: { parentId: NEW(1), sortKey: "a2" } } } },
+        ),
+        run(
+          "database.create",
+          { workspaceId: "ws1", id: NEW(5), title: "Rows" },
+          { rows: { databases: { [NEW(5)]: { deletedAt: null } } } },
+        ),
+        run(
+          "database.createRow",
+          { databaseId: NEW(5), id: NEW(6), title: "Row" },
+          { rows: { documents: { [NEW(6)]: { parentId: NEW(5), sortKey: "a0" } } } },
+        ),
+      ],
+    },
+    {
+      name: "summaries: a relation counts the pages its cell shows",
+      about: "One that names only pages in the trash is empty, as filters and groups have it.",
+      steps: [
+        run("database.create", { workspaceId: "ws1", id: NEW(1), title: "People" }),
+        run("database.create", { workspaceId: "ws1", id: NEW(2), title: "Jobs", viewId: NEW(3) }),
+        run("database.addProperty", {
+          databaseId: NEW(2),
+          id: NEW(4),
+          name: "Who",
+          type: "relation",
+          config: { relation: { databaseId: NEW(1) } },
+        }),
+        ...[5, 6].map((n) =>
+          run("database.createRow", { databaseId: NEW(1), id: NEW(n), title: `Person ${n}` }),
+        ),
+        ...[[5], [6], [5, 6], []].map((who, i) =>
+          run("database.createRow", {
+            databaseId: NEW(2),
+            id: NEW(10 + i),
+            title: `Job ${i}`,
+            values: { [NEW(4)]: who.map(NEW) },
+          }),
+        ),
+        run("doc.delete", { id: NEW(6) }),
+        // Left: 5, none, 5, none.
+        ...(
+          [
+            ["Filled", 2],
+            ["Empty", 2],
+            ["Unique", 1],
+            ["Count", 4],
+          ] as const
+        ).map(([name, value]) =>
+          run(
+            "database.query",
+            {
+              databaseId: NEW(2),
+              today: "2027-01-05",
+              view: { config: { summaries: { [NEW(4)]: name } } },
+            },
+            { output: { summaries: { [NEW(4)]: value } } },
+          ),
+        ),
       ],
     },
     {
@@ -128,8 +363,8 @@ export function regressions(s: SeedIds): Regression[] {
     {
       name: "order: views and properties of which two have one sort key",
       about:
-        "Something put right after or before one of two that share a sort key goes past both of " +
-        "them, as with pages.",
+        "Something put between two that share a sort key goes there, as with pages: the second of " +
+        "them gets a key of its own.",
       steps: [
         run("database.createView", {
           databaseId: s.clientsDb,
@@ -141,7 +376,7 @@ export function regressions(s: SeedIds): Regression[] {
         run(
           "database.duplicateView",
           { id: s.clientsView, newId: NEW(2) },
-          { rows: { views: { [NEW(2)]: { sortKey: "a1" } } } },
+          { rows: { views: { [NEW(2)]: { sortKey: "a1" }, [NEW(1)]: { sortKey: "a2" } } } },
         ),
         run("database.addProperty", {
           databaseId: s.clientsDb,
@@ -153,11 +388,19 @@ export function regressions(s: SeedIds): Regression[] {
         run(
           "database.moveProperty",
           { id: s.reverse, afterId: s.active },
-          { rows: { properties: { [s.reverse]: { sortKey: "a2" } } } },
+          {
+            rows: {
+              properties: {
+                [s.active]: { sortKey: "a1" },
+                [s.reverse]: { sortKey: "a1G" },
+                [NEW(3)]: { sortKey: "a1V" },
+              },
+            },
+          },
         ),
         run(
           "database.moveProperty",
-          { id: s.reverse, beforeId: NEW(3) },
+          { id: s.reverse, beforeId: s.active },
           { rows: { properties: { [s.reverse]: { sortKey: "a0V" } } } },
         ),
       ],
@@ -524,6 +767,55 @@ export function regressions(s: SeedIds): Regression[] {
         tidied("doc.rename", { id: s.atlas, title: "One two" }),
         theirs("doc.rename", { id: s.atlas, title: "Theirs" }),
         undo(refused("the title", { documents: { [s.atlas]: { title: "Theirs" } } })),
+      ],
+    },
+    {
+      name: "undo: a title given away and back in one change, then tidied by its folder",
+      about:
+        "A rename to the title it has, in between, changes nothing about whose title it is: a later " +
+        "one of someone else's is not undone.",
+      steps: [
+        run("database.create", { workspaceId: "ws1", id: NEW(1), title: "Projects" }),
+        run("database.createRow", { databaseId: NEW(1), id: NEW(2), title: "This / that" }),
+        ...[null, "Theirs"].flatMap((later) => [
+          run("database.writeRows", {
+            databaseId: NEW(1),
+            rows: [
+              { id: NEW(2), title: "red" },
+              { id: NEW(2), title: "This / that" },
+            ],
+          }),
+          run("doc.rename", { id: NEW(2), title: "This / that" }),
+          tidied("doc.rename", { id: NEW(2), title: "This that" }),
+          ...(later
+            ? [
+                theirs("doc.rename", { id: NEW(2), title: later }),
+                undo(refused("the title", { documents: { [NEW(2)]: { title: later } } })),
+              ]
+            : [undo({ rows: { documents: { [NEW(2)]: { title: "This / that" } } } })]),
+        ]),
+      ],
+    },
+    {
+      name: "undo: a capture of a type its inbox had no option for",
+      about: "The page goes to the trash. The option stays, since others may use it by then.",
+      steps: [
+        run("database.create", { workspaceId: "ws1", id: NEW(1), title: "Inbox" }),
+        run("database.addProperty", {
+          databaseId: NEW(1),
+          id: NEW(2),
+          name: "Type",
+          type: "select",
+          config: { options: [{ id: NEW(3), name: "video", color: "red" }] },
+        }),
+        run("inbox.capture", {
+          workspaceId: "ws1",
+          markdown: "Read",
+          title: "Clip",
+          type: "article",
+        }),
+        undo(),
+        redo({ like: 2 }),
       ],
     },
     {
@@ -1258,6 +1550,53 @@ export function regressions(s: SeedIds): Regression[] {
         undo({ like: 9 }),
         redo({ like: 10 }),
         undo({ like: 9 }),
+      ],
+    },
+    {
+      name: "order: a page put between two with one sort key, and back",
+      about:
+        "The second of the two gets a key of its own, which is nobody's edit of it. An undo puts the " +
+        "page back, and the two stay in their order.",
+      steps: [
+        run(
+          "doc.move",
+          { id: s.roadmap, parentId: null, afterId: s.twinA, beforeId: s.twinB },
+          {
+            rows: {
+              documents: {
+                [s.roadmap]: { parentId: null, sortKey: "b00G" },
+                [s.twinA]: { sortKey: "b00" },
+                [s.twinB]: {
+                  sortKey: "b00V",
+                  updatedBy: "u1",
+                  updatedAt: "2027-01-01T08:07:00.000Z",
+                },
+              },
+            },
+          },
+        ),
+        undo({ like: -1 }),
+        redo({ like: 0 }),
+      ],
+    },
+    {
+      name: "undo: a move of a page that has since made room for someone else's",
+      about:
+        "Their page is put between two that share a sort key with mine, which gives mine another key " +
+        "and is no edit of it: my undo takes it back to its own parent, and theirs stays.",
+      steps: [
+        run("doc.move", { id: s.roadmap, parentId: null, sortKey: "b00" }),
+        page(1, "Theirs"),
+        theirs("doc.move", { id: NEW(1), parentId: null, beforeId: s.twinB }),
+        undo(refused("it", { documents: { [NEW(1)]: { sortKey: "b00G", deletedAt: null } } })),
+        undo({
+          rows: {
+            documents: {
+              [s.roadmap]: { parentId: s.projects, sortKey: "a1" },
+              [NEW(1)]: { parentId: null, sortKey: "b00G" },
+            },
+          },
+        }),
       ],
     },
     {

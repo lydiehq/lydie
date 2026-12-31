@@ -45,16 +45,27 @@ function cells(state: Required<State>): Map<string, unknown> {
 
 const ROWS = ["documents", "properties", "views", "threads", "databases", "attachments"] as const;
 
+// Got another sort key to make room beside it, which leaves its stamp: nobody worked on it.
+const madeRoom = (was: Row | undefined, row: Row): boolean =>
+  was !== undefined &&
+  !sameJson(was.sortKey, row.sortKey) &&
+  sameJson({ ...was, sortKey: null }, { ...row, sortKey: null });
+
 // The rows a step changed, and of them those it trashed and those it brought back.
 function rowsChanged(before: Required<State>, after: Required<State>) {
   const changed: string[] = [];
   const trashed: string[] = [];
   const back = new Set<string>();
+  const roomy = new Set<string>();
   for (const table of ROWS) {
     const old = new Map(before[table].map((row) => [row.id, row]));
     for (const row of after[table]) {
       const was = old.get(row.id);
       if (sameJson(was, row)) continue;
+      if (madeRoom(was, row)) {
+        roomy.add(`${String(row.id)} sortKey`);
+        continue;
+      }
       // Saved again as it was: only its stamp is new. A page's says that its text may be.
       const { updatedAt = null, updatedBy = null } = row;
       if (
@@ -74,7 +85,7 @@ function rowsChanged(before: Required<State>, after: Required<State>) {
     const left = new Set(after[table].map((row) => row.id));
     for (const id of old.keys()) if (!left.has(id)) changed.push(`${table} ${String(id)}`);
   }
-  return { changed, trashed, back };
+  return { changed, trashed, back, roomy };
 }
 
 // A key renamed takes the values along: one that is still among the page's is not lost.
@@ -188,7 +199,12 @@ export async function runInterleaved(
       rows.trashed.includes(`documents ${cell.split(" ")[0]!}`) ||
       // A page whose parent is in the trash comes back at the top level.
       (rows.back.has(cell.split(" ")[0]!) && /(parentId|sortKey)$/.test(cell));
-    const replaced = left.note({ isUndo: undoing, isTidying }, [world, now], [next, after], isNew);
+    const replaced = left.note(
+      { isUndo: undoing, isTidying, madeRoom: rows.roomy },
+      [world, now],
+      [next, after],
+      isNew,
+    );
     if (undoing) {
       const lost = changed.find(
         (cell) =>
@@ -261,6 +277,10 @@ export async function runInterleaved(
     );
     for (const cell of changed) {
       const value = after.get(cell);
+      if (rows.roomy.has(cell)) {
+        if (!theirs.has(cell)) wrote(cell, value);
+        continue;
+      }
       const isMine = moved.has(`${cell.split(" ")[0]!} ${JSON.stringify(value)}`);
       if (other && !isMine && !isMyValue(cell, value)) {
         theirs.add(cell);

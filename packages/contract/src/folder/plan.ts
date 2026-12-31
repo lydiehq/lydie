@@ -50,6 +50,10 @@ export type FolderSnapshot = {
   // Where an attachment's file is already (a workspace that is a folder): it stays there, so links
   // to it by path hold. null: it is placed in the attachments folder.
   attachmentPath?: (id: string) => string | null;
+  // Whether a document has a file of its own in such a workspace: a folder without a note stays one.
+  hasNote?: (id: string) => boolean;
+  // Folder settings for `.lydie/workspace.json`.
+  settings?: Record<string, unknown>;
   // Top-level documents grouped into folders (hosted: a teamspace, the private section).
   sections?: FolderSections;
 };
@@ -66,7 +70,15 @@ export type FolderSections = {
 export type FolderEntry =
   // `head + body`. `optional`: a database's own note, written only when it has a body or
   // properties (a database is a folder; it gets a note only then, as in the bridge).
-  | { kind: "note"; path: string; documentId: string; head: string; optional: boolean }
+  // `properties`: as the file names them, relation and file values as links to where those are here.
+  | {
+      kind: "note";
+      path: string;
+      documentId: string;
+      head: string;
+      properties: Properties;
+      optional: boolean;
+    }
   | { kind: "text"; path: string; text: string }
   // Bytes of an attachment (the first row with these bytes; the others share the file).
   | { kind: "attachment"; path: string; attachment: Attachment }
@@ -246,16 +258,15 @@ export function planFolder(snapshot: FolderSnapshot): FolderPlan {
     // Documents carry their id in the file, as documents Lydie creates do (plan §3). A database
     // has a note only sometimes, so its id goes to the sidecar; so does the id of a document that
     // uses `id` as a property of its own.
-    const writeId = !isDatabase && !Object.hasOwn(doc.properties, "id");
+    const isFolder = isDatabase || snapshot.hasNote?.(id) === false;
+    const writeId = !isFolder && !Object.hasOwn(doc.properties, "id");
     if (!writeId) ids[key] = id;
     const hasHead = writeId || Object.keys(doc.properties).length > 0;
     entries.push({
       kind: "note",
       path: `${key}.md`,
       documentId: id,
-      // Written when it is read, a note at a time: the YAML of every page at once is seconds of work.
-      get head() {
-        if (!hasHead) return "";
+      get properties() {
         const properties: Properties = { ...doc.properties };
         for (const p of (doc.parentId && databases.get(doc.parentId)?.properties) || []) {
           if (p.deletedAt || (p.type !== "relation" && p.type !== "files")) continue;
@@ -263,11 +274,16 @@ export function planFolder(snapshot: FolderSnapshot): FolderPlan {
           if (value === undefined || value === null) continue;
           properties[p.key] = toFileValue(p, value, { linkFor });
         }
-        return frontmatterBlock(writeId ? { id, ...properties } : properties);
+        return properties;
       },
-      optional: isDatabase && !hasHead,
+      // Written when it is read, a note at a time: the YAML of every page at once is seconds of work.
+      get head() {
+        if (!hasHead) return "";
+        return frontmatterBlock(writeId ? { id, ...this.properties } : this.properties);
+      },
+      optional: isFolder && !hasHead,
     });
-    if (isDatabase && !(children.get(id)?.length ?? 0)) entries.push({ kind: "folder", path: key });
+    if (isFolder && !(children.get(id)?.length ?? 0)) entries.push({ kind: "folder", path: key });
   }
 
   for (const [id, def] of databases) {
@@ -346,6 +362,7 @@ export function planFolder(snapshot: FolderSnapshot): FolderPlan {
       if (attachmentsFolder !== DEFAULT_ATTACHMENTS_FOLDER) {
         workspace.attachmentsFolder = attachmentsFolder;
       }
+      Object.assign(workspace, snapshot.settings);
       const out = [{ path: `${META_DIR}/workspace.json`, text: json(workspace) }];
       // Empty records are not written, as in the bridge.
       const files: [string, Record<string, unknown>][] = [

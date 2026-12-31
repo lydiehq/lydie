@@ -19,7 +19,7 @@ Licence: AGPL-3.0-only.
 
 ## Loading
 
-The dialogs (sign-in, hand-off, new workspace) and the Account page are `src/lazy.tsx`: each is its
+The dialogs (sign-in, hand-off, new workspace) and the settings pages (Account, Security & access) are `src/lazy.tsx`: each is its
 own chunk with its own Suspense (an overlay or a settings page has none around it), all fetched once
 the app is idle after activation (`preloadAccountUi`). What a window shows at once (the status item,
 the workspace menu sections, the notices, `HostedBanner`) stays in the plugin's main chunk.
@@ -75,18 +75,22 @@ workspace's name as it is now (`workspaceDetails`).
 Passwords: "Forgot password?" under the password in the sign-in dialog switches it to the email
 alone (prefilled) and `api.requestPasswordReset`, which ends on the same message whether or not
 there is an account (`RESET_SENT`); the emailed link finishes on the web app's
-`/reset-password` page. The Security section has "Change password…" for an account with a
+`/reset-password` page. The Security & access page has "Change password…" for an account with a
 password (`twoFactor.hasPassword`; Google-only accounts see no row): `ChangePasswordDialog`
 (current, new twice, "Sign out my other devices"), `api.changePassword`. The rules and messages
 are `format.ts` (`newPasswordProblem`, `passwordMessage`, unit-tested).
 
 Two-step verification (LYD-384): the sign-in dialog asks for a code from the authenticator app (or
-a backup code) when `signIn` rejects with "two_factor_required". The Account page's Security section
+a backup code) when `signIn` rejects with "two_factor_required". The Security & access page
 (`Security.tsx`) turns it on (`TwoFactorDialog`: password → QR code and setup key → code → backup
 codes), off, or makes new backup codes; accounts without a password (Google only) see why it does
 not apply. Its dialog is rendered by the page, not opened as an overlay, which would close
 Settings. "Signed-in devices" lists `authSession.list` (this device first) with sign-out per
-device and for all others.
+device and for all others. The page's other lists (`Access.tsx`) are the person's API tokens and
+connected apps in all their workspaces, each with what it may do and "Revoke access"; a workspace
+that does not answer is named. "Agents & API" (settings plugin) makes tokens and lists the open
+workspace's. Nothing ends another kind of access: a reset or signing out devices leaves tokens and
+apps, and the page and the reset page say so.
 
 "Delete account" (`DeleteAccountSection.tsx`, the page's last section; `DeleteAccountDialog`,
 rendered by the page) runs `api.deleteAccount`: the password, or for a Google-only account a

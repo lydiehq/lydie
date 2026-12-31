@@ -16,6 +16,8 @@ import type { PageReads } from "./reads.ts";
 import type { PageTree, TreeItem } from "./tree.ts";
 
 export const UNTITLED = "Untitled";
+// By name: pages can be trashed one after the other, and undone so.
+export const movedToTrash = (title: string) => `Moved “${title.trim() || UNTITLED}” to trash`;
 
 // What the screens over the page tree are given.
 export type PagePorts = {

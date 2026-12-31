@@ -6,8 +6,8 @@ import SwiftUI
 @MainActor @Observable
 final class TreeDrag {
     var page: String?
-    // Goes up with each drag: the system lets go of the one before when it likes.
-    @ObservationIgnored var count = 0
+    // What the system holds of it. It can ask twice for one drag, and lets go of either first.
+    @ObservationIgnored var held = 0
     var target: TreeDrop?
     // How often a page was let go of over the list.
     var dropped: [String: Int] = [:]
@@ -24,6 +24,10 @@ final class TreeDrag {
         let deeper = Int(((point.x - from) / Row.indent).rounded())
         let next = treeDrop(items, spots, id: page, y: point.y, deeper: deeper)
         if next != target { target = next }
+    }
+    func letGo() {
+        held -= 1
+        if held == 0 { end() }
     }
     func end() { (page, target, startX) = (nil, nil, nil) }
 }
@@ -116,8 +120,8 @@ private struct Draggable: ViewModifier {
                 let page = drag.page ?? page
                 drag.page = page
                 drag.target = nil
-                drag.count += 1
-                return Dragged(page, ended: { [weak drag, count = drag.count] in if drag?.count == count { drag?.end() } })
+                drag.held += 1
+                return Dragged(page, ended: { [weak drag] in drag?.letGo() })
             }
             // SwiftUI starts no second drag of a row that was dropped, unless it is a new one.
             .id(drag.dropped[page] ?? 0)

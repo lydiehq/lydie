@@ -411,7 +411,7 @@
             "key"
           ],
           "additionalProperties": false,
-          "description": "A toast with a button, which is the action `undo`."
+          "description": "The page that is open closes, and a toast has a button, which is the action `undo`."
         },
         {
           "type": "object",

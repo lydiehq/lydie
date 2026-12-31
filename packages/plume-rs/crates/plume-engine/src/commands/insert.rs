@@ -1,9 +1,11 @@
 //! Commands that set, toggle and insert, for whatever nodes and marks a definition names.
 
 use plume_commands::{self as commands, Outcome, ToggleMarkOptions};
-use plume_model::{Fragment, MarkType, Node, NodeType, Object, ResolvedPos, Result, Value};
-use plume_state::{EditorState, Selection};
-use plume_transform::MarkSelector;
+use plume_model::{
+    Fragment, LeafText, MarkType, Node, NodeType, Object, ResolvedPos, Result, Value, is_space,
+};
+use plume_state::{EditorState, Selection, Transaction};
+use plume_transform::{MarkSelector, Step};
 
 use super::basics::{
     block_type_applies, caret_after_block, caret_in_line_at, has_attrs, mark_applies,
@@ -37,7 +39,13 @@ pub fn switch_mark(mark_type: MarkType, state: &EditorState, dispatch: Dispatch)
     };
     pm(state, dispatch, &|state, run| {
         let outcome = commands::toggle_mark(state, run, mark_type, &NO_ATTRS, options)?;
-        // A formula keeps its own marks, and its step would be a change that changes nothing.
+        if matches!(outcome, Outcome::Done(_))
+            && !state.selection().is_empty()
+            && !is_missing(state, mark_type)?
+        {
+            return Ok(Outcome::Done(Box::new(without_mark(state, mark_type)?)));
+        }
+        // A formula takes no mark, and its step would be a change that changes nothing.
         match outcome {
             Outcome::Done(made) if made.doc_changed() && made.doc == *state.doc() => {
                 let mut tr = state.tr();
@@ -47,6 +55,52 @@ pub fn switch_mark(mark_type: MarkType, state: &EditorState, dispatch: Dispatch)
             outcome => Ok(outcome),
         }
     })
+}
+
+/// Whether something selected could have the mark and has not. A formula takes none, so it would be
+/// missing one for ever.
+fn is_missing(state: &EditorState, mark_type: MarkType) -> Result<bool> {
+    let mut missing = false;
+    for range in state.selection().ranges() {
+        let (from, to) = (range.from.pos(), range.to.pos());
+        state.doc().try_nodes_between(from, to, |node, pos, parent, _| {
+            let takes = parent.is_some_and(|parent| parent.node_type().allows_mark_type(mark_type));
+            let is_formula = node.is_inline() && !node.is_atom();
+            if missing || is_formula || !takes || mark_type.is_in_set(node.marks()).is_some() {
+                return Ok(!missing);
+            }
+            let blank = node.is_text() && {
+                let (start, end) = ((from - pos).max(0), (to - pos).min(node.node_size()));
+                let text = node.text_between(start, end, None, LeafText::Spec)?;
+                text.iter().all(|unit| is_space(*unit))
+            };
+            missing = !blank;
+            Ok(true)
+        })?;
+    }
+    Ok(missing)
+}
+
+/// Off everything selected, a formula too: `remove_mark` leaves the one it has.
+fn without_mark(state: &EditorState, mark_type: MarkType) -> Result<Transaction> {
+    let mut tr = state.tr();
+    for range in state.selection().ranges() {
+        let (from, to) = (range.from.pos(), range.to.pos());
+        tr.remove_mark(from, to, MarkSelector::Type(mark_type))?;
+        let mut formulas = Vec::new();
+        tr.doc.nodes_between(from, to, |node, pos, _, _| {
+            if node.is_inline() && !node.is_atom() {
+                let mark = mark_type.is_in_set(node.marks()).cloned();
+                formulas.extend(mark.map(|mark| (pos, pos + node.node_size(), mark)));
+            }
+            true
+        })?;
+        for (from, to, mark) in formulas {
+            tr.step(Step::RemoveMark { from, to, mark })?;
+        }
+    }
+    tr.scroll_into_view();
+    Ok(tr)
 }
 
 pub fn set_block(

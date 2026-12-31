@@ -12,7 +12,7 @@ import {
   slugify,
   type SourceDocument,
 } from "@lydie/connectors-sdk";
-import { attachmentForPage } from "@lydie/contract";
+import { attachmentForPage, isUuid } from "@lydie/contract";
 import { extract, merge3 } from "@lydie/markdown";
 import { type Clock, type Ids, linkKey, sha256, uuid } from "@lydie/runtime";
 
@@ -35,6 +35,9 @@ import type {
 // of repeated, and creates leave a marker that makes a retry look for what they made.
 
 export type RunOutcome = { status: RunStatus | "retry" | "skipped"; retryAt?: Date };
+
+// A collection is linked to as the file it is in a folder: `Books.base`.
+const COLLECTION = /\.base$/i;
 
 const systemClock: Clock = { now: () => new Date() };
 const randomIds: Ids = { uuid };
@@ -667,24 +670,40 @@ class Runner {
         this.workspaceDocs.set(row.id.toLowerCase(), row.id);
       }
     }
+    const name = target.replace(COLLECTION, "");
     const id =
-      this.workspaceDocs.get(linkKey(target)) ?? this.workspaceDocs.get(target.toLowerCase());
+      this.workspaceDocs.get(linkKey(target)) ??
+      this.workspaceDocs.get(linkKey(name)) ??
+      this.workspaceDocs.get(name.toLowerCase());
     if (!id) return null;
     return this.plannedUrls.get(id) ?? this.publishedUrls.get(id) ?? null;
   }
 
   private linkCache = new Map<string, string | null>();
+  private titles = new Map<string, string>();
 
   private async prepareAssets(sources: SourceDocument[]) {
     // Links are resolved up front, so render() can stay synchronous.
+    const named = new Set<string>();
     for (const source of sources) {
       for (const link of extract(source.markdown).links) {
         if (link.kind === "wikilink" || link.kind === "embed" || link.kind === "markdown") {
           if (!this.linkCache.has(link.target)) {
             this.linkCache.set(link.target, await this.resolveLink(link.target));
+            const id = link.target.replace(COLLECTION, "").toLowerCase();
+            if (isUuid(id)) named.add(id);
           }
         }
       }
+    }
+    if (named.size > 0) {
+      const { workspaceId } = this.publication;
+      const found = await this.host.documents.titles?.(
+        workspaceId,
+        [...named],
+        this.run.requestedBy,
+      );
+      for (const [id, title] of found ?? []) this.titles.set(id, title);
     }
     // Per document: a name means that document's own file first, so two pages can each embed
     // their own `image.png`.
@@ -702,7 +721,10 @@ class Runner {
     const docIds = new Set(sources.map((s) => s.id));
     const rows = await this.host.assets.attachments(this.publication.workspaceId);
     // Only attachments of documents in this publication, or workspace files.
-    const usable = rows.filter((a) => a.documentId === null || docIds.has(a.documentId));
+    const usable = rows
+      .filter((a) => a.documentId === null || docIds.has(a.documentId))
+      // Newest first, as attachmentForPage prefers them: ids are in the order they were made.
+      .sort((a, b) => (a.attachmentId < b.attachmentId ? 1 : -1));
     const placedById = new Map<string, Promise<AssetPlacement | null>>();
     for (const [documentId, refs] of refsOf) {
       for (const ref of refs) {
@@ -776,6 +798,7 @@ class Runner {
     const used = new Set<string>();
     const rendered = this.connector.render(source, this.config, {
       resolveLink: (target) => this.linkCache.get(target) ?? null,
+      titleOf: (id) => this.titles.get(id) ?? null,
       assetUrl: (ref) => {
         const asset = this.assetMap.get(assetKey(source.id, ref));
         if (asset) used.add(ref);
@@ -829,6 +852,7 @@ class Runner {
       render: (doc) =>
         this.connector.render(doc, this.config, {
           resolveLink: (target) => this.linkCache.get(target) ?? null,
+          titleOf: (id) => this.titles.get(id) ?? null,
           assetUrl: (ref) => this.assetMap.get(assetKey(p.source.id, ref))?.url ?? null,
           assetId: (ref) => this.assetMap.get(assetKey(p.source.id, ref))?.id ?? null,
         }),

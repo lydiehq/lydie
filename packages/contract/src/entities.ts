@@ -228,6 +228,8 @@ export const Block = z
   .meta({ id: "Block" });
 export type Block = z.infer<typeof Block>;
 
+// The score of the page a query names by its unique id ("LYD-12"), in every store.
+export const UNIQUE_ID_SCORE = -1e9;
 export const SearchHit = z
   .object({
     id: Uuid,
@@ -237,6 +239,15 @@ export const SearchHit = z
   })
   .meta({ id: "SearchHit" });
 export type SearchHit = z.infer<typeof SearchHit>;
+
+// Siblings that had the same key stand in the order of their ids, and nothing fits between them: those
+// after the slot get a key of their own. Only while they still have `from`: they may have moved since.
+export const Rekeyed = z
+  .array(z.object({ id: Uuid, from: SortKey, sortKey: SortKey }))
+  .describe(
+    "Siblings that shared a key, and the one each got to make room. Recorded with sortKey.",
+  );
+export type Rekeyed = z.infer<typeof Rekeyed>;
 
 export const Actor = z
   .discriminatedUnion("type", [

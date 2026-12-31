@@ -174,8 +174,8 @@ private fun Thread(thread: CommentsThread, dispatch: Dispatch<CommentsAction>) {
     }
     Card {
         thread.passage?.let { Passage(it, thread.passageGone, Modifier.testTag("passage:${thread.id}")) }
-        MessageRow(thread.id, thread.by, thread.`when`, thread.text, thread.canDelete, dispatch)
-        for (reply in thread.replies) MessageRow(reply.id, reply.by, reply.`when`, reply.text, reply.canDelete, dispatch)
+        MessageRow(thread.id, thread.by, thread.`when`, thread.text, thread.canEdit, thread.edit, thread.canDelete, dispatch)
+        for (reply in thread.replies) MessageRow(reply.id, reply.by, reply.`when`, reply.text, reply.canEdit, reply.edit, reply.canDelete, dispatch)
         thread.reply?.let { Field(it, thread.id, isFocused = false, dispatch) }
         if (thread.resolve != null || thread.canDelete) Row {
             thread.resolve?.let { TextButton({ dispatch(CommentsAction.ResolveThread(thread.id)) }, Modifier.testTag("resolve:${thread.id}")) { Text(it) } }
@@ -185,10 +185,18 @@ private fun Thread(thread: CommentsThread, dispatch: Dispatch<CommentsAction>) {
 }
 
 @Composable
-private fun MessageRow(id: String, by: String, at: String, text: String, canDelete: Boolean, dispatch: Dispatch<CommentsAction>) {
+private fun MessageRow(id: String, by: String, at: String, text: String, canEdit: Boolean, edit: CommentsField?, canDelete: Boolean, dispatch: Dispatch<CommentsAction>) {
+    if (edit != null) return Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Said(by, at)
+        Field(
+            edit, "edit:$id", isFocused = true, onType = { dispatch(CommentsAction.TypeEdit(id, it)) }, onSend = { dispatch(CommentsAction.SaveEdit(id)) },
+            onCancel = { dispatch(CommentsAction.CancelEdit(id)) },
+        )
+    }
     val shell = LocalShell.current
     var isOpen by remember { mutableStateOf(false) }
     fun copy() = shell.copy(text, "Copied")
+    fun change() = dispatch(CommentsAction.EditComment(id))
     fun delete() = dispatch(CommentsAction.DeleteComment(id))
     Box {
         Box(
@@ -199,6 +207,10 @@ private fun MessageRow(id: String, by: String, at: String, text: String, canDele
                         copy()
                         true
                     },
+                    CustomAccessibilityAction("Edit") {
+                        change()
+                        true
+                    }.takeIf { canEdit },
                     CustomAccessibilityAction("Delete") {
                         delete()
                         true
@@ -217,6 +229,7 @@ private fun MessageRow(id: String, by: String, at: String, text: String, canDele
                 Modifier.testTag("menu:$name"), { Icon(painterResource(icon), null) },
             )
             Item("Copy", R.drawable.content_copy, ::copy)
+            if (canEdit) Item("Edit", R.drawable.edit, ::change)
             if (canDelete) Item("Delete", R.drawable.delete, ::delete)
         }
     }
@@ -224,17 +237,27 @@ private fun MessageRow(id: String, by: String, at: String, text: String, canDele
 
 @Composable
 private fun Words(by: String, at: String, text: String, lines: Int = Int.MAX_VALUE) = Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Said(by, at)
+    Text(text, maxLines = lines, overflow = TextOverflow.Ellipsis)
+}
+
+// Who, and when.
+@Composable
+private fun Said(by: String, at: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
         Text(by, Modifier.weight(1f, fill = false), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
         Text(at, color = Ink.secondary.now, maxLines = 1, style = MaterialTheme.typography.bodySmall)
     }
-    Text(text, maxLines = lines, overflow = TextOverflow.Ellipsis)
 }
 
-// Where a comment is written. The core keeps the text, and empties it once it is saved. `thread`: null for a comment of its own.
+// `thread`: null for a comment of its own.
 @Composable
-private fun Field(field: CommentsField, thread: String?, isFocused: Boolean, dispatch: Dispatch<CommentsAction>) {
-    val id = thread ?: "new"
+private fun Field(field: CommentsField, thread: String?, isFocused: Boolean, dispatch: Dispatch<CommentsAction>) =
+    Field(field, thread ?: "new", isFocused, onType = { dispatch(CommentsAction.TypeComment(thread, it)) }, onSend = { dispatch(CommentsAction.SendComment(thread)) })
+
+// Where a comment is written, or changed. The core keeps the text, and empties it once it is saved.
+@Composable
+private fun Field(field: CommentsField, id: String, isFocused: Boolean, onType: (String) -> Unit, onSend: () -> Unit, onCancel: (() -> Unit)? = null) {
     val focus = remember { FocusRequester() }
     // The keyboard is ahead of what the core has heard.
     var text by remember { mutableStateOf(field.text) }
@@ -242,7 +265,7 @@ private fun Field(field: CommentsField, thread: String?, isFocused: Boolean, dis
     var sent by remember { mutableStateOf<String?>(null) }
     fun type(next: String) {
         text = next
-        dispatch(CommentsAction.TypeComment(thread, next))
+        onType(next)
     }
     LaunchedEffect(field.text) {
         val gone = sent
@@ -263,12 +286,15 @@ private fun Field(field: CommentsField, thread: String?, isFocused: Boolean, dis
             Modifier.fillMaxWidth().focusRequester(focus).testTag("field:$id").semantics { contentDescription = field.label },
             placeholder = { Text(field.label, Modifier.clearAndSetSemantics {}) }, maxLines = 8, keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
         )
-        if (field.canSend || field.busy) Button(
-            {
-                sent = text
-                dispatch(CommentsAction.SendComment(thread))
-            },
-            Modifier.testTag("send:$id"), enabled = !field.busy,
-        ) { Text(field.button) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            onCancel?.let { TextButton(it, Modifier.testTag("cancel:$id"), enabled = !field.busy) { Text("Cancel") } }
+            if (field.canSend || field.busy) Button(
+                {
+                    sent = text
+                    onSend()
+                },
+                Modifier.testTag("send:$id"), enabled = !field.busy,
+            ) { Text(field.button) }
+        }
     }
 }

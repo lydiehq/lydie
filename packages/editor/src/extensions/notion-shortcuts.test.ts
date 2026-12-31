@@ -103,6 +103,24 @@ describe("block type shortcuts", () => {
     expect(blocks(target)[1]).toEqual(p("b"));
   });
 
+  it("Mod-Alt-0 deep in a list leaves the lists around it whole", () => {
+    const item = (...content: JSONContent[]): JSONContent => ({ type: "listItem", content });
+    const list = (...content: JSONContent[]): JSONContent => ({ type: "bulletList", content });
+    const target = createEditor(doc(list(item(p("b"), list(item(p("c"), list(item(p("d")))))))));
+    target.commands.setTextSelection(posOf(target, "d"));
+    press(target, "Mod-Alt-0");
+    expect(blocks(target).slice(0, 2)).toEqual([list(item(p("b"), list(item(p("c"))))), p("d")]);
+  });
+
+  it("Mod-Alt-0 lifts a heading out of its list item", () => {
+    const heading = { type: "heading", attrs: { level: 2 }, content: [text("h")] };
+    const item: JSONContent = { type: "listItem", content: [heading] };
+    const target = createEditor(doc({ type: "bulletList", content: [item] }));
+    target.commands.setTextSelection(posOf(target, "h"));
+    press(target, "Mod-Alt-0");
+    expect(blocks(target)[0]).toEqual(p("h"));
+  });
+
   it.skipIf(isMacOS())("binds Notion's Ctrl+Shift digits off macOS", () => {
     const target = createEditor(doc(p("line")));
     press(target, "Mod-Shift-5");

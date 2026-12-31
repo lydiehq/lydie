@@ -152,6 +152,22 @@
         "text": {
           "type": "string"
         },
+        "canEdit": {
+          "type": "boolean",
+          "description": "`editComment`."
+        },
+        "edit": {
+          "default": null,
+          "description": "While its text is being changed: in place of the text.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CommentsField"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "canDelete": {
           "type": "boolean"
         },
@@ -213,6 +229,8 @@
         "when",
         "at",
         "text",
+        "canEdit",
+        "edit",
         "canDelete",
         "open",
         "passage",
@@ -255,6 +273,22 @@
         "text": {
           "type": "string"
         },
+        "canEdit": {
+          "type": "boolean",
+          "description": "`editComment`."
+        },
+        "edit": {
+          "default": null,
+          "description": "While its text is being changed: in place of the text.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CommentsField"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "canDelete": {
           "type": "boolean"
         }
@@ -266,6 +300,8 @@
         "when",
         "at",
         "text",
+        "canEdit",
+        "edit",
         "canDelete"
       ],
       "additionalProperties": false
@@ -375,6 +411,79 @@
           "required": [
             "type",
             "thread"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "editComment"
+            },
+            "comment": {
+              "type": "string",
+              "description": "A thread, or a reply."
+            }
+          },
+          "required": [
+            "type",
+            "comment"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "typeEdit"
+            },
+            "comment": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "comment",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "saveEdit"
+            },
+            "comment": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "comment"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "cancelEdit"
+            },
+            "comment": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "comment"
           ],
           "additionalProperties": false
         },

@@ -3,6 +3,7 @@
 // names are case-sensitive, as on Linux. Every change, through the port or through the helpers
 // below, is reported to watchers, as a real watcher reports a program's own writes too. A test plays
 // "another program" by calling the same methods.
+import { mayReplace } from "./files.ts";
 import type {
   VaultChange,
   VaultDirEntry,
@@ -145,6 +146,12 @@ export function memoryVaultFiles(
       return node ? lossy.decode(node.bytes) : null;
     },
     write: async (path, data) => writeNow(path, data),
+    async replace(path, data, seen) {
+      const node = fileAt(path);
+      return mayReplace(node && { mtime: node.mtime, size: node.bytes.byteLength }, seen)
+        ? writeNow(path, data)
+        : null;
+    },
     async move(from, to) {
       const a = namesOf(from);
       const b = namesOf(to);

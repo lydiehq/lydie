@@ -322,6 +322,7 @@ ACTIVITY_TYPES, isWorkspaceActivityType(type)   // the contract's: every activit
 //   `FolderSettings.versionHistory`: "snapshots" | "git" | "off" (what keeps a folder's versions)
 parseKeybinding, matchesKeybinding, formatKeybinding, firesInText; fuzzyScore,
 fuzzyScoreLower (query and text already lowercased: score many prepared texts per keystroke)
+PagePicker({ label, tops?, candidates, onPick, onCancel })   // picks a page by its name
 loadFindCandidates(app) → FindCandidate[], withFindKeys, findScore(query, candidate), enterMode(app,
 //   event), snippetParts(snippet)   // finding a page by title (src/find.ts): every title with its
 //   folder path, scored on the title or path + title; Enter here, Mod+Enter a tab, Mod+Alt or

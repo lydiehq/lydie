@@ -74,6 +74,7 @@ describe("settings window", () => {
       "Keyboard shortcuts",
       "Members",
       "Account",
+      "Security & access",
       "Plugins",
       "Agents & API",
       "About",

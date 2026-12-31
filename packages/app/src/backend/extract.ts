@@ -42,5 +42,6 @@ export const markdownExtract: Extract = (markdown) => {
     headings: x.headings.map((h) => ({ level: h.level, text: h.text })),
     tags: x.tags,
     text: x.text,
+    words: x.words,
   };
 };

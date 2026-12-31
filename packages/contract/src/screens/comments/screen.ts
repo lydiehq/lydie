@@ -16,7 +16,7 @@ import type {
   CommentsState,
   CommentsThread,
 } from "./contract.ts";
-import { mayDelete, pageThreads, startThread, threadAccess } from "./threads.ts";
+import { mayDelete, mayEdit, pageThreads, startThread, threadAccess } from "./threads.ts";
 import type { ThreadAccess } from "./threads.ts";
 
 // What the editor of a page and its sheet of comments tell each other: they are two screens.
@@ -27,7 +27,7 @@ export type CommentsView = {
   current: string | null;
   // Threads whose passage is not in the page any more.
   unplaced: readonly string[];
-  // What was typed and not sent, by its thread; "" is for a new one. A view that keeps it gives it back to the
+  // What was typed and not sent, by its thread; "" is for a new one, and `editOf` for a change to one. A view that keeps it gives it back to the
   // next sheet of the page.
   typed?: Readonly<Record<string, string>>;
 };
@@ -39,12 +39,14 @@ export type CommentsPorts = Pick<PagePorts, "reads" | "writer" | "hosted"> &
   };
 // `thread`: the one it opens with.
 export type CommentsOpen = { page: string; thread?: string };
+type Said = Pick<Thread, "id" | "createdBy" | "createdAt" | "body">;
 export type CommentsScreen = Screen<CommentsState, CommentsAction, CommentsEffect>;
 
 const NONE = { data: [], isLoading: false, error: undefined };
 const NOBODY: ThreadAccess = { comment: false, moderate: false };
 // The field of a comment of its own, beside those of the threads.
 const NEW = "";
+const editOf = (comment: string) => `edit:${comment}`;
 const oneLine = (text: string) => text.replace(/\s+/g, " ");
 
 export function commentsScreen(
@@ -84,17 +86,24 @@ export function commentsScreen(
       };
     };
 
+    const editing = ({ id: comment }: Said, may: boolean) => {
+      const isEdited = typed.has(editOf(comment));
+      const edit = may && isEdited ? fieldOf(editOf(comment), "Edit comment", "Save") : null;
+      return { canEdit: may && !isEdited, edit };
+    };
+
     const threadOf = (thread: Thread, access: ThreadAccess): CommentsThread => {
       const { me, names } = context.getSnapshot();
       const { current, unplaced } = view.getSnapshot();
       const open = thread.id === current;
-      const said = (each: Pick<Thread, "id" | "createdBy" | "createdAt" | "body">) => ({
+      const said = (each: Said) => ({
         id: each.id,
         by: authorName(each.createdBy, names, me),
         author: each.createdBy,
         when: ago(each.createdAt, ports),
         at: each.createdAt,
         text: each.body,
+        ...editing(each, open && mayEdit(each, access, me)),
         canDelete: open && mayDelete(each, access, me),
       });
       const count = thread.replies.length;
@@ -129,26 +138,44 @@ export function commentsScreen(
       return thread === null || (isOpened(thread) && thread.resolvedAt === null);
     };
 
+    // A thread or a reply of the one that is open, with its thread.
+    const messageOn = (comment: string) => {
+      const thread = showing().find(
+        ({ id: one, replies }) => one === comment || replies.some((reply) => reply.id === comment),
+      );
+      if (!thread || !isOpened(thread)) return null;
+      const said: Said | undefined =
+        thread.id === comment ? thread : thread.replies.find((reply) => reply.id === comment);
+      return said ? { thread, said } : null;
+    };
+    const editable = (comment: string): Said | null => {
+      const said = messageOn(comment)?.said;
+      return said && mayEdit(said, accessNow(), context.getSnapshot().me) ? said : null;
+    };
+
     const sendComment = (key: string) => {
       const body = (typed.get(key) ?? "").trim();
       if (!body || sending.has(key) || !mayWrite(key)) return;
-      sending.add(key);
-      changed();
       const { draft } = view.getSnapshot();
-      const saved =
+      save(key, body, "The comment could not be saved", () =>
         key === NEW
           ? startThread(writer, id, body, draft).then((made) =>
               view.set({ draft: null, current: made.id }),
             )
-          : writer.execute("thread.reply", { threadId: key, body });
-      Promise.resolve(saved)
+          : writer.execute("thread.reply", { threadId: key, body }),
+      );
+    };
+    const save = (key: string, body: string, problem: string, write: () => Promise<unknown>) => {
+      sending.add(key);
+      changed();
+      write()
         .then(
           () => {
             typed.delete(key);
             sent.add(key);
           },
           (error: unknown) => {
-            failed(send, "The comment could not be saved")(error);
+            failed(send, problem)(error);
             // The sheet has closed meanwhile, and left out what was on its way.
             if (!isOpen) view.set({ typed: { ...view.getSnapshot().typed, [key]: body } });
           },
@@ -210,6 +237,41 @@ export function commentsScreen(
           case "sendComment":
             sendComment(action.thread ?? NEW);
             return;
+          case "editComment": {
+            const said = editable(action.comment);
+            if (!said || typed.has(editOf(said.id))) return;
+            typed.set(editOf(said.id), said.body);
+            changed();
+            return;
+          }
+          case "typeEdit": {
+            const key = editOf(action.comment);
+            if (!typed.has(key) || !editable(action.comment)) return;
+            typed.set(key, action.text);
+            sent.delete(key);
+            changed();
+            return;
+          }
+          case "saveEdit": {
+            const key = editOf(action.comment);
+            const said = editable(action.comment);
+            const body = (typed.get(key) ?? "").trim();
+            if (!said || !body || sending.has(key)) return;
+            if (body === said.body) {
+              typed.delete(key);
+              changed();
+              return;
+            }
+            save(key, body, "The comment could not be changed", () =>
+              writer.execute("thread.edit", { id: said.id, body }),
+            );
+            return;
+          }
+          case "cancelEdit":
+            if (sending.has(editOf(action.comment)) || !typed.delete(editOf(action.comment)))
+              return;
+            changed();
+            return;
           case "resolveThread": {
             const thread = threadOn(action.thread);
             if (!thread || !isOpened(thread) || !accessNow().comment) return;
@@ -220,17 +282,10 @@ export function commentsScreen(
             return;
           }
           case "deleteComment": {
-            const thread = showing().find(
-              (each) =>
-                each.id === action.comment ||
-                each.replies.some(({ id: one }) => one === action.comment),
-            );
-            const isThread = thread?.id === action.comment;
-            const said = isThread
-              ? thread
-              : thread?.replies.find((one) => one.id === action.comment);
+            const found = messageOn(action.comment);
             const { me } = context.getSnapshot();
-            if (!thread || !said || !isOpened(thread) || !mayDelete(said, accessNow(), me)) return;
+            if (!found || !mayDelete(found.said, accessNow(), me)) return;
+            const isThread = found.thread.id === action.comment;
             const message = isThread ? "Comment deleted" : "Reply deleted";
             writer.execute("thread.delete", { id: action.comment }).then(
               () => {

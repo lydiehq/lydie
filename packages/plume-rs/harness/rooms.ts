@@ -67,7 +67,7 @@ type Selected = {
 // `path`: the elements it is in.
 type Line = { id: string; words: string; path: string[] };
 // `own`: the lines in the selected blocks, none for text.
-type Chosen = { own: Line[]; lines: Line[] };
+type Chosen = { own: Line[]; lines: Line[]; seen: Set<string> };
 
 type Replica = {
   sent: string[];
@@ -208,7 +208,7 @@ function hostReplica(
 
 // The lines of a page as the schema has them, each with the element it is in, by the page's own elements: what an
 // engine makes of them is not asked. Null when what is shown is something else.
-function linesOf(doc: Yjs.Doc, Y: SharedModules["Y"], shown: Node) {
+function linesOf(doc: Yjs.Doc, Y: SharedModules["Y"], shown: Node, seen?: Set<string>) {
   const lines: Line[] = [];
   const { nodes } = shown.type.schema;
   const visit = (holder: Yjs.XmlFragment, node: Node, path: string[]): boolean => {
@@ -225,6 +225,7 @@ function linesOf(doc: Yjs.Doc, Y: SharedModules["Y"], shown: Node) {
     return children.every((element, index) => {
       const child = node.child(index);
       if (element.nodeName !== child.type.name) return false;
+      seen?.add(idOf(element));
       if (!child.isTextblock && !child.isAtom)
         return visit(element, child, [...path, idOf(element)]);
       lines.push({ id: idOf(element), words: JSON.stringify(child.toJSON()), path });
@@ -402,10 +403,10 @@ export function runRoom(engines: Engines, room: Room): RoomEnd {
   };
   let isBehind = false;
   let isOther = false;
-  const pageOf = (replica: Replica): Line[] | null => {
+  const pageOf = (replica: Replica, seen?: Set<string>): Line[] | null => {
     const doc = new Y.Doc();
     Y.applyUpdate(doc, decode(replica.state()));
-    return linesOf(doc, Y, replica.doc());
+    return linesOf(doc, Y, replica.doc(), seen);
   };
   const hasLine = (replica: Replica) => {
     let has = false;
@@ -416,11 +417,12 @@ export function runRoom(engines: Engines, room: Room): RoomEnd {
   const chosenIn = (replica: Replica): Chosen | null => {
     const now = replica.selected?.();
     if (!now || now.cells) return null;
-    if (!now.blocks && !now.object) return { own: [], lines: [] };
-    const lines = pageOf(replica);
+    if (!now.blocks && !now.object) return { own: [], lines: [], seen: new Set() };
+    const seen = new Set<string>();
+    const lines = pageOf(replica, seen);
     // With folds the view has fewer lines than the page, and with one object there all is selected as it is.
     if (lines?.length !== now.lines || (now.object && lines.length === 1)) return null;
-    return { own: lines.slice(now.from, now.to + 1), lines };
+    return { own: lines.slice(now.from, now.to + 1), lines, seen };
   };
   // After it the same blocks are selected, fewer, or a caret, and never another block. On a page without a line
   // there is no place for a caret and an object stands in: then it is asked again after the next change.
@@ -434,7 +436,7 @@ export function runRoom(engines: Engines, room: Room): RoomEnd {
       replica.chosen = chosen;
       return;
     }
-    const { own, lines } = chosen;
+    const { own, lines, seen } = chosen;
     if (!after.blocks && !after.object) {
       // Someone who has a whole callout selected has it still, though the view shows a stretch of what is in it.
       const isIn = ({ path }: Line) => path.some((id) => own[0]!.path.includes(id));
@@ -461,7 +463,14 @@ export function runRoom(engines: Engines, room: Room): RoomEnd {
     const isOwn = ({ id, words, path }: Line) =>
       own.some((line) => line.id === id || line.words === words) ||
       (!lines.some((line) => line.id === id) && (!isSome || blocks.has([...path, id][depth])));
-    if (!own.length || !now.slice(after.from, after.to + 1).every(isOwn)) isOther = true;
+    const at = now.slice(after.from, after.to + 1);
+    // What came in a container that had no line, and that was selected with those on both sides of it.
+    const isBetween = ({ id, path }: Line, index: number) => {
+      const holder = [...path, id][depth]!;
+      const isEmpty = seen.has(holder) && !lines.some((l) => [...l.path, l.id][depth] === holder);
+      return isEmpty && at.slice(0, index).some(isOwn) && at.slice(index + 1).some(isOwn);
+    };
+    if (!own.length || !at.every((line, i) => isOwn(line) || isBetween(line, i))) isOther = true;
   };
   // What they do themselves is their own choice.
   const choosing = (replica: Replica, turn: Turn) => {

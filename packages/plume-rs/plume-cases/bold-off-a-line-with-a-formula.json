@@ -1,0 +1,62 @@
+{
+  "about": "Bold taken off a line with a formula in it: the formula loses it too, in both engines.",
+  "case": {
+    "definition": "hosted",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "table",
+          "content": [
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableHeader",
+                  "content": [
+                    {
+                      "type": "rawBlock"
+                    },
+                    {
+                      "type": "image"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "open": {
+      "mac": true
+    },
+    "ops": [
+      {
+        "do": "intent",
+        "intent": {
+          "type": "paste",
+          "html": "<STRONG>&lt;b&gt;  trailing <google-sheets-html-origin class='Apple-converted-space'>word﻿  </google-sheets-html-origin><h2\nstyle = \"mso-list:l0 level10 lfo1; x;white-space:pre;font-style:normal\">[link] not leading &nope;</h2></STRONG>"
+        }
+      },
+      {
+        "do": "command",
+        "name": "insertMathInline",
+        "args": ""
+      },
+      {
+        "do": "copyPaste",
+        "anchor": [22, -1],
+        "head": [26, 0],
+        "into": [33, -1],
+        "html": true
+      },
+      {
+        "do": "command",
+        "name": "bold",
+        "args": "‍👧￼🇩🇰🇸🇪",
+        "block": 43
+      }
+    ]
+  }
+}

@@ -216,8 +216,7 @@ Client: Fernweh, a travel journaling app. Contact: Lena Hoffmann (product lead).
 
 ## Brief
 
-New users drop off at the permissions step: 38% never get to their first entry. Lena wants the
-first entry written within two minutes of install.
+New users drop off at the permissions step: 38% never get to their first entry. Lena wants the first entry written within two minutes of install.
 
 > [!note] What we agreed
 > Four weeks of design, then two weeks supporting their engineers. Weekly check-ins on Thursdays.
@@ -271,8 +270,7 @@ Paused until the Fernweh contract is signed. The job post is ready.
 
 ## Job post (draft)
 
-We're a two-person product studio looking for a designer who likes the boring parts:
-edge cases, empty states, error messages. You'll work directly with clients.
+We're a two-person product studio looking for a designer who likes the boring parts: edge cases, empty states, error messages. You'll work directly with clients.
 
 ## Shortlist
 
@@ -290,8 +288,7 @@ New worktop, tiles and a proper extractor. Keeping the cabinets.
 
 ## Budget
 
-Every quote and payment is a page in [[Expenses]]. This is the same collection, filtered to this
-project:
+Every quote and payment is a page in [[Expenses]]. This is the same collection, filtered to this project:
 
 ![[Expenses.base#Kitchen renovation]]
 
@@ -425,8 +422,7 @@ See also [[Packing list]].
       onboarding,
       ["design", "client"],
       `
-Direction B asks for nothing up front. Location and notifications are requested in context:
-location when you add a place to an entry, notifications after the third entry.
+Direction B asks for nothing up front. Location and notifications are requested in context: location when you add a place to an entry, notifications after the third entry.
 
 - [x] Flow sketch
 - [ ] Figma prototype
@@ -658,8 +654,7 @@ Woke up early, ran 6 km along the river (see [[Running log]]).
 
 ## Notes
 
-Direction B feels right. Nobody reads a permissions screen; they read a reason at the moment it matters.
-Jonas disagrees on notifications. We'll test both.
+Direction B feels right. Nobody reads a permissions screen; they read a reason at the moment it matters. Jonas disagrees on notifications. We'll test both.
 `,
     ],
     [
@@ -738,8 +733,7 @@ Started [[Thinking in Systems]]. Bought tiles. Too many tabs open.
   const meetings = await page(
     "Meetings",
     `
-Notes from every meeting, one page each. Name each one with the date first, so the list sorts
-itself.
+Notes from every meeting, one page each. Name each one with the date first, so the list sorts itself.
 
 Client meetings get a short summary sent to the client the same day.
 `,
@@ -790,8 +784,7 @@ Agreed on the sections: intro, three case studies, how we work, contact. The "se
 
 ## Notes
 
-- Lena liked direction B (no permissions up front). Engineering worry: location is used for the
-  entry's map, so entries without it need a fallback. Proposal: city from the photo's metadata.
+- Lena liked direction B (no permissions up front). Engineering worry: location is used for the entry's map, so entries without it need a fallback. Proposal: city from the photo's metadata.
 - Testers: Lena will recruit from their beta list. Eight people, mixed iOS and Android.
 - Legal is fine with asking for location later, as long as the prompt explains why.
 
@@ -886,8 +879,7 @@ Five interviews with Fernweh users, two weeks of funnel data.
 
 ## Findings
 
-1. **People install on the trip, not before.** Four of five installed in the first two days of
-   travel. ^installed-on-trip
+1. **People install on the trip, not before.** Four of five installed in the first two days of travel. ^installed-on-trip
 2. **The permissions screen reads as a wall.** Nobody remembered what it asked for. ^permissions-wall
 3. **The first entry is a photo, not text.** Everyone started from a picture.
 
@@ -950,16 +942,13 @@ Everything that is meant to be read by someone else.
     `
 ## Intro (draft 3)
 
-We're a two-person design studio in Rotterdam. We help small product teams find what's
-confusing in their apps and fix it, usually in four to eight weeks.
+We're a two-person design studio in Rotterdam. We help small product teams find what's confusing in their apps and fix it, usually in four to eight weeks.
 
 ## How we work
 
-**We start with your users, not your backlog.** Every project begins with interviews and the
-data you already have.
+**We start with your users, not your backlog.** Every project begins with interviews and the data you already have.
 
-**We stay until it ships.** Design is not done when the Figma file is. We work with your
-engineers until it's in the hands of real people.
+**We stay until it ships.** Design is not done when the Figma file is. We work with your engineers until it's in the hands of real people.
 
 ## Notes
 
@@ -971,8 +960,7 @@ engineers until it's in the hands of real people.
   await page(
     "On tools that get out of the way",
     `
-Most software asks for attention it hasn't earned. A good tool feels like a pencil: you notice it
-only when it breaks.[^1]
+Most software asks for attention it hasn't earned. A good tool feels like a pencil: you notice it only when it breaks.[^1]
 
 ## Three tests
 
@@ -980,14 +968,12 @@ only when it breaks.[^1]
 2. Does it keep your work in a form you own?
 3. Would you notice if it disappeared, or would you just reach for something else?
 
-The second one matters most to me. My notes from 2014 are still readable because they are plain
-text files. The app I wrote them in has been gone for years.
+The second one matters most to me. My notes from 2014 are still readable because they are plain text files. The app I wrote them in has been gone for years.
 
 > [!note] Draft
 > Needs a better ending. Maybe tie back to the pencil?
 
-[^1]: Heidegger called this "ready-to-hand", which is the kind of thing you say once in an essay
-    and never again.
+[^1]: Heidegger called this "ready-to-hand", which is the kind of thing you say once in an essay and never again.
 `,
     { parentId: writing, properties: { status: "draft", tags: ["essay"] } },
   );
@@ -998,8 +984,7 @@ text files. The app I wrote them in has been gone for years.
 
 Hi all,
 
-This month we learned (again) that the best time to ask for something is when the person can see
-why you need it. More in the Fernweh notes once we can share them.
+This month we learned (again) that the best time to ask for something is when the person can see why you need it. More in the Fernweh notes once we can share them.
 
 **Reading:** [[Thinking in Systems]], slowly.
 **Listening:** the new Khruangbin album, on repeat in the studio.
@@ -1049,12 +1034,9 @@ Maya
       `
 ## Highlights
 
-- A system is more than the sum of its parts. It has a purpose, and the purpose is shown by
-  behaviour, not by what anyone says.
-- **Delays** in feedback loops cause oscillation. (Our invoicing: we hire when cash looks good,
-  which reflects work from three months ago.)
-- Leverage points, in increasing order of power: numbers, buffers, structure, delays, feedback,
-  information flows, rules, goals, paradigms.
+- A system is more than the sum of its parts. It has a purpose, and the purpose is shown by behaviour, not by what anyone says.
+- **Delays** in feedback loops cause oscillation. (Our invoicing: we hire when cash looks good, which reflects work from three months ago.)
+- Leverage points, in increasing order of power: numbers, buffers, structure, delays, feedback, information flows, rules, goals, paradigms.
 
 ## For the essay
 

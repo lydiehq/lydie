@@ -315,12 +315,17 @@ const pad = (n: number) => String(n).padStart(2, "0");
 const localDate = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDateTime = (d: Date) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
-function shifted(base: Date, amount: number, unit: "day" | "week" | "month" | "year"): Date {
+export function shifted(base: Date, amount: number, unit: "day" | "week" | "month" | "year"): Date {
   const d = new Date(base);
-  if (unit === "day") d.setDate(d.getDate() + amount);
-  else if (unit === "week") d.setDate(d.getDate() + amount * 7);
-  else if (unit === "month") d.setMonth(d.getMonth() + amount);
-  else d.setFullYear(d.getFullYear() + amount);
+  if (unit === "day" || unit === "week") {
+    d.setDate(d.getDate() + amount * (unit === "week" ? 7 : 1));
+    return d;
+  }
+  // As `addMonths`, in the device's time.
+  const day = d.getDate();
+  d.setDate(1);
+  d.setMonth(d.getMonth() + amount * (unit === "year" ? 12 : 1));
+  d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
   return d;
 }
 
@@ -432,9 +437,13 @@ async function liveRows(tx: DbRead, ids: readonly string[], databaseId: string) 
   return docs.filter((d): d is Document => !!d && !d.deletedAt && d.parentId === databaseId);
 }
 
-async function liveCollection(tx: DbRead, id: string): Promise<DatabaseProperty[] | null> {
+async function liveCollection(
+  tx: DbRead,
+  id: string,
+  workspaceId: string,
+): Promise<DatabaseProperty[] | null> {
   const database = await tx.databases?.get(id);
-  if (!database || database.deletedAt) return null;
+  if (!database || database.deletedAt || database.workspaceId !== workspaceId) return null;
   const doc = await tx.docs.get(id);
   if (!doc || doc.deletedAt) return null;
   return tx.databases!.properties(id);
@@ -458,7 +467,7 @@ export async function runActions(
         const { relationPropertyId } = action.on;
         const relation = source.properties.find((p) => p.id === relationPropertyId);
         const target = relation?.type === "relation" ? relation.config.relation?.databaseId : null;
-        const loaded = target ? await liveCollection(ctx.tx, target) : null;
+        const loaded = target ? await liveCollection(ctx.tx, target, source.row.workspaceId) : null;
         if (!relation || !target || !loaded) continue;
         databaseId = target;
         properties = loaded;
@@ -482,7 +491,7 @@ export async function runActions(
       for (const u of updates) changed.add(u.rowId);
       continue;
     }
-    const properties = await liveCollection(ctx.tx, action.databaseId);
+    const properties = await liveCollection(ctx.tx, action.databaseId, source.row.workspaceId);
     if (!properties) continue;
     const { set } = valuesFor(action.values ?? {}, properties, null, source, ctx);
     const link = action.linkBack

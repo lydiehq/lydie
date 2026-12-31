@@ -181,6 +181,45 @@ async function folderIdentity(dir: string): Promise<string> {
   return `${info.dev}:${info.ino}`;
 }
 
+// @parcel/watcher can lose an event: one that comes while it hands over the others (it copies its
+// list and then empties it, under two locks), a file made and deleted within one batch, more than
+// Linux queues. So once the folder is quiet after a change, everything is looked at once more, at
+// most every `everyMs`. An error is how a listener is told to.
+export function watchSurely<T extends typeof watchNative>(
+  watch: T,
+  { quietMs = 2000, everyMs = 30_000 }: { quietMs?: number; everyMs?: number } = {},
+) {
+  return async (dir: string, ignore: string[], listener: SubscribeCallback) => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let last = -Infinity;
+    const later = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(
+        () => {
+          timer = null;
+          last = Date.now();
+          listener(new Error("Looking again"), []);
+        },
+        Math.max(quietMs, last + everyMs - Date.now()),
+      );
+      timer.unref?.();
+    };
+    let closed = false;
+    const handle = await watch(dir, ignore, (error, events) => {
+      if (closed) return;
+      later();
+      listener(error, events);
+    });
+    return {
+      async close() {
+        closed = true;
+        if (timer) clearTimeout(timer);
+        await handle.close();
+      },
+    };
+  };
+}
+
 // The native addon loads with the first watched folder.
 export const watchNative = createNativeWatch(
   async () => {

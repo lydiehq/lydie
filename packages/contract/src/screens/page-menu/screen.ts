@@ -1,4 +1,11 @@
-import { isFavorite, pageActions, pageLink, renamePage, restorePage } from "../pages/actions.ts";
+import {
+  isFavorite,
+  movedToTrash,
+  pageActions,
+  pageLink,
+  renamePage,
+  restorePage,
+} from "../pages/actions.ts";
 import { createPageDoer } from "../pages/doer.ts";
 import type { PageMenuPorts } from "../pages/doer.ts";
 import { pageKind } from "../pages/kind.ts";
@@ -70,11 +77,11 @@ export function pageMenuScreen(
     let trashed = false;
     const run = createPageDoer(ports, send, questions, {
       askName: (_, title) => send({ type: "askName", title }),
-      trashed() {
+      trashed(_, title) {
         trashed = true;
         send({
           type: "trashed",
-          message: "Moved to trash",
+          message: movedToTrash(title),
           undo: UNDO,
           ...buttonTiming(`trashed ${id}`),
         });

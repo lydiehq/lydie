@@ -1,6 +1,7 @@
 // The comments beside a hosted page, as the web has them: notes and comments look alike, and people
 // always write comments.
 import type { ActorRef } from "../../entities.ts";
+import { parseActorRef } from "../../entities.ts";
 import { assembleThreads, sameAuthor } from "../../thread.ts";
 import type { Thread, ThreadAnchor, ThreadRow } from "../../thread.ts";
 import type { Writer } from "../screen.ts";
@@ -31,6 +32,17 @@ export const mayDelete = (
   access: ThreadAccess,
   userId: string | null,
 ): boolean => access.comment && (access.moderate || sameAuthor(createdBy, userId));
+
+// Only what the person wrote themselves: the server would also take new words for what an agent said for them.
+export const mayEdit = (
+  { createdBy }: { createdBy: ActorRef | null },
+  access: ThreadAccess,
+  userId: string | null,
+): boolean =>
+  access.comment &&
+  createdBy !== null &&
+  parseActorRef(createdBy).type !== "agent" &&
+  sameAuthor(createdBy, userId);
 
 // The passage is stored as the editor read it: the database here has no text to look for it in.
 export function startThread(

@@ -78,6 +78,8 @@ export type AssetRef = {
 export type RenderHelpers = {
   // URL of another document at this destination, or null (render the link as plain text).
   resolveLink(target: string): string | null;
+  // Title of the document an id names, or null (whoever publishes may not read it, or it is gone).
+  titleOf?(id: string): string | null;
   // URL of an attachment at this destination, or null if it is not available.
   assetUrl(ref: string): string | null;
   // The destination's id for an uploaded attachment (featured images), if it has one.

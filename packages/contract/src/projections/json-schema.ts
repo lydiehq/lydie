@@ -81,6 +81,32 @@ function rewriteRefs<T>(value: T, prefix: string): T {
   return value;
 }
 
+// Without the inputs nobody types (`recorded`), nor the definitions only they used.
+export function withoutRecorded<T extends Converted>(
+  { schema, defs, ...rest }: T,
+  recorded: readonly string[] = [],
+): Converted {
+  if (recorded.length === 0) return { schema, defs, ...rest };
+  const properties = Object.fromEntries(
+    Object.entries(schema.properties as Record<string, JsonSchema>).filter(
+      ([key]) => !recorded.includes(key),
+    ),
+  );
+  const used = new Set<string>();
+  const visit = (value: unknown) => {
+    for (const [, name] of JSON.stringify(value).matchAll(/"\$ref":"[^"]*\/([^"/]+)"/g)) {
+      if (used.has(name!)) continue;
+      used.add(name!);
+      visit(defs[name!]);
+    }
+  };
+  visit(properties);
+  return {
+    schema: { ...schema, properties },
+    defs: Object.fromEntries(Object.entries(defs).filter(([name]) => used.has(name))),
+  };
+}
+
 export function objectProperties(schema: JsonSchema): {
   properties: Record<string, JsonSchema>;
   required: string[];

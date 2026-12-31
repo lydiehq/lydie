@@ -63,7 +63,7 @@ const idsOf = async (storage: SyncStorage) => {
 };
 const seqsOf = async (storage: SyncStorage) => {
   const { records } = await storage.load();
-  return records.map((r) => r.record.seq).sort();
+  return records.map((r) => r.record.seq).sort((a, b) => a - b);
 };
 
 export const storageScenarios: Scenario[] = [

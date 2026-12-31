@@ -1,7 +1,7 @@
 // The files port's contract, against each implementation: they must agree, since the bridge
 // cannot tell them apart.
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { fakeDirectoryHandle } from "./fake-handles.ts";
@@ -72,6 +72,16 @@ describe.each(implementations)("%s files", (_name, make) => {
     await files.write("A.md", "by another program");
     expect(await writeIfUnchanged(files, "A.md", "lost", seen)).toBeNull();
     expect(await files.readText("A.md")).toBe("by another program");
+  });
+
+  test("replace writes over a file, and makes none", async () => {
+    const files = make();
+    expect(await files.replace("Folder/Note.md", "new")).toBeNull();
+    expect(await files.list("")).toEqual([]);
+    await files.write("Folder/Note.md", "old");
+    const written = await files.replace("Folder/Note.md", "new");
+    expect(await files.stat("Folder/Note.md")).toEqual({ kind: "file", ...written! });
+    expect(await files.readText("Folder/Note.md")).toBe("new");
   });
 
   test("move refuses to overwrite and reports a missing source", async () => {
@@ -160,6 +170,16 @@ test("handles: a file replaced while it is read gives its new contents", async (
   expect(await readFileState(files, "Note.md")).toMatchObject({ text: "newer", size: 5 });
   replace = () => files.write("Note.md", "newest");
   expect(await files.readText("Note.md")).toBe("newest");
+});
+
+test("node files: a file deleted while its new contents are written is not made again", async () => {
+  const root = tempDir();
+  const files = nodeVaultFiles(root, {
+    hooks: { beforeRename: (_temp, target) => rmSync(target) },
+  });
+  writeFileSync(join(root, "Note.md"), "old");
+  expect(await files.replace("Note.md", "new")).toBeNull();
+  expect(readdirSync(root)).toEqual([]);
 });
 
 test("node files: contains holds for a root given through a link", async () => {

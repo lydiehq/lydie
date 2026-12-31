@@ -3,6 +3,7 @@ import XCTest
 @MainActor
 final class CommentsTests: XCTestCase {
     func testAccess() throws { try play("comments-access", CommentsReading()) }
+    func testEdit() throws { try play("comments-edit", CommentsReading()) }
     func testNew() throws { try play("comments-new", CommentsReading()) }
     func testResolved() throws { try play("comments-resolved", CommentsReading()) }
     func testThreads() throws { try play("comments-threads", CommentsReading()) }
@@ -23,6 +24,25 @@ private struct CommentsReading: Reading {
             field.typeText(type.text)
             return []
         case .sendComment(let send): return press("send:\(send.thread ?? "new")", hand)
+        case .editComment(let edit):
+            let row = hand.find("message:\(edit.comment)")
+            guard hand.reach(row) else { return nil }
+            row.swipeLeft(velocity: .slow)
+            let button = hand.app.buttons["Edit"].firstMatch
+            guard button.waitForExistence(timeout: 2) else { return nil }
+            button.tap()
+            return []
+        case .typeEdit(let type):
+            let field = hand.find("field:edit:\(type.comment)")
+            guard field.waitForExistence(timeout: 2) else { return nil }
+            if !hand.app.keyboards.firstMatch.exists, !hand.tap(field) { return nil }
+            // The keyboard writes on after what is there.
+            let held = field.value as? String ?? ""
+            guard type.text.hasPrefix(held) else { return nil }
+            field.typeText(String(type.text.dropFirst(held.count)))
+            return []
+        case .saveEdit(let save): return press("send:edit:\(save.comment)", hand)
+        case .cancelEdit(let cancel): return press("cancel:edit:\(cancel.comment)", hand)
         case .resolveThread(let resolve): return press("resolve:\(resolve.thread)", hand)
         case .deleteComment(let delete):
             hideKeyboard(hand)
@@ -74,7 +94,10 @@ private struct CommentsReading: Reading {
             seen.want(seen.byId["resolved"]?.isEnabled == resolved.canToggle, "whether the resolved can be hidden")
         } else { seen.want(seen.byId["resolved"] == nil, "resolved are shown") }
         let threads = state.threads + (state.resolved?.threads ?? [])
-        seen.piece(threads.flatMap { $0.open ? ["message:\($0.id)"] + $0.replies.map { "message:\($0.id)" } : ["thread:\($0.id)"] }, ["thread:", "message:"])
+        // One that is being changed is a field.
+        seen.piece(
+            threads.flatMap { $0.open ? ($0.edit == nil ? ["message:\($0.id)"] : []) + $0.replies.filter { $0.edit == nil }.map { "message:\($0.id)" } : ["thread:\($0.id)"] },
+            ["thread:", "message:"])
         for thread in threads {
             guard thread.open else {
                 let gone = thread.passageGone ? "No longer in the page" : nil
@@ -85,12 +108,16 @@ private struct CommentsReading: Reading {
             seen.want(
                 thread.passage.map { passage?.contains($0) == true && passage?.contains("No longer in the page") == thread.passageGone } ?? (passage == nil),
                 "passage: want \(thread.passage ?? "none") \(thread.passageGone) have \(passage ?? "none")")
-            seen.says("message:\(thread.id)", "\(thread.by), \(thread.when), \(thread.text)")
-            for reply in thread.replies { seen.says("message:\(reply.id)", "\(reply.by), \(reply.when), \(reply.text)") }
+            said(thread.id, "\(thread.by), \(thread.when), \(thread.text)", thread.edit, seen)
+            for reply in thread.replies { said(reply.id, "\(reply.by), \(reply.when), \(reply.text)", reply.edit, seen) }
             field(thread.id, thread.reply, seen)
             seen.says("resolve:\(thread.id)", thread.resolve)
             seen.says("delete:\(thread.id)", thread.canDelete ? "Delete" : nil)
         }
+    }
+    private func said(_ id: String, _ words: String, _ edit: CommentsField?, _ seen: Tree) {
+        seen.says("message:\(id)", edit == nil ? words : nil)
+        field("edit:\(id)", edit, seen)
     }
     private func field(_ id: String, _ field: CommentsField?, _ seen: Tree) {
         let shown = seen.byId["field:\(id)"]

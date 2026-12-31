@@ -351,6 +351,24 @@ describe("save", () => {
   });
 });
 
+describe("save: a # that is text (LYD-713)", () => {
+  const edited = (source: string, from: string, to: string) => {
+    const json = JSON.stringify(parse(source).doc.toJSON()).replace(from, to);
+    return save({ original: source, doc: JSON.parse(json) }).source;
+  };
+
+  test.each([
+    ["\\#food and #tag here\n", "here", "there #new", "\\#food and #tag there #new\n"],
+    ["- \\#food\n- b\n", "#food", "#food too", "- \\#food too\n- b\n"],
+    ["> [!note]\n> Set \\#fff\n", "Set", "Use", "> [!note]\n> Use \\#fff\n"],
+    // A word that is also a tag there stays one.
+    ["\\#food and #food last\n", "last", "end", "#food and #food end\n"],
+    ["\\#food\n\nother\n", "other", "my #food", "\\#food\n\nmy #food\n"],
+  ])("%j with an edit keeps what was escaped", (source, from, to, out) => {
+    expect(edited(source, from, to)).toBe(out);
+  });
+});
+
 describe("save: verifying only what changed", () => {
   // Random edits of several blocks at once, with content that reads differently next to its
   // neighbours if written carelessly: the save verified block by block must agree with one

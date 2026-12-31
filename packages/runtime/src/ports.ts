@@ -20,6 +20,7 @@ import type {
   LydieEvent,
   OutgoingLink,
   PageStanding,
+  Properties,
   SchemaRewrite,
   SearchHit,
   ThreadRow,
@@ -88,6 +89,8 @@ export type DocsRead = {
     anchor: SlotAnchor,
     excludeId?: string,
   ): Promise<SlotKeys | null>;
+  // The live children of `parentId` that have this key, by id.
+  withSortKey?(workspaceId: string, parentId: string | null, sortKey: string): Promise<Document[]>;
   // Deleted documents whose parent was not deleted together with them (the trash's top level),
   // newest deletion first. `limit`: only the first that many are needed (a backend may return all).
   trashed(
@@ -125,17 +128,26 @@ export type BodiesRead = {
 // there is nothing to replace. A backend may ignore it.
 export type FreshOptions = { fresh?: boolean };
 
+// `words`: as a reader sees them, for the index of a store that keeps one. Without them it indexes the Markdown.
+export type BodyOptions = FreshOptions & { words?: string };
+
 export type BodiesWrite = {
   put(
     id: string,
     workspaceId: string,
     body: DocumentBody,
     updatedAt: string,
-    options?: FreshOptions,
+    options?: BodyOptions,
   ): Promise<void>;
   // Several bodies in a constant number of round trips (indexing a folder).
   putMany?(
-    bodies: readonly { id: string; workspaceId: string; body: DocumentBody; updatedAt: string }[],
+    bodies: readonly {
+      id: string;
+      workspaceId: string;
+      body: DocumentBody;
+      updatedAt: string;
+      words?: string;
+    }[],
   ): Promise<void>;
 };
 
@@ -499,8 +511,24 @@ export type Blob = {
   // the store keeps elsewhere until released, when they were released). Without it nothing is
   // collected.
   list?(): Promise<BlobEntry[]>;
-  // A workspace that is a folder: its attachments folder, and where an attachment's file is.
-  folder?: { attachmentsFolder(): string; pathOf(attachmentId: string): string | null };
+  folder?: SourceFolder;
+};
+
+// A workspace that is a folder on this device, for an export that must not lose what only the
+// files hold.
+export type SourceFolder = {
+  attachmentsFolder(): string;
+  // Settings kept in `.lydie/workspace.json`, those at their default left out.
+  settings(): Record<string, unknown>;
+  // Where a document's file or folder is, without `.md`.
+  keyOf(documentId: string): string | null;
+  // Where an attachment's file is.
+  pathOf(attachmentId: string): string | null;
+  // Whether a document has a file (a folder can be one without).
+  hasNote(documentId: string): boolean;
+  // A document's frontmatter block as its file has it, with its id. null: none to be had.
+  // `properties`: what those the database holds are to say instead.
+  headOf(documentId: string, properties?: Properties): Promise<string | null>;
 };
 
 export type BlobEntry = { key: string; modifiedAt: number };

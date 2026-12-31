@@ -42,9 +42,11 @@ export const KNOWN: readonly Known[] = [
     who: "old web",
   },
   {
-    cases: ["undo-between-others"],
+    cases: ["undo-between-others", "undo-leaves-two-documents", "undo-behind-its-own-page"],
     why: "yjs#857: an undo puts a line back in another order for everyone else",
     takes: (turn) => says(turn, /z"|"undo"|"redo"/i),
+    // Nothing may be missing in one of them.
+    as: (document) => [...document].sort().join(""),
   },
 ];
 
@@ -90,8 +92,8 @@ export function knownFor(room: Room, { fault, own }: Verdict, judge: Judge): Kno
     if (!cases.some((each) => names.includes(each.name) && each.fault === fault)) return false;
     if (who && own.documents.some((text, i) => text !== own.page && room.kinds[i] !== who))
       return false;
-    if (as && !(own.page && own.documents.every((text) => as(text) === as(own.page!))))
-      return false;
+    const page = own.page ?? own.documents[0];
+    if (as && !(page && own.documents.every((text) => as(text) === as(page)))) return false;
     if (!takes) return true;
     const turns = room.turns.filter((turn) => !takes(turn));
     return turns.length < room.turns.length && judge({ ...room, turns }).fault !== fault;

@@ -2,7 +2,7 @@
 // operations → files, external changes with and without the watcher, merges and conflicts,
 // databases, the rebuild rule) with no folder on disk. The vault's `folder` names a path that does
 // not exist, so anything that reached around the files port would fail or create it.
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -744,6 +744,93 @@ describe("external changes", () => {
     });
   }
 
+  // Memory files have no identity, as in a browser's folder or after a save by write-and-rename.
+  describe("a note changed and moved before it is seen", () => {
+    const LONG = "# Plan\n\nBook the train.\nPack the tent.\nCall Ada.\n";
+    const CHANGED = LONG.replace("Call Ada.", "Call Ada on Monday.");
+
+    async function changeAndMove(
+      before: Record<string, string>,
+      change: (files: MemoryVaultFiles) => Promise<void>,
+      how: "a rescan" | "opening",
+      title: string,
+      reported = [""],
+    ) {
+      const files = memoryVaultFiles(before);
+      const folder = join(tempDir(), "not-on-disk");
+      const options = { files, databasePath: join(tempDir("lydie-db-"), "w.sqlite") };
+      let vault = await openTestVault(folder, options);
+      const id = (await idOf(vault, title))!;
+      if (how === "opening") await vault.close();
+      await change(files);
+      if (how === "opening") vault = await openTestVault(folder, options);
+      else for (const path of reported) await vault.bridge.rescan([path]);
+      return { vault, id };
+    }
+
+    for (const how of ["a rescan", "opening"] as const) {
+      test(`stays the same page under its own name (${how})`, async () => {
+        const { vault, id } = await changeAndMove(
+          { "Trip.md": LONG, "Ref.md": "[[Trip]]\n", "Folder/Other.md": "other\n" },
+          async (files) => {
+            await files.remove("Trip.md");
+            await files.write("Folder/Trip.md", CHANGED);
+          },
+          how,
+          "Trip",
+          ["Folder/Trip.md", "Trip.md"],
+        );
+        expect(vault.bridge.pathOf(id)).toBe("Folder/Trip.md");
+        const row = await vault.store.getDoc(id);
+        expect(row?.body?.markdown).toBe(CHANGED);
+        expect((await vault.store.backlinks(id)).map((b) => b.source.title)).toEqual(["Ref"]);
+      });
+
+      test(`stays the same page under a new name (${how})`, async () => {
+        const { vault, id } = await changeAndMove(
+          { "Trip.md": LONG, "Ref.md": "ref\n" },
+          async (files) => {
+            await files.remove("Trip.md");
+            await files.write("Journey.md", CHANGED);
+          },
+          how,
+          "Trip",
+        );
+        expect(vault.bridge.pathOf(id)).toBe("Journey.md");
+      });
+    }
+
+    test("a new note that only shares a template with the deleted one is a new page", async () => {
+      const day = (text: string) => `# Tasks\n\n## Notes\n\n${text}\n`;
+      const { vault, id } = await changeAndMove(
+        { "Monday.md": day("Wrote to Ada.\nRan.") },
+        async (files) => {
+          await files.remove("Monday.md");
+          await files.write("Tuesday.md", day("Slept.\nRead a book."));
+        },
+        "a rescan",
+        "Monday",
+      );
+      expect(vault.bridge.pathOf(id)).toBeNull();
+      expect(await titles(vault)).toEqual(["Tuesday"]);
+    });
+
+    test("two files that could both be it are both new pages", async () => {
+      const { vault, id } = await changeAndMove(
+        { "Trip.md": LONG },
+        async (files) => {
+          await files.remove("Trip.md");
+          await files.write("A.md", CHANGED);
+          await files.write("B.md", CHANGED);
+        },
+        "a rescan",
+        "Trip",
+      );
+      expect(vault.bridge.pathOf(id)).toBeNull();
+      expect(await titles(vault)).toEqual(["A", "B"]);
+    });
+  });
+
   test("a deleted file takes one scan of the folder, and leaves at once", async () => {
     const files = memoryVaultFiles({ "Note.md": "body\n", "Other.md": "other\n" });
     const { port, next } = whileListing(files);
@@ -757,6 +844,49 @@ describe("external changes", () => {
     await vault.bridge.rescan(["Note.md"]);
     expect(await titles(vault)).toEqual(["New", "Other"]);
     expect(next.lists).toBe(1);
+  });
+
+  test("a restored note does not take the place of a file nobody reported yet", async () => {
+    const files = memoryVaultFiles({ "Note.md": "mine\n" });
+    const vault = await openMemoryVault(files);
+    const id = (await idOf(vault, "Note"))!;
+    await vault.runtime.ops.doc.delete({ id });
+    await files.write("Note.md", "another\n");
+    await vault.runtime.ops.doc.restore({ id });
+    expect(files.snapshot()).toEqual({ "Note.md": "another\n", "Note 1.md": "mine\n" });
+  });
+
+  test("a conflict copy does not take the place of a file nobody reported yet", async () => {
+    const files = memoryVaultFiles({ "Note.md": "old\n" });
+    const vault = await openMemoryVault(files);
+    const id = (await idOf(vault, "Note"))!;
+    await files.write("Note.md", "theirs\n");
+    setSystemTime(new Date("2026-12-01T10:00:00.000Z"));
+    try {
+      await files.write("Note.conflict-20261201T100000Z.md", "unseen\n");
+      await vault.runtime.ops.doc.updateBody({ id, markdown: "ours\n" });
+    } finally {
+      setSystemTime();
+    }
+    expect(files.snapshot()).toEqual({
+      "Note.md": "theirs\n",
+      "Note.conflict-20261201T100000Z.md": "unseen\n",
+      "Note.conflict-20261201T100000Z 1.md": "ours\n",
+    });
+  });
+
+  test("an edit by another program that could not be stored is not written over", async () => {
+    const files = memoryVaultFiles({ "Note.md": "Top.\n\nBottom.\n" });
+    const errors: unknown[] = [];
+    const vault = await openMemoryVault(files, { onError: (error) => errors.push(error) });
+    const id = (await idOf(vault, "Note"))!;
+    await files.write("Note.md", "Top, theirs.\n\nBottom.\n");
+    const spy = spyOn(vault.runtime, "transaction").mockRejectedValue(new Error("database busy"));
+    await vault.bridge.rescan(["Note.md"]);
+    spy.mockRestore();
+    expect(errors.map(String)).toEqual(["Error: database busy"]);
+    await vault.runtime.ops.doc.updateBody({ id, markdown: "Top.\n\nBottom, ours.\n" });
+    expect(files.snapshot()).toEqual({ "Note.md": "Top, theirs.\n\nBottom, ours.\n" });
   });
 
   // `during` runs once, right before the file is read for the `nth` time from now.
@@ -784,6 +914,28 @@ describe("external changes", () => {
     expect(Object.keys(files.snapshot())).toEqual(["Other.md"]);
     await vault.bridge.rescan(["Note.md"]);
     expect(await titles(vault)).toEqual(["Other"]);
+  });
+
+  test("a note deleted while the links in it are written again stays deleted", async () => {
+    const files = memoryVaultFiles({ "Target.md": "target\n", "Ref.md": "[[Target]]\n" });
+    let deleted = false;
+    const vault = await openTestVault(join(tempDir(), "not-on-disk"), {
+      files: {
+        ...files,
+        async replace(path, data) {
+          if (path === "Ref.md" && !deleted) {
+            deleted = true;
+            await files.remove(path);
+          }
+          return files.replace(path, data);
+        },
+      },
+    });
+    await vault.runtime.ops.doc.rename({ id: (await idOf(vault, "Target"))!, title: "Renamed" });
+    expect(deleted).toBe(true);
+    expect(Object.keys(files.snapshot())).toEqual(["Renamed.md"]);
+    await vault.bridge.rescan(["Ref.md"]);
+    expect(await titles(vault)).toEqual(["Renamed"]);
   });
 
   test("a row moved by another program while its relation is written again is not doubled", async () => {
@@ -1078,8 +1230,8 @@ describe("external changes", () => {
     let during: (() => Promise<void>) | null = null;
     const vault = await openMemoryVault({
       ...files,
-      async write(path, data) {
-        const written = await files.write(path, data);
+      async replace(path, data, seen) {
+        const written = await files.replace(path, data, seen);
         const run = path === "Note.md" ? during : null;
         if (run) {
           during = null;
@@ -1124,9 +1276,9 @@ describe("external changes", () => {
     let failing = false;
     const vault = await openMemoryVault({
       ...files,
-      async write(path, data) {
+      async replace(path, data, seen) {
         if (failing && path === "Note.md") throw new Error("disk full");
-        return files.write(path, data);
+        return files.replace(path, data, seen);
       },
     } as MemoryVaultFiles);
     const id = (await idOf(vault, "Note"))!;

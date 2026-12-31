@@ -129,8 +129,9 @@ fun ToastHost(modifier: Modifier = Modifier) {
                     {
                         TextButton(
                             onClick = {
-                                shell.hide(toast)
+                                // First: with its toast the screen that offered it can close.
                                 said.action()
+                                shell.hide(toast)
                             },
                         ) { Text(button, color = SnackbarDefaults.actionColor) }
                     }

@@ -10,7 +10,7 @@ import type {
 
 import { isRelativeLink, resolveLinks } from "../links.ts";
 import type { DbRead, DbTx, DocPatch, LinkRow, RestoredVersion } from "../ports.ts";
-import { placeKey } from "../position.ts";
+import { placeKey, placePage } from "../position.ts";
 import {
   bodyLinkRows,
   cachedRelationKeys,
@@ -278,8 +278,13 @@ async function writeBody(
 ): Promise<{ version: string; unlinked: LinkTargets }> {
   const version = bodyVersion(markdown);
   const options = fresh ? { fresh } : undefined;
-  await ctx.tx.bodies.put(doc.id, doc.workspaceId, { markdown, version }, ctx.now, options);
-  const unlinked = await indexBody(ctx, doc, ctx.extract(markdown), { ...options, targets });
+  const extracted = ctx.extract(markdown);
+  const body = { markdown, version };
+  await ctx.tx.bodies.put(doc.id, doc.workspaceId, body, ctx.now, {
+    ...options,
+    words: extracted.words ?? extracted.text,
+  });
+  const unlinked = await indexBody(ctx, doc, extracted, { ...options, targets });
   ctx.emit("doc.bodyUpdated", doc.workspaceId, { id: doc.id, version }, { title: doc.title });
   const versions = ctx.versions;
   if (versions?.record) {
@@ -426,7 +431,7 @@ export const docHandlers: Handlers<Operations> = {
       throw new LydieError("conflict", `Document ${id} already exists`);
     }
     if (input.parentId) await requireParent(ctx.tx, input.workspaceId, input.parentId);
-    const sortKey = await placeKey(ctx.tx, input.workspaceId, input.parentId, input);
+    const { sortKey } = await placePage(ctx, input.workspaceId, input.parentId, input);
     const doc: Document = {
       id,
       workspaceId: input.workspaceId,
@@ -507,7 +512,7 @@ export const docHandlers: Handlers<Operations> = {
         throw new LydieError("invalid_input", "A document cannot be moved into its own subtree");
       }
     }
-    const sortKey = await placeKey(ctx.tx, doc.workspaceId, input.parentId, input, doc.id);
+    const { sortKey, back } = await placePage(ctx, doc.workspaceId, input.parentId, input, doc);
     if (sortKey === doc.sortKey && input.parentId === doc.parentId) return doc;
     const patch = {
       parentId: input.parentId,
@@ -518,7 +523,7 @@ export const docHandlers: Handlers<Operations> = {
     await ctx.tx.docs.update(doc.id, patch);
     await relinkMoved(ctx, doc, input.parentId);
     ctx.pin({ sortKey });
-    ctx.inverse("doc.move", { id: doc.id, parentId: doc.parentId, sortKey: doc.sortKey });
+    ctx.inverse("doc.move", { id: doc.id, parentId: doc.parentId, sortKey: back });
     if (input.parentId && input.parentId !== doc.parentId) {
       ctx.rowChanged?.({
         databaseId: input.parentId,

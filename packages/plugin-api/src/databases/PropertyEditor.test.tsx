@@ -1,6 +1,7 @@
 // The shared value editors (used by the properties panel and the database table), in a DOM.
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import type { Color } from "@lydie/contract";
 import type { PropertyLike } from "@lydie/contract/collection";
 import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 
@@ -232,17 +233,19 @@ describe("option list", () => {
   const option = (id: string, name: string, group?: "todo" | "inProgress" | "complete") => ({
     id,
     name,
-    color: "gray" as const,
+    color: "gray" as Color,
     ...(group ? { group } : {}),
   });
+  const listOf = (type: "select" | "status", options: ReturnType<typeof option>[]) => (
+    <BackendProvider backend={backend}>
+      <HostProvider host={host}>
+        <OptionList property={{ ...select, type, config: { options } }} />
+      </HostProvider>
+    </BackendProvider>
+  );
   const list = (type: "select" | "status", options: ReturnType<typeof option>[]) =>
-    render(
-      <BackendProvider backend={backend}>
-        <HostProvider host={host}>
-          <OptionList property={{ ...select, type, config: { options } }} />
-        </HostProvider>
-      </BackendProvider>,
-    );
+    render(listOf(type, options));
+  type Option = ReturnType<typeof option>;
   const priority = [option("h", "High"), option("l", "Low"), option("m", "Medium")];
   const status = [
     option("t", "Todo", "todo"),
@@ -314,6 +317,32 @@ describe("option list", () => {
     ]);
     expect((view.getByLabelText("Move High up") as HTMLButtonElement).disabled).toBe(true);
     expect((view.getByLabelText("Move Medium down") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test("a moved option keeps the focus, also when another change comes before its move", async () => {
+    const [high, low, medium] = priority as [Option, Option, Option];
+    const view = list("select", priority);
+    const up = view.getByLabelText("Move Medium up");
+    up.focus();
+    await act(async () => void fireEvent.click(up));
+    const recoloured: Option = { ...high, color: "red" };
+    view.rerender(listOf("select", [recoloured, low, medium]));
+    // Moving its element drops the focus, which happy-dom does not do by itself.
+    up.blur();
+    view.rerender(listOf("select", [recoloured, medium, low]));
+    const row = view.getByLabelText("Name of Medium").closest("li")!;
+    expect(row.contains(document.activeElement)).toBe(true);
+  });
+
+  test("focus that left the list before an option moved stays where it went", async () => {
+    const [high, low, medium] = priority as [Option, Option, Option];
+    const view = list("select", priority);
+    const elsewhere = document.body.appendChild(document.createElement("button"));
+    await act(async () => void fireEvent.click(view.getByLabelText("Move Medium up")));
+    elsewhere.focus();
+    view.rerender(listOf("select", [high, medium, low]));
+    expect(document.activeElement).toBe(elsewhere);
+    elsewhere.remove();
   });
 
   test("a status moves to the next group as one step, and is added to the group it is typed in", async () => {

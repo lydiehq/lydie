@@ -667,12 +667,24 @@ function DocEditor({
   };
 
   if (binding?.unavailable) {
+    const { session, isCutOff } = binding;
     return (
       <EmptyState
         className="h-full"
         title="You no longer have access to this page"
         illustration={<NoAccessIllustration />}
-        description="Someone removed your access, or the page was deleted."
+        description={
+          isCutOff
+            ? "Someone removed your access, or the page was deleted. What you wrote last was not sent: it is only on this device."
+            : "Someone removed your access, or the page was deleted."
+        }
+        action={
+          isCutOff ? (
+            <Button onPress={() => void navigator.clipboard.writeText(session.text())}>
+              Copy the text
+            </Button>
+          ) : undefined
+        }
       />
     );
   }
@@ -681,10 +693,11 @@ function DocEditor({
     <div
       ref={scroller}
       // Overlays find the scroll container by this (no computed-style walk). One that puts
-      // something beside the text (comments) sets `--doc-margin` for room on the right.
+      // something beside the text (comments) sets `--doc-margin` for room on the right, and
+      // `data-margin-moves` once the page is open: a page that opens with it is not to glide there.
       // A collection's page: `isolate` keeps its table's layers inside it.
       data-scroll-root=""
-      className={`flex min-h-0 grow flex-col ${collection ? "isolate [container-type:size] overflow-auto" : "overflow-y-auto"} pr-[var(--doc-margin,0px)] motion-safe:transition-[padding] motion-safe:duration-200`}
+      className={`flex min-h-0 grow flex-col ${collection ? "isolate [container-type:size] overflow-auto" : "overflow-y-auto"} pr-[var(--doc-margin,0px)] motion-safe:data-margin-moves:transition-[padding] motion-safe:data-margin-moves:duration-200`}
       onScroll={(event) => {
         const top = event.currentTarget.scrollTop;
         if (scrollTimer.current) clearTimeout(scrollTimer.current);
@@ -709,7 +722,17 @@ function DocEditor({
       <div className={collection ? "flex w-max min-w-full shrink-0 grow flex-col" : "contents"}>
         <div className={collection ? `${DOCUMENT_PINNED_X} shrink-0` : "contents"}>
           {binding?.readOnly && (
-            <StatusBanner kind="info">You can view this page but not edit it.</StatusBanner>
+            <StatusBanner kind="info">
+              You can view this page but not edit it.
+              {binding.isCutOff &&
+                " What you wrote last was not sent: only you see it, on this device."}
+            </StatusBanner>
+          )}
+          {binding?.isUnsafe && (
+            <StatusBanner kind="error">
+              What you write here cannot be saved on this device, which may be out of storage space.
+              Keep this page open until you are online.
+            </StatusBanner>
           )}
           {isUnsent && (
             <StatusBanner kind="info">
@@ -777,6 +800,7 @@ function DocEditor({
                   key={isUnsent ? "unsent" : "body"}
                   aria-label="Document content"
                   content={content}
+                  undoName={`${tabId}:${id}`}
                   editable={!isUnsent}
                   collab={
                     binding && !isUnsent

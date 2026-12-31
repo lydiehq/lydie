@@ -26,7 +26,7 @@ lydie mcp --vault ~/Notes --stdio              # for clients that launch the ser
 
 - Vault: `--vault`, else `$LYDIE_VAULT`, else the current folder if it has `.lydie/` or `.obsidian/`.
 - Database: `--db <file>`, else `<defaultDataDir()>/workspaces/<hash>.sqlite` (`$LYDIE_DATA_DIR`
-  overrides the data folder). It is separate from the desktop app's database; both see each
+  overrides the data folder); version history in `keptDataDir()`, which is no cache. It is separate from the desktop app's database; both see each
   other's writes as changes to the folder.
 - Values: positional args per the command's `args`; flags are `--kebab-case`; JSON values for
   objects and lists; `null` for nullable fields; booleans as `--flag`, `--flag=false`, `--no-flag`.

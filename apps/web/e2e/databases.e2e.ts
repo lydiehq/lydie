@@ -150,8 +150,14 @@ async function closePopover() {
   const dialogs = page.getByRole("dialog");
   const count = await dialogs.count();
   if (count === 0) return;
-  await dialogs.last().focus();
-  await page.keyboard.press("Escape");
+  // In one go: half a second after it opens, react-aria blurs a dialog that has the focus itself and
+  // focuses it again (for VoiceOver), and a key pressed in between goes to the page.
+  await dialogs.last().evaluate((dialog: HTMLElement) => {
+    dialog.focus();
+    const escape = { key: "Escape", code: "Escape", bubbles: true, cancelable: true };
+    dialog.dispatchEvent(new KeyboardEvent("keydown", escape));
+    dialog.dispatchEvent(new KeyboardEvent("keyup", escape));
+  });
   await until(async () => (await dialogs.count()) < count, 3000, "popover closed");
 }
 
@@ -1351,6 +1357,126 @@ describe("inline collections and properties", () => {
       .waitFor();
   });
 
+  test("a long table in a page keeps its header while it is on screen", async () => {
+    const id = await api<string>(
+      `async (host) => {
+        const { ops } = host.backend;
+        const { workspaceId } = host.backend.info;
+        const made = await ops.database.create({ workspaceId, parentId: null, title: "Long table" });
+        const databaseId = made.database.id;
+        for (let i = 1; i <= 40; i++) await ops.database.createRow({ databaseId, title: "Row " + i });
+        const note = await ops.doc.create({ workspaceId, title: "Around a table" });
+        const after = Array.from({ length: 40 }, (_, i) => "After " + i).join("\\n\\n");
+        await ops.doc.updateBody({ id: note.id, markdown: "Before\\n\\n![[" + databaseId + ".base]]\\n\\n" + after });
+        host.app.openDoc(note.id);
+        return databaseId;
+      }`,
+    );
+    // By its name: the page being left (Getting started) has a table in it too.
+    const table = focused()
+      .locator(`[data-testid=inline-database][data-target="${id}.base"]`)
+      .getByRole("grid", { name: "Table" });
+    await table.locator("[role=row][data-row-id]").first().waitFor();
+    const places = () =>
+      table.evaluate((el) => {
+        const { top } = el.closest("[data-scroll-root]")!.getBoundingClientRect();
+        const header = el.querySelector("[aria-rowindex='1']")!.getBoundingClientRect();
+        return { header: header.top - top, top: el.getBoundingClientRect().top - top };
+      });
+    type Places = Awaited<ReturnType<typeof places>>;
+    const scrolledTo = (into: number, label: string, ok: (now: Places) => boolean) =>
+      until(
+        async () => {
+          await table.evaluate((el, into) => {
+            const root = el.closest("[data-scroll-root]")!;
+            const by = el.getBoundingClientRect().top - root.getBoundingClientRect().top + into;
+            if (Math.abs(by) > 1) root.scrollTop += by;
+          }, into);
+          const now = await places();
+          return Math.abs(now.top + into) <= 1 && ok(now);
+        },
+        10_000,
+        label,
+      );
+    const onTable = ({ header, top }: Places) => Math.abs(header - top) <= 1;
+
+    await until(
+      async () => {
+        const now = await places();
+        return now.top > 50 && onTable(now);
+      },
+      10_000,
+      "the header on its table",
+    );
+    await scrolledTo(400, "the header at the top", ({ header }) => Math.abs(header) <= 1);
+    await page.screenshot({ path: "/tmp/lydie-databases-e2e-pinned.png" });
+    // Pressed where it is now, over rows that are under it.
+    await table.getByRole("button", { name: "Name property" }).click();
+    await page.getByRole("dialog").first().waitFor();
+    await page.keyboard.press("Escape");
+
+    // Past the table it leaves with the last row.
+    const height = (await table.boundingBox())!.height;
+    await scrolledTo(height + 100, "the header gone", ({ header }) => header < -100);
+    await scrolledTo(-100, "the header back on its table", onTable);
+  });
+
+  test("a view is mounted once as its page opens, in a page and on its own", async () => {
+    await installWorkCounter(page);
+    await page.reload();
+    await page.waitForFunction(() => Boolean((window as any).__lydie?.host));
+    const ids = await api<{ pages: string[]; other: string }>(
+      `async (host) => {
+        const { ops } = host.backend;
+        const { workspaceId } = host.backend.info;
+        const made = await ops.database.create({ workspaceId, parentId: null, title: "Things" });
+        const databaseId = made.database.id;
+        const types = ["board", "list", "calendar", "chart"];
+        for (const type of types) await ops.database.createView({ databaseId, name: type, type });
+        await ops.database.createRow({ databaseId, title: "One" });
+        const pages = [databaseId];
+        for (const view of ["", ...types.map((type) => "#" + type)]) {
+          const note = await ops.doc.create({ workspaceId, title: "Shows" + view });
+          await ops.doc.updateBody({ id: note.id, markdown: "![[" + databaseId + ".base" + view + "]]" });
+          pages.push(note.id);
+        }
+        const other = await ops.doc.create({ workspaceId, title: "Elsewhere" });
+        return { pages, other: other.id };
+      }`,
+    );
+    await page.evaluate(() => {
+      const w = window as any;
+      w.mounts = 0;
+      const seen = new WeakSet<Element>();
+      new MutationObserver((records) => {
+        for (const { addedNodes } of records)
+          for (const node of addedNodes)
+            if (node instanceof Element)
+              for (const el of [node, ...node.querySelectorAll("*")])
+                if (el.matches("[data-testid=database]") && !seen.has(el)) {
+                  seen.add(el);
+                  w.mounts++;
+                }
+      }).observe(document, { childList: true, subtree: true });
+    });
+    const open = async (id: string) => {
+      await api("(host, id) => host.app.openDoc(id)", id);
+      await page.locator(`[data-testid=doc-view][data-doc-id="${id}"]`).waitFor();
+    };
+    const mounts: number[] = [];
+    // The first one again at the end: a page opened again is one more.
+    for (const id of [...ids.pages, ids.pages[0]!]) {
+      await open(ids.other);
+      const before = await page.evaluate(() => (window as any).mounts as number);
+      await open(id);
+      await database().waitFor();
+      // Once everything asked for has come to rest.
+      await workOf(page, async () => {});
+      mounts.push((await page.evaluate(() => (window as any).mounts as number)) - before);
+    }
+    expect(mounts).toEqual([1, 1, 1, 1, 1, 1, 1]);
+  });
+
   test("properties panel: a page's frontmatter and a row's schema", async () => {
     // A vault page with frontmatter under a plain parent page that has another sub-page.
     const ids = await api<{ trips: string; lisbon: string }>(
@@ -1491,7 +1617,17 @@ describe("options of a select", () => {
     );
     await page.keyboard.press("Enter");
     await inOrder(id, "Priority", ["Low", "High", "Medium"]);
-    await closePopover();
+    // First now, it cannot go further up: its name has the focus, and Escape closes the menu.
+    await until(
+      () =>
+        row("Low")
+          .getByRole("textbox")
+          .evaluate((el) => el === document.activeElement),
+      3000,
+      "the name of Low has the focus",
+    );
+    await page.keyboard.press("Escape");
+    await until(async () => (await menu.count()) === 0, 3000, "menu closed by Escape");
     await undo();
     await undo();
     await inOrder(id, "Priority", ["High", "Medium", "Low"]);
@@ -1792,6 +1928,37 @@ describe("summaries", () => {
 });
 
 // Limits are a quarter over the work of 2.0.0-alpha.15 and -alpha.16, which was the same.
+describe("opening a collection", () => {
+  test("its first rows are read while the pointer rests on it, and the table asks for no others", async () => {
+    await page.waitForFunction(() => Boolean((window as any).__lydie?.host));
+    await page.evaluate(async () => {
+      const w = window as any;
+      const { backend } = w.__lydie.host;
+      const { workspaceId } = backend.info;
+      const { database } = await backend.ops.database.create({ workspaceId, title: "Seeds" });
+      await backend.ops.database.createRow({ databaseId: database.id, title: "Beans" });
+      w.__asked = [];
+      const live = backend.live.bind(backend);
+      backend.live = (name: string, params: any) => {
+        const handle = live(name, params);
+        if (name === "database.view" && params.databaseId === database.id)
+          w.__asked.push({ key: JSON.stringify(params), handle });
+        return handle;
+      };
+    });
+    const asked = () =>
+      page.evaluate(() => [...new Set((window as any).__asked.map((a: any) => a.key))].sort());
+    await page.getByRole("treeitem").filter({ hasText: "Seeds" }).first().hover();
+    await page.waitForFunction(() =>
+      (window as any).__asked.some(({ handle }: any) => !handle.getSnapshot().isLoading),
+    );
+    const ahead = await asked();
+    await page.getByRole("treeitem").filter({ hasText: "Seeds" }).first().click();
+    await rowNamed("Beans").waitFor();
+    expect(await asked()).toEqual(ahead);
+  });
+});
+
 describe("the work a table of 2,000 pages does", () => {
   test("scrolling, a cell edit and a filter change stay within what they need", async () => {
     await installWorkCounter(page);

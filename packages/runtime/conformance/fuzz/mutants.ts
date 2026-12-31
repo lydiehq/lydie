@@ -55,7 +55,7 @@ export const mutants: Record<string, Edit> = {
   },
   "doc.move: undo leaves the page at its new place among its siblings": {
     file: "handlers/doc.ts",
-    find: 'ctx.inverse("doc.move", { id: doc.id, parentId: doc.parentId, sortKey: doc.sortKey });',
+    find: 'ctx.inverse("doc.move", { id: doc.id, parentId: doc.parentId, sortKey: back });',
     replace: 'ctx.inverse("doc.move", { id: doc.id, parentId: doc.parentId, sortKey });',
   },
   "doc.setProperties: undo does not take away a new property": {

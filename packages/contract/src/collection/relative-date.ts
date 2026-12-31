@@ -11,15 +11,19 @@ export type FilterClock = {
 const UNIT_MS = { minute: 60_000, hour: 3_600_000, day: 86_400_000, week: 604_800_000 };
 
 // A month without the day ends on its last one: a month before Mar 31 is Feb 28.
-function shifted(ms: number, amount: number, unit: NonNullable<RelativeDate["unit"]>): Date {
-  if (unit !== "month" && unit !== "year") return new Date(ms + amount * UNIT_MS[unit]);
+export function addMonths(ms: number, months: number): Date {
   const date = new Date(ms);
   const day = date.getUTCDate();
   date.setUTCDate(1);
-  date.setUTCMonth(date.getUTCMonth() + amount * (unit === "year" ? 12 : 1));
+  date.setUTCMonth(date.getUTCMonth() + months);
   const last = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
   date.setUTCDate(Math.min(day, last));
   return date;
+}
+
+function shifted(ms: number, amount: number, unit: NonNullable<RelativeDate["unit"]>): Date {
+  if (unit !== "month" && unit !== "year") return new Date(ms + amount * UNIT_MS[unit]);
+  return addMonths(ms, amount * (unit === "year" ? 12 : 1));
 }
 
 // A filter value with "me" and relative dates resolved.

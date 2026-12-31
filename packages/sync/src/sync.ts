@@ -1,3 +1,4 @@
+import { isStorageFull } from "@lydie/contract";
 import { syncStateOf } from "@lydie/store";
 import type { Store, StoreStatus } from "@lydie/store";
 import type { SyncStatus as SyncStatusOfPowerSync } from "@powersync/common";
@@ -84,9 +85,13 @@ export type BackendStatusShape = {
   lastSyncedAt: string | null;
   error: string | null;
   awaitingFirstSync: boolean;
+  rejected: Pick<RejectedChange, "operationId" | "operation" | "reason" | "rejectedAt">[];
 };
 
-export function toBackendStatus(status: SyncStatus): BackendStatusShape {
+export function toBackendStatus(
+  status: SyncStatus,
+  rejected: readonly RejectedChange[],
+): BackendStatusShape {
   const sync =
     status.state === "signed-out" || status.state === "auth-expired" ? "error" : status.state;
   return {
@@ -97,6 +102,36 @@ export function toBackendStatus(status: SyncStatus): BackendStatusShape {
     lastSyncedAt: status.lastSyncedAt,
     error: sync === "error" && status.state !== "error" ? status.state : status.error,
     awaitingFirstSync: status.awaitingFirstSync,
+    // Without what was written, which can be a whole page.
+    rejected: rejected.map(({ operationId, operation, reason, rejectedAt }) => ({
+      operationId,
+      operation,
+      reason,
+      rejectedAt,
+    })),
+  };
+}
+
+// The engine knows of rows and files only: this has a status say "syncing" for "synced" while a page's
+// text is not with the server either. What waits for the rows alone reads the engine's own.
+export function withPageText<T>(
+  status: { get(): T; subscribe(listener: () => void): () => void },
+  hasUnsentText: Observable<boolean>,
+  toSyncing: (status: T) => T,
+): Observable<T> {
+  let last: { from: T; value: T } | null = null;
+  const get = () => {
+    const from = status.get();
+    if (!hasUnsentText.get()) return from;
+    if (last?.from !== from) last = { from, value: toSyncing(from) };
+    return last!.value;
+  };
+  return {
+    get,
+    subscribe(listener) {
+      const offs = [status, hasUnsentText].map((source) => source.subscribe(() => listener(get())));
+      return () => offs.forEach((off) => off());
+    },
   };
 }
 
@@ -211,9 +246,6 @@ export function deriveStatus(facts: EngineFacts): SyncStatus {
     outdated: facts.session === "signed-in" && facts.started && facts.outdated === true,
   };
 }
-
-const isStorageFull = (error: string | null) =>
-  error !== null && /database or disk is full|SQLITE_FULL/i.test(error);
 
 // PowerSync's timestamps can be whole seconds, so the comparison is too.
 function syncedSince(lastSyncedAt: string | null, since: number): boolean {

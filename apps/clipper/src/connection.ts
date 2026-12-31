@@ -38,7 +38,8 @@ export function captureTitle(clip: Clip): string {
 }
 
 // `useInbox`: to the inbox, even when a collection takes this type of clip.
-export type CaptureOptions = { useInbox?: boolean };
+// `pageId`: the new page's id, the same each time one clip is sent.
+export type CaptureOptions = { useInbox?: boolean; pageId?: string };
 
 // The capture's input (`inbox.capture`): always a titled page, so the inbox gets a row.
 export function captureInput(
@@ -56,6 +57,7 @@ export function captureInput(
     ...(clip.attachments?.length ? { attachments: clip.attachments } : {}),
     // Left out otherwise: a server from before `route` refuses a capture that has it.
     ...(options.useInbox ? { route: false } : {}),
+    ...(options.pageId ? { id: options.pageId } : {}),
   };
 }
 

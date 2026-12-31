@@ -1,5 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 // Hosted mode against the live core: sign-up, the hand-off of local notes,
 // two browsers syncing and editing together, offline edits, and team management and sharing.
@@ -246,6 +249,51 @@ describe("hosted mode", () => {
     expect(list.workspaces.map((w) => w.id)).toEqual([emptyId]);
   });
 
+  // Someone who has notes in the cloud wrote more in a browser before signing in there.
+  test("signing in where there are notes asks to move them along: Not now, and Move", async () => {
+    const email = uniqueEmail("nora");
+    const first = await newPage();
+    await createPage(first, "In the cloud");
+    await signUpAndHandOff(first, email);
+    await waitSynced(first);
+
+    const signInWith = async (title: string) => {
+      const page = await newPage();
+      await createPage(page, title, "Written before signing in.");
+      await page.waitForTimeout(600);
+      await resetLimits();
+      await openSignIn(page);
+      await signInDialog(page, email, "sign-in");
+      const asked = page.getByRole("dialog", { name: "Move your notes to the cloud" });
+      await asked
+        .getByText("Move your notes to “My notes”?")
+        .waitFor({ timeout: 30_000 })
+        .catch(async (error: unknown) => {
+          await page.screenshot({ path: "/tmp/lydie-hosted-ask-missing.png" });
+          throw error;
+        });
+      return { page, asked };
+    };
+
+    const later = await signInWith("Left here");
+    await later.page.screenshot({ path: "/tmp/lydie-hosted-ask.png" });
+    await later.asked.getByRole("button", { name: "Not now" }).click();
+    await waitForHosted(later.page);
+    await item(later.page, "In the cloud").waitFor({ timeout: 30_000 });
+
+    const now = await signInWith("Brought along");
+    await now.asked.getByRole("button", { name: "Move", exact: true }).click();
+    await waitForHosted(now.page);
+    await item(now.page, "In the cloud").waitFor({ timeout: 30_000 });
+    await item(now.page, "Brought along").click();
+    await activeEditor(now.page).getByText("Written before signing in.").waitFor({
+      timeout: 30_000,
+    });
+    // The other browser's note stayed where it was; the moved one reached everyone.
+    await item(first, "Brought along").waitFor({ timeout: 30_000 });
+    expect(await item(first, "Left here").count()).toBe(0);
+  });
+
   test("a page's URL names its workspace: it survives a reload and opens for someone signed out", async () => {
     const email = uniqueEmail("url");
     const a = await newPage();
@@ -297,6 +345,135 @@ describe("hosted mode", () => {
     await waitForHosted(b);
     await b.getByText("That workspace is not one of yours").waitFor({ timeout: 10_000 });
     await until(async () => new URL(b.url()).pathname.startsWith(workspace), 10_000, "back home");
+  });
+});
+
+// A Notion export as it is made since 2025 (plugins/import-notion/test/today.ts), of one collection:
+// an address, a phone number, a unique ID, and a button, which only the CSV has.
+async function notionExport(): Promise<string> {
+  const id = (digit: string) => digit.repeat(32);
+  const page = (title: string, properties: string, body: string) =>
+    `<html><head><title>${title}</title></head><body><article class="page sans"><header><h1 class="page-title">${title}</h1><table class="properties"><tbody>${properties}</tbody></table></header><div class="page-body">${body}</div></article></body></html>`;
+  const property = (type: string, icon: string, name: string, value: string) =>
+    `<tr class="property-row property-row-${type}"><th><span class="icon property-icon"><img src="https://app.notion.com/icons/${icon}_gray.svg"/></span>${name}</th><td>${value}</td></tr>`;
+  const person = (title: string, email: string, phone: string, number: string) =>
+    page(
+      title,
+      property("email", "at", "Email", `<a href="mailto:${email}" class="url-value">${email}</a>`) +
+        property(
+          "phone_number",
+          "phone",
+          "Phone",
+          `<a href="tel:${phone}" class="url-value">${phone}</a>`,
+        ) +
+        property("auto_increment_id", "number", "ID", number),
+      `<p>About ${title}.</p>`,
+    );
+  const files = {
+    [`Contacts ${id("b")}.csv`]: [
+      "\uFEFFName,Email,Phone,ID,Call",
+      "Ada,ada@example.com,+45 12 34 56 78,CON-1,",
+      "Grace,grace@example.com,+1 555 010 0199,CON-7,",
+    ].join("\r\n"),
+    [`Contacts/Ada ${id("1")}.html`]: person("Ada", "ada@example.com", "+45 12 34 56 78", "CON-1"),
+    [`Contacts/Grace ${id("2")}.html`]: person(
+      "Grace",
+      "grace@example.com",
+      "+1 555 010 0199",
+      "CON-7",
+    ),
+  };
+  const dir = await mkdtemp(join(tmpdir(), "lydie-notion-"));
+  try {
+    for (const [path, text] of Object.entries(files)) await Bun.write(join(dir, path), text);
+    const zipped = Bun.spawnSync(["zip", "-qr", "-", "."], { cwd: dir });
+    if (!zipped.success) throw new Error(zipped.stderr.toString());
+    return zipped.stdout.toString("base64");
+  } finally {
+    await rm(dir, { recursive: true });
+  }
+}
+
+async function importFromNotion(page: Page, zip: string) {
+  const settings = await openSettingsPage(page, "Import and export");
+  await settings.getByRole("button", { name: "Import from Notion" }).click();
+  const dialog = page.getByRole("dialog", { name: "Import from Notion" });
+  const chooser = page.waitForEvent("filechooser");
+  await dialog.getByRole("button", { name: "Choose file…" }).click();
+  await (
+    await chooser
+  ).setFiles({
+    name: "Export.zip",
+    mimeType: "application/zip",
+    buffer: Buffer.from(zip, "base64"),
+  });
+  await dialog.getByTestId("import-summary").waitFor();
+  await dialog.getByRole("button", { name: "Import", exact: true }).click();
+  await dialog.getByTestId("import-done").waitFor({ timeout: 30_000 });
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await closeSettings(page);
+}
+
+// The collection "Contacts" as this window has it: its properties, and each row's values and text.
+function contacts(page: Page) {
+  return page.evaluate(async () => {
+    const { backend } = (window as any).__lydie.host;
+    const { workspaceId } = backend.info;
+    const all = await backend.query("database.list", { workspaceId });
+    const found = all.find((d: { title: string }) => d.title === "Contacts");
+    if (!found) return null;
+    const [{ properties }] = await backend.query("database.get", { id: found.id });
+    const rows = await backend.query("doc.children", { workspaceId, parentId: found.id });
+    const own = properties.filter((p: any) => p.type !== "title");
+    return {
+      properties: own.map((p: any) =>
+        [p.name, p.type, p.config?.prefix].filter(Boolean).join(" "),
+      ) as string[],
+      rows: Object.fromEntries(
+        rows.map((row: any) => [
+          row.title,
+          own.map((p: any) => row.properties[p.key] ?? row.properties[p.id] ?? null),
+        ]),
+      ) as Record<string, unknown[]>,
+    };
+  });
+}
+
+const CONTACTS = {
+  properties: ["Email email", "Phone phone", "ID uniqueId CON"],
+  rows: {
+    Ada: ["ada@example.com", "+45 12 34 56 78", 1],
+    Grace: ["grace@example.com", "+1 555 010 0199", 7],
+  },
+};
+
+describe("importing from Notion", () => {
+  test("a collection is the same in a folder, in the cloud and on a second device", async () => {
+    const zip = await notionExport();
+    // A browser's own workspace is a folder of files.
+    const folder = await newPage();
+    await importFromNotion(folder, zip);
+    expect(await contacts(folder)).toEqual(CONTACTS);
+    await folder.reload();
+    await folder.getByTestId("app-shell").waitFor({ timeout: 30_000 });
+    expect(await contacts(folder)).toEqual(CONTACTS);
+
+    const email = uniqueEmail("notion");
+    const cloud = await newPage();
+    await signUpAndHandOff(cloud, email);
+    await importFromNotion(cloud, zip);
+    expect(await contacts(cloud)).toEqual(CONTACTS);
+    await waitSynced(cloud);
+    expect(await contacts(cloud)).toEqual(CONTACTS);
+
+    const second = await newPage();
+    await signInAndOpen(second, email, "My notes");
+    await until(
+      async () => Object.keys((await contacts(second))?.rows ?? {}).length === 2,
+      30_000,
+      "the rows on the second device",
+    );
+    expect(await contacts(second)).toEqual(CONTACTS);
   });
 });
 
@@ -1146,7 +1323,7 @@ describe("account security", () => {
     const email = uniqueEmail("twofa");
     const a = await newPage();
     await signUpAndHandOff(a, email);
-    let settings = await openSettingsPage(a, "Account");
+    let settings = await openSettingsPage(a, "Security & access");
     await settings.getByTestId("two-factor-status").filter({ hasText: "off" }).waitFor();
     await settings.getByRole("button", { name: "Turn on…" }).click();
     const setup = a.getByRole("dialog", { name: "Turn on two-step verification" });
@@ -1185,20 +1362,13 @@ describe("account security", () => {
     await verify.getByLabel("Backup code").fill(backup[0]!);
     await verify.getByRole("button", { name: "Verify" }).click();
     await verify.waitFor({ state: "detached" });
-    await b.getByRole("button", { name: /^Workspace:/ }).click();
-    await b
-      .getByTestId("workspace-list")
-      .getByRole("button")
-      .filter({ hasText: "My notes" })
-      .filter({ hasNotText: "This browser" })
-      .first()
-      .click();
+    // Signing in opens the person's cloud workspace.
     await waitForHosted(b);
     await item(b, "After two-step").first().waitFor({ timeout: 30_000 });
 
     // The first browser lists both and signs the other one out.
     await closeSettings(a);
-    settings = await openSettingsPage(a, "Account");
+    settings = await openSettingsPage(a, "Security & access");
     const devices = settings.getByTestId("signed-in-device");
     await until(async () => (await devices.count()) === 2, 10_000, "two devices");
     await devices.filter({ hasText: "This device" }).waitFor();
@@ -1258,6 +1428,12 @@ describe("passwords", () => {
       body: JSON.stringify({ email, password: PASSWORD }),
     });
     expect(created.ok).toBe(true);
+    const { token: signedIn } = (await created.json()) as { token: string };
+    await fetch(`${CORE_URL}/v1/workspaces`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${signedIn}` },
+      body: JSON.stringify({ name: "Studio" }),
+    });
 
     const page = await newPage();
     await page.getByRole("button", { name: /^Workspace:/ }).click();
@@ -1281,6 +1457,8 @@ describe("passwords", () => {
     await reset.getByRole("button", { name: "Set new password" }).click();
     await reset.getByRole("heading", { name: "Your password is changed" }).waitFor();
     expect(new URL(page.url()).search).toBe("");
+    // A reset ends the devices only, says so, and links to where the rest is ended.
+    await reset.getByText("API tokens and connected apps were not ended.").waitFor();
     expect(await passwordWorks(email, PASSWORD)).toBe(false);
     expect(await passwordWorks(email, "a brand new password")).toBe(true);
 
@@ -1289,6 +1467,13 @@ describe("passwords", () => {
     await reset.getByLabel("Password").fill("a brand new password");
     await reset.getByRole("button", { name: "Sign in" }).click();
     await reset.getByRole("button", { name: "Open Lydie" }).waitFor();
+    await reset.getByRole("link", { name: "Security & access" }).click();
+    const security = page.getByRole("dialog", { name: "Settings" });
+    await security.getByTestId("signed-in-device").first().waitFor({ timeout: 30_000 });
+    await security.getByText("No API tokens.").waitFor();
+    await security.getByText("No apps connected.").waitFor();
+    await page.screenshot({ path: "/tmp/lydie-security-and-access.png" });
+    expect(new URL(page.url()).pathname).toMatch(/\/w\/[^/]+\/settings\/security$/);
 
     // The link works once.
     await page.goto(new URL(`reset-password?token=${encodeURIComponent(token)}`, server.url).href);
@@ -1303,7 +1488,7 @@ describe("passwords", () => {
     // From the workspace menu: the Home page's search field has the focus, and the shortcut.
     await page.getByRole("button", { name: /^Workspace:/ }).click();
     await page.getByRole("button", { name: /^Settings/ }).click();
-    const settings = await openSettingsPage(page, "Account");
+    const settings = await openSettingsPage(page, "Security & access");
     await settings.getByRole("button", { name: "Change password…" }).click();
     const change = page.getByRole("dialog", { name: "Change password" });
     await change.getByLabel("Current password").fill("not it at all");
@@ -1470,7 +1655,6 @@ describe("hosted MCP over OAuth", () => {
     expect(names.length).toBeGreaterThan(5);
 
     // Bob's window: the hosted MCP URL, the OAuth snippet and the connected app.
-    b!.on("dialog", (dialog) => void dialog.accept());
     const settings = await openSettingsPage(b!, "Agents & API");
     await settings
       .getByText(`${new URL("/__core", server.url).toString()}/mcp`)
@@ -1486,6 +1670,10 @@ describe("hosted MCP over OAuth", () => {
     await apps.getByText("Test agent").waitFor({ timeout: 15_000 });
     await b!.screenshot({ path: "/tmp/lydie-settings-connected-apps.png" });
     await apps.getByRole("button", { name: "Disconnect Test agent" }).click();
+    await b!
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Disconnect", exact: true })
+      .click();
     await apps.waitFor({ state: "detached", timeout: 10_000 });
     await settings.getByText("No apps connected.").waitFor();
     await until(

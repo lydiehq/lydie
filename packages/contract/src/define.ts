@@ -40,6 +40,10 @@ export type McpToolSpec = {
   destructive?: boolean;
   // openWorldHint: the tool reaches past the workspace (publishing to a blog). Default false.
   openWorld?: boolean;
+  // What an agent gets of the output, where the whole of it is mostly what only an app needs.
+  answer?: { schema: z.ZodType; of: (output: never) => unknown };
+  // An input that names a document, which may also be a row's unique id ("LYD-12").
+  rowInput?: string;
 };
 
 // Not a tool. The reason names the tool that covers the operation ("update_doc sets the title"),
@@ -79,6 +83,9 @@ type CommonFields<Id extends string, I extends z.ZodType, O extends z.ZodType> =
   // input that is kept or sent on (the operation log, the history journal) has them replaced by
   // `redactInput`. Required for keys named like one (SECRET_KEY), unless allow-listed in a test.
   secrets?: readonly string[];
+  // Top-level input keys that only a replay or an undo gives, having recorded them: left out of the
+  // agents' tools and the command line.
+  recorded?: readonly string[];
   // Opt-out of the REST/MCP/CLI parity rule. The reason is shown in the parity test output.
   internal?: { reason: string };
 };
@@ -151,11 +158,12 @@ function check<Id extends string>(def: CommonFields<Id, z.ZodType, z.ZodType>): 
   if (def.mcp && !tool && !(def.mcp as McpNone).none.trim()) {
     throw new Error(`${def.id}: mcp { none } needs a reason`);
   }
-  if (def.secrets?.length) {
+  for (const field of ["secrets", "recorded"] as const) {
+    if (!def[field]?.length) continue;
     const keys = inputKeys(def.input);
-    const unknown = def.secrets.filter((key) => !keys.includes(key));
+    const unknown = def[field].filter((key) => !keys.includes(key));
     if (unknown.length > 0) {
-      throw new Error(`${def.id}: secrets ${unknown.join(", ")} are not input keys`);
+      throw new Error(`${def.id}: ${field} ${unknown.join(", ")} are not input keys`);
     }
   }
   if (def.internal && !def.internal.reason.trim()) {

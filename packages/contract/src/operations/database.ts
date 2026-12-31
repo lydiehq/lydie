@@ -15,6 +15,7 @@ import {
   MAX_AUTOMATIONS,
   NewPropertyKey,
   PageLayouts,
+  PropertyConfig,
   PropertyConfigAgentInput,
   PropertyConfigInput,
   PropertyKeyName,
@@ -33,6 +34,7 @@ import { defineOperation, defineQuery } from "../define.ts";
 import {
   Document,
   PropertyValue,
+  Rekeyed,
   SortKey,
   Timestamp,
   Title,
@@ -49,6 +51,7 @@ const placement = {
   afterId: Uuid.optional().describe("Place directly after this sibling."),
   beforeId: Uuid.optional().describe("Place directly before this sibling."),
   sortKey: SortKey.optional().describe("Explicit fractional key (recorded so replays converge)."),
+  siblings: Rekeyed.optional(),
 };
 
 // Settings that were valid once may not be now (a property they name is gone or has another type), and
@@ -63,6 +66,55 @@ const write = {
   undo: "inverse" as const,
   emits: ["database.changed"] as const,
 };
+
+// A definition as an agent reads it: what names and settles things, without who made each part when, and
+// without settings that are not set. Options keep their ids, so that a list of them can be written back.
+export const DatabaseForAgents = z
+  .object({
+    database: z.object({ id: Uuid, config: z.record(z.string(), z.unknown()).optional() }),
+    properties: z.array(
+      z.object({
+        id: Uuid,
+        name: z.string(),
+        type: PropertyType,
+        key: z.string(),
+        config: PropertyConfig.optional(),
+      }),
+    ),
+    views: z.array(
+      z.object({ id: Uuid, name: z.string(), type: ViewType, config: ViewConfigPatch.optional() }),
+    ),
+  })
+  .meta({ id: "DatabaseForAgents" });
+
+const isUnset = (value: unknown) =>
+  value === null || (typeof value === "object" && Object.keys(value).length === 0);
+
+function configForAgents({ extra: _, ...config }: Record<string, unknown>) {
+  const set = Object.entries(config).filter(([, v]) => v !== undefined && !isUnset(v));
+  return set.length > 0 ? { config: Object.fromEntries(set) } : {};
+}
+
+export function definitionForAgents({ database, properties, views }: DatabaseDefinition) {
+  return {
+    database: { id: database.id, ...configForAgents(database.config) },
+    properties: properties.map(({ id, name, type, key, config }) => ({
+      id,
+      name,
+      type,
+      key,
+      ...configForAgents(config),
+    })),
+    views: views.map(({ id, name, type, config }) => ({
+      id,
+      name,
+      type,
+      ...configForAgents(config),
+    })),
+  };
+}
+
+const forAgents = { schema: DatabaseForAgents, of: definitionForAgents };
 
 export const databaseCreate = defineOperation({
   id: "database.create",
@@ -92,13 +144,14 @@ export const databaseCreate = defineOperation({
     titlePropertyId: Uuid.optional(),
     viewId: Uuid.optional(),
   }),
+  recorded: ["siblings"],
   output: DatabaseDefinition,
   ...write,
   destructive: false,
   idempotent: false,
   emits: ["database.changed", "doc.created"],
   rest: { method: "POST", path: "/databases" },
-  mcp: { name: "create_database", title: "Create database" },
+  mcp: { name: "create_database", title: "Create database", answer: forAgents },
   cli: { command: ["db", "create"], args: ["title"] },
   ui: { commandPalette: { title: "New database", group: "Database" } },
 });
@@ -254,7 +307,11 @@ export const databaseGet = defineQuery({
   output: DatabaseDefinition,
   scopes: ["docs:read"],
   rest: { method: "GET", path: "/databases/{id}" },
-  mcp: { name: "get_database", title: "Get database" },
+  mcp: {
+    name: "get_database",
+    title: "Get database",
+    answer: forAgents,
+  },
   cli: { command: ["db", "get"], args: ["id"] },
 });
 
@@ -293,8 +350,8 @@ export const databaseQuery = defineQuery({
   id: "database.query",
   summary: "Query a database",
   description:
-    "Returns one window of a view's rows (filtered, sorted, grouped), with the total and group " +
-    "counts. Pass viewId for a saved view, or view for an ad-hoc one (both: view overrides). " +
+    "Returns one window of rows, with the total and group counts: every row, unless viewId (a " +
+    "saved view) or view (an ad-hoc one; both: view overrides) filters, sorts or groups them. " +
     "Properties in filters, sorts and groups are named by id, key or name. Page with window " +
     "(offset, limit; hasMore says whether rows remain). uniqueId values are numbers (shown as " +
     'prefix-number, e.g. LYD-12); filters take 12 or "LYD-12".',
@@ -316,7 +373,7 @@ export const databaseQuery = defineQuery({
       .optional()
       .describe(
         "The caller's IANA time zone, e.g. Europe/Copenhagen: the days created and updated times " +
-          "are filtered and grouped by. Default: UTC.",
+          "are filtered and grouped by. Default: UTC, or a folder's own device's.",
       ),
   }),
   output: ViewResult,
@@ -346,6 +403,7 @@ export const databaseAddProperty = defineOperation({
     reverseName: z.string().trim().min(1).max(200).optional().describe("Two-way relations."),
     ...placement,
   }),
+  recorded: ["siblings"],
   output: DatabaseProperty,
   ...write,
   emits: ["database.changed", "doc.propertiesChanged"],
@@ -424,6 +482,7 @@ export const databaseMoveProperty = defineOperation({
   id: "database.moveProperty",
   summary: "Reorder a database property",
   input: z.object({ id: Uuid, ...placement }),
+  recorded: ["siblings"],
   output: DatabaseProperty,
   ...write,
   destructive: false,
@@ -549,6 +608,7 @@ export const databaseCreateView = defineOperation({
     config: ViewConfig.default(ViewConfig.parse({})),
     ...placement,
   }),
+  recorded: ["siblings"],
   output: DatabaseView,
   ...write,
   destructive: false,
@@ -580,7 +640,9 @@ export const databaseDuplicateView = defineOperation({
     newId: Uuid.optional(),
     name: z.string().trim().min(1).max(200).optional(),
     sortKey: SortKey.optional(),
+    siblings: Rekeyed.optional(),
   }),
+  recorded: ["siblings"],
   output: DatabaseView,
   ...write,
   destructive: false,
@@ -595,6 +657,7 @@ export const databaseMoveView = defineOperation({
   summary: "Reorder a database view",
   description: "The first view opens by default (and is what a plain embed shows).",
   input: z.object({ id: Uuid, ...placement }),
+  recorded: ["siblings"],
   output: DatabaseView,
   ...write,
   destructive: false,

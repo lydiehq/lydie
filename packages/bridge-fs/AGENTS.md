@@ -107,6 +107,7 @@ VaultFiles = {
   read(path): Promise<{ bytes; mtime; size; id? } | null>
   readText(path): Promise<string | null>            // lossy UTF-8
   write(path, data): Promise<{ mtime; size; id? }>  // atomic, creates parents
+  replace(path, data): Promise<{ … } | null>        // `write`, but never makes a file: null
   move(from, to): Promise<boolean>                  // refuses to overwrite (case-only renames
                                                     // allowed); false: nothing at `from`
   replace?(path, data, seen): Promise<… | null>     // write, only while the file is as `seen`; null
@@ -313,18 +314,24 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
   with `file_index` (mtime+size, then sha256), read what changed, pair
   vanished and new files by hash, id, then file id (renames while closed keep their ids), write the database directly
   in a few transactions, resolving links in memory with the runtime's own `resolveLink`.
+  Closing meanwhile ends an index at its next step (`stopIndexing`): while files are read, and on
+  a first open also between chunks. The file index is recorded last, so the next open reads again.
+  It runs to the end when an operation waits for its file to be written.
 - **Watch** (the port's `watch`, debounced; delete-only batches wait `renameWindowMs` for the other half
   of a rename): rescan the reported paths, pair renames by hash, then by id, folders by their
   contents, and apply the difference as operations by `BRIDGE_ACTOR` (`history: false`: journaled
   for session undo, never on an undo stack). The file index is recorded once per batch, after
   the operations.
+  @parcel/watcher can lose an event, so the Node files ask for a rescan once the folder is quiet
+  after a change, at most every 30 s (`watchSurely`, native-watch.ts, says how).
   One half of a move can be reported long before the other, and a scan lists folders one after
   another, so a file moved meanwhile can be found nowhere or twice. A document is purged, or a file
   that matches one becomes a new document, only after a scan of the whole folder that began when the
   old place was already empty (`mayHaveMoved`; the index does the same), and during which no folder
   changed (its mtime): else it scans again, ten times at most. An ordinary delete takes one scan. A note edited and moved before the bridge saw either, with no `id:` in its file,
   is recognised by its file id (`VaultStat.id`, kept in `file_index.hash` after the content hash)
-  where the port has one and the file was edited in place; otherwise it is a new document.
+  where the port has one and the file was edited in place; otherwise by its lines (`similar.ts`:
+  half of them under the same file name, three quarters under another, and only one such file).
 - **Operations → files**: the runtime's events port. For each touched document the bridge makes the
   files match the database, then resolves, so an operation completes when its files landed. Those
   tasks jump ahead of queued watcher batches; while a document has unwritten changes, a watcher
@@ -352,8 +359,11 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
   (`merge-definition.ts`): by property and view id, the file's value where both changed one
   setting. A .base file that is not valid YAML changes nothing.
 - **Writes no operation asked for** (rows after a two-way relation or a move, `Placed.tidies`) never
-  make a file that is gone: another program deleted or moved it since the batch read it. They wait
+  make a file that is gone (`VaultFiles.replace`): another program deleted or moved it since the batch read it. They wait
   for the flush after the rescan that sees it (`missing`).
+- **A folder that is gone** (its disk taken out, moved as a whole) is not one whose notes were
+  deleted: nothing is purged when the folder cannot be listed or holds nothing, not even `.lydie/`
+  (`isHere`).
 - **Own writes** are recognised by hash (the index is updated before the watcher reports them).
 - **Writing over an external change** the bridge has not processed yet: three-way merge with the last
   agreed text (`merge3`); a true conflict keeps the disk version in the file, writes the other one to
@@ -454,6 +464,9 @@ File names (`fileNameFor`, `uniqueName`, `compareNames`, `titleOf`), `baseDefini
 workspace exports also use, so the two cannot drift. `exportsTo(dir, name)` is the runtime's
 `Exports` port for hosts that cannot ask where to save (the CLI: the current directory);
 `openVault({ exports })` passes a port to the runtime (the desktop app's save dialog).
+An export of a folder takes from it what the database does not hold (`Blob.folder`): front matter
+that is no property, files where they are, folders without a note, and settings, Obsidian's
+included. `.obsidian/` itself is left out: plugins keep keys and tokens there.
 `src/export.test.ts`: an export equals the vault folder byte for byte and reopens as the same
 workspace; the zip has the same entries; links to files by id (hosted bodies) become the files'
 paths and resolve in the reopened vault.
@@ -534,7 +547,10 @@ The vault gives the runtime one `Versions` port (plan §4, "One mechanism per jo
 - **snapshots** (default): @lydie/runtime's `createSnapshotVersions` over `createFileVersionStore`.
   Files live beside the database, outside the folder (Node: `<database path without .sqlite>.versions/`:
   `<doc id>.json` and `<doc id>/<version id>.md`), so they are never notes, are not synced by
-  iCloud or Dropbox, and survive a rebuilt database. A purged document's versions are deleted.
+  iCloud or Dropbox, and survive a rebuilt database. The CLI and MCP server have their databases in
+  the system's cache folder, which it may empty, so their snapshots and `.device.json` are in
+  `keptDataDir()` (`kept-data.ts`; moved there on open, merged when an older version wrote to the
+  old place since). A purged document's versions are deleted.
   Every body save records a version, so the store writes a document's files at once only when
   they were not written in the last 30 s; later saves wait in memory (`list` and `read` see them)
   and are written together every 30 s and on close (`flush`). A crash loses only those: the note

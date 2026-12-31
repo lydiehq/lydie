@@ -1,5 +1,4 @@
-// Real stores for tests (Node driver, temp files). Writes go through the store's ports the way
-// @lydie/runtime does it: the rows and the operation-log entry in one transaction.
+// Real stores for tests (Node driver, temp files), written to with the runtime.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,11 +10,13 @@ import type {
   DatabaseView,
   ViewConfigInput,
 } from "@lydie/contract";
+import { createRuntime } from "@lydie/runtime";
+import type { Runtime } from "@lydie/runtime";
 import type { Store } from "@lydie/store";
 import { openNodeStore } from "@lydie/store/node";
 
 import type { AppliedOperation } from "../src/types.ts";
-import { makeOp, testUuid } from "./fake-core.ts";
+import { testUuid } from "./fake-core.ts";
 
 const opened: Array<{ store: Store; dir: string }> = [];
 
@@ -46,43 +47,20 @@ type DocInput = {
   teamspaceId?: string | null;
 };
 
-// doc.create, applied locally and queued (what the runtime would record).
+// What the app writes with: the runtime over this store, as this person. Ids are of this moment, in order.
+const runtimeOf = (store: Store, userId: string) =>
+  createRuntime({ ...store.ports, actor: { type: "user", id: userId }, ids: { uuid: testUuid } });
+
 export async function createDoc(
   store: Store,
   input: DocInput,
   userId = "user-1",
 ): Promise<{ id: string; entry: AppliedOperation }> {
-  const id = input.id ?? testUuid();
-  const now = new Date().toISOString();
-  const entry = makeOp(
-    "doc.create",
-    {
-      workspaceId: input.workspaceId,
-      id,
-      parentId: input.parentId ?? null,
-      title: input.title,
-      properties: {},
-      ...(input.teamspaceId !== undefined ? { teamspaceId: input.teamspaceId } : {}),
-    },
-    userId,
+  const { id } = await runtimeOf(store, userId).ops.doc.create(input);
+  const entry = (await store.oplog.list()).findLast(
+    (queued) => (queued.input as { id?: string }).id === id,
   );
-  await store.ports.db.write(async (tx) => {
-    await tx.docs.insert({
-      id,
-      workspaceId: input.workspaceId,
-      parentId: input.parentId ?? null,
-      title: input.title,
-      sortKey: "a0",
-      properties: {},
-      createdAt: now,
-      updatedAt: now,
-      deletedAt: null,
-      createdBy: userId,
-      updatedBy: userId,
-    });
-    await tx.oplog.append(entry);
-  });
-  return { id, entry };
+  return { id, entry: entry! };
 }
 
 type DatabaseInput = {
@@ -154,46 +132,21 @@ export async function insertDatabase(store: Store, input: DatabaseInput) {
   });
 }
 
-export async function renameDoc(store: Store, id: string, title: string, userId = "user-1") {
-  const entry = await withWorkspace(store, makeOp("doc.rename", { id, title }, userId));
-  await store.ports.db.write(async (tx) => {
-    await tx.docs.update(id, { title, updatedAt: new Date().toISOString(), updatedBy: userId });
-    await tx.oplog.append(entry);
-  });
-  return entry;
-}
+export const renameDoc = (store: Store, id: string, title: string, userId = "user-1") =>
+  runtimeOf(store, userId).ops.doc.rename({ id, title });
 
 export async function crudCount(store: Store): Promise<number> {
   return (await store.db.getUploadQueueStats()).count;
 }
 
-export async function moveDoc(
+export const moveDoc = (store: Store, id: string, parentId: string | null, userId = "user-1") =>
+  runtimeOf(store, userId).ops.doc.move({ id, parentId });
+
+export const trashDoc = (store: Store, id: string, userId = "user-1") =>
+  runtimeOf(store, userId).ops.doc.delete({ id });
+
+export const attachFile = (
   store: Store,
-  id: string,
-  parentId: string | null,
+  input: Parameters<Runtime["ops"]["attachment"]["create"]>[0],
   userId = "user-1",
-) {
-  const entry = await withWorkspace(store, makeOp("doc.move", { id, parentId }, userId));
-  await store.ports.db.write(async (tx) => {
-    await tx.docs.update(id, { parentId, updatedAt: new Date().toISOString(), updatedBy: userId });
-    await tx.oplog.append(entry);
-  });
-  return entry;
-}
-
-export async function trashDoc(store: Store, id: string, userId = "user-1") {
-  const entry = await withWorkspace(store, makeOp("doc.delete", { id }, userId));
-  const now = new Date().toISOString();
-  await store.ports.db.write(async (tx) => {
-    await tx.docs.update(id, { deletedAt: now, updatedAt: now, updatedBy: userId });
-    await tx.oplog.append(entry);
-  });
-  return entry;
-}
-
-// The runtime records the document's workspace on every entry.
-async function withWorkspace(store: Store, entry: AppliedOperation) {
-  const id = (entry.input as { id: string }).id;
-  const found = await store.getDoc(id, { includeBody: false });
-  return { ...entry, workspaceId: found?.document.workspaceId ?? null };
-}
+) => runtimeOf(store, userId).ops.attachment.create(input);

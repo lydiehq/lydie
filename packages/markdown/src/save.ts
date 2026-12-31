@@ -29,6 +29,7 @@ import {
   serializeBody,
   serializeListItem,
 } from "./serialize";
+import { literalTagsOf } from "./tags";
 
 export type SaveInput = {
   // The parse of the source the document was loaded from (or the source itself).
@@ -567,6 +568,9 @@ function spliceContainer(edited: Node, orig: Node, span: Span, ctx: SpliceCtx): 
       aggressive: ctx.aggressive,
       avoidMarkers: avoid,
       atFileStart: ctx.fileStart && i === 0 && pre === "",
+      literalTags: p.hintSpan
+        ? literalTagsOf(source.slice(p.hintSpan.from, p.hintSpan.to))
+        : undefined,
     };
     p.text = isListContainer
       ? serializeListItem(

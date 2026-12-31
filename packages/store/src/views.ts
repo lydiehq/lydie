@@ -32,20 +32,22 @@ import type {
 } from "@lydie/contract";
 import { completeFilter, isInstantType } from "@lydie/contract/collection";
 import {
+  arrangeView,
   comparands,
-  computeCells,
   countKey,
   dayComparands,
   foldsCase,
   groupList,
   needsEvaluation,
   PEOPLE,
+  placesIn,
   queryContext,
   queryRelated,
   rollupPlan,
   runView,
   schemaMap,
   TITLE_SEPARATOR,
+  toViewRow,
   viewSummaries,
 } from "@lydie/runtime";
 import type {
@@ -57,10 +59,11 @@ import type {
   ViewQuery,
 } from "@lydie/runtime";
 
+import { arrangedView, docVersions } from "./arranged.ts";
+import type { DocVersions, KeptViews, Read } from "./arranged.ts";
 import { keyPath } from "./rows.ts";
 
 type Row = Record<string, unknown>;
-export type Read = (sql: string, params: unknown[]) => Promise<Row[]>;
 
 // A piece of SQL and its positional parameters.
 type Frag = { s: string; p: unknown[] };
@@ -182,7 +185,8 @@ const isTrue = (p: DatabaseProperty) => sql`(json_type(d.props, ${keyPath(p.key)
 
 // The live pages a relation lists, as `r`, with their place in it (`ri.key`).
 const pages = (p: PropertyLike) => sql`${listItems("d", p.key, "ri")}
-    JOIN doc_props r ON r.id = ri.value AND r.deleted_at IS NULL`;
+    JOIN doc_props r ON r.id = ri.value AND r.deleted_at IS NULL
+      AND r.workspace_id = d.workspace_id`;
 
 function emptiness(p: DatabaseProperty, v: Frag = value(p)): Frag {
   if (p.type === "relation") return sql`(NOT EXISTS (SELECT 1 FROM ${pages(p)}))`;
@@ -613,7 +617,8 @@ function grouping(
           WHERE x.type <> 'null' AND x.key < ${a}.key AND ${itemText("x", "d")} = ${key}))`;
     if (p.type === "relation") {
       joinFrag = sql`${joinFrag}
-        AND EXISTS (SELECT 1 FROM doc_props r WHERE r.id = ${a}.value AND r.deleted_at IS NULL)
+        AND EXISTS (SELECT 1 FROM doc_props r WHERE r.id = ${a}.value AND r.deleted_at IS NULL
+          AND r.workspace_id = d.workspace_id)
         LEFT JOIN doc_props ${a}n ON ${a}n.id = ${a}.value`;
       label = raw(`${alias}n.title`);
     }
@@ -702,6 +707,21 @@ function summaryParts(p: PropertyLike, i: number): SummaryParts {
       num: none,
       on: raw("0"),
       key: none,
+      date: none,
+      text: none,
+    };
+  }
+  if (p.type === "relation") {
+    const none = raw("NULL");
+    return {
+      read: [
+        sql`(SELECT json_group_array(id) FROM (SELECT r.id AS id FROM ${pages(p)} ORDER BY ri.key))
+          AS j${raw(String(i))}`,
+      ],
+      empty: sql`(${j} IS '[]')`,
+      num: none,
+      on: raw("0"),
+      key: sql`NULLIF(${j}, '[]')`,
       date: none,
       text: none,
     };
@@ -894,6 +914,19 @@ export type CompiledView = {
 };
 
 // The statement: kind 0 rows are (group, subGroup, count) for every group, kind 1 rows the window.
+// The properties a view filters, sorts or groups by.
+function usedIn(q: ViewQuery): Set<string> {
+  const { filter, sorts, groupBy, subGroupBy } = q.config;
+  const used = new Set([...sorts, groupBy, subGroupBy].flatMap((by) => by?.propertyId ?? []));
+  const visit = (n: FilterNode | null | undefined) => {
+    if (n?.type === "group") n.children.forEach(visit);
+    else if (n?.type === "condition") used.add(n.propertyId);
+  };
+  visit(q.databaseFilter);
+  visit(filter);
+  return used;
+}
+
 // The rollups a view filters, sorts or groups by, each with its `ru` column. Callers check
 // `needsEvaluation` first, so every one has a plan.
 function viewRollups(q: ViewQuery): Map<string, Rollup> {
@@ -902,17 +935,7 @@ function viewRollups(q: ViewQuery): Map<string, Rollup> {
     targets: new Map(q.targets.map((t) => [t.id, t])),
     schemas: schemaMap(q.schemas ?? []),
   };
-  const used = new Set<string>();
-  const visit = (n: FilterNode | null | undefined) => {
-    if (!n) return;
-    if (n.type === "group") n.children.forEach(visit);
-    else if (n.type === "condition") used.add(n.propertyId);
-  };
-  visit(q.databaseFilter);
-  visit(q.config.filter);
-  for (const s of q.config.sorts) used.add(s.propertyId);
-  if (q.config.groupBy) used.add(q.config.groupBy.propertyId);
-  if (q.config.subGroupBy) used.add(q.config.subGroupBy.propertyId);
+  const used = usedIn(q);
   const out = new Map<string, Rollup>();
   for (const p of q.properties) {
     if (p.type !== "rollup" || !used.has(p.id)) continue;
@@ -922,7 +945,8 @@ function viewRollups(q: ViewQuery): Map<string, Rollup> {
   return out;
 }
 
-export function compileView(q: ViewQuery): CompiledView {
+// `part`: the window's pages, or every place of the view in order, as one row of JSON (kind 4).
+export function compileView(q: ViewQuery, part: "window" | "order" = "window"): CompiledView {
   const rollups = viewRollups(q);
   const ctx: Ctx = {
     me: q.me,
@@ -1085,13 +1109,22 @@ export function compileView(q: ViewQuery): CompiledView {
     : raw("");
   // The window sorts ids and keys only; the 100 rows' JSON is read after the LIMIT.
   const needsDoc = !!w.range;
+  const isGrouped = raw(g || sg ? "json(p)" : "p");
+  const place = raw(g || sg ? "json_array(id, g, sg)" : "id");
+  const placed =
+    part === "order"
+      ? sql`SELECT 4, NULL, NULL, NULL, NULL, NULL,
+          (SELECT json_group_array(${isGrouped}) FROM (SELECT ${place} AS p FROM ${raw(source)}
+            ORDER BY ${order(source)})), NULL, NULL, NULL, NULL, NULL, NULL, NULL${pad}`
+      : null;
   const statement = sql`WITH ${join(ctes, ", ")}
     SELECT 0 AS kind, g, sg, count(*) AS n, ${raw(g?.label ? "max(gn)" : "NULL")} AS gn,
       ${raw(sg?.label ? "max(sgn)" : "NULL")} AS sgn, ${raw(nulls)}${pad} FROM ${raw(source)} GROUP BY g, sg
     ${agg ? sql`UNION ALL ${agg.whole(source, exploded)}` : raw("")}
     ${agg?.groups ? sql`UNION ALL ${agg.groups(source)}` : raw("")}
-    UNION ALL
-    SELECT * FROM (
+    UNION ALL ${
+      placed ??
+      sql`SELECT * FROM (
       SELECT 1, w.g, w.sg, NULL, NULL, NULL, d.id, d.title, d.sort_key, json(d.props),
              d.created_at, d.updated_at, d.created_by, d.updated_by${pad}
       FROM (
@@ -1102,7 +1135,8 @@ export function compileView(q: ViewQuery): CompiledView {
         LIMIT ${w.limit} OFFSET ${w.offset}
       ) w
       JOIN doc_props d ON d.id = w.id
-      ORDER BY ${order("w")})`;
+      ORDER BY ${order("w")})`
+    }`;
   return {
     sql: statement.s,
     params: statement.p,
@@ -1127,36 +1161,29 @@ function toRowDoc(r: Row): RowDoc {
 }
 
 // Live documents among `ids`, in one query (a hop of `queryRelated`).
-async function liveDocs(read: Read, ids: readonly string[]): Promise<RowDoc[]> {
+async function liveDocs(
+  read: Read,
+  { workspaceId }: ViewQuery,
+  ids: readonly string[],
+): Promise<RowDoc[]> {
   const found = await read(
-    `SELECT ${ROW_COLUMNS} FROM doc_props WHERE id IN (SELECT value FROM json_each(?)) AND deleted_at IS NULL`,
-    [JSON.stringify(ids)],
+    `SELECT ${ROW_COLUMNS} FROM doc_props
+     WHERE id IN (SELECT value FROM json_each(?)) AND deleted_at IS NULL AND workspace_id = ?`,
+    [JSON.stringify(ids), workspaceId],
   );
   return found.map(toRowDoc);
 }
 
-// Documents by id, each with its change counter (`doc_versions`); null for an id without one.
-export type DocVersions = Map<string, number | null>;
-
-export async function docVersions(read: Read, ids: readonly string[]): Promise<DocVersions> {
-  const rows = await read(
-    `SELECT i.value AS id, v.version AS version
-     FROM json_each(?) i LEFT JOIN doc_versions v ON v.id = i.value`,
-    [JSON.stringify(ids)],
-  );
-  return new Map(rows.map((r) => [String(r.id), r.version === null ? null : Number(r.version)]));
-}
-
 // The pages the compiled statement itself reads through relations, for every row of the view: the
-// titles a sort or a group orders by and the targets of its rollups.
+// titles a filter, a sort or a group goes by, the pages a summary counts and the targets of its rollups.
 async function sqlRelated(read: Read, q: ViewQuery): Promise<string[]> {
-  const used = [
-    ...q.config.sorts.map((s) => s.propertyId),
-    q.config.groupBy?.propertyId,
-    q.config.subGroupBy?.propertyId,
-  ];
+  const used = usedIn(q);
   const relations = [
-    ...q.properties.filter((p) => p.type === "relation" && used.includes(p.id)),
+    ...q.properties.filter(
+      (p) =>
+        p.type === "relation" &&
+        (used.has(p.id) || (q.aggregates && Object.hasOwn(q.config.summaries, p.id))),
+    ),
     ...[...viewRollups(q).values()].flatMap(({ plan }) =>
       plan.source === "none" ? [] : [plan.relation],
     ),
@@ -1183,15 +1210,35 @@ export async function peopleOf(read: Read, workspaceId: string): Promise<PersonN
   return [...names].map(([id, name]) => ({ id, name }));
 }
 
+type Place = { row: RowDoc; g: GroupKey; sg: GroupKey };
+type Load = (ids: string[]) => Promise<RowDoc[]>;
+type Whole = Pick<ViewResult, "total" | "groups" | "summaries">;
+
+const rowOf = (q: ViewQuery, { row, g, sg }: Place, ctx: ViewContext): ViewRow =>
+  toViewRow(row, q.config.groupBy ? g : null, q.config.subGroupBy ? sg : null, ctx);
+
 // Runs a view: SQL when it can, JavaScript over every row when the view filters, sorts or groups by
 // something only JavaScript evaluates. `related` is filled with every page the run looks for through
 // a relation, found or not, and its change counter from before it is read: a write in between leaves
-// the counter behind.
+// the counter behind. `kept`: views read before, for one whose windows are read one after another.
 export async function runViewQuery(
   read: Read,
   q: ViewQuery,
-  related?: DocVersions,
+  options: { related?: DocVersions; kept?: KeptViews; mayWait?: boolean } = {},
 ): Promise<ViewResult> {
+  const { related, kept, mayWait = false } = options;
+  const loadInto = (into: DocVersions | undefined) => {
+    const note = async (ids: readonly string[]) => {
+      const fresh = into ? ids.filter((id) => !into.has(id)) : [];
+      if (fresh.length === 0) return;
+      for (const [id, version] of await docVersions(read, fresh)) into?.set(id, version);
+    };
+    const load: Load = async (ids) => {
+      await note(ids);
+      return liveDocs(read, q, ids);
+    };
+    return { note, load };
+  };
   const spec = {
     config: q.config,
     database: { filter: q.databaseFilter, templateIds: q.templateIds ?? [] },
@@ -1201,16 +1248,8 @@ export async function runViewQuery(
     targets: new Map(q.targets.map((t) => [t.id, t])),
     schemas: schemaMap(q.schemas ?? []),
   };
-  const note = async (ids: readonly string[]) => {
-    const fresh = related ? ids.filter((id) => !related.has(id)) : [];
-    if (fresh.length === 0) return;
-    for (const [id, version] of await docVersions(read, fresh)) related?.set(id, version);
-  };
-  const load = async (ids: string[]) => {
-    await note(ids);
-    return liveDocs(read, ids);
-  };
-  if (needsEvaluation(spec, q.properties, lookup)) {
+  const isEvaluated = needsEvaluation(spec, q.properties, lookup);
+  const everyRow = async (load: Load) => {
     const rows = (
       await read(
         `SELECT ${ROW_COLUMNS} FROM doc_props
@@ -1218,13 +1257,67 @@ export async function runViewQuery(
         [q.databaseId, ...(q.rowId ? [q.rowId] : [])],
       )
     ).map(toRowDoc);
-    return runView(rows, spec, q.window, queryContext(q, await queryRelated(q, rows, load)));
+    return { rows, ctx: queryContext(q, await queryRelated(q, rows, load)) };
+  };
+
+  const { note, load } = loadInto(related);
+  const arranged =
+    kept &&
+    (await arrangedView(read, q, kept, mayWait, async (into) => {
+      const reading = loadInto(into);
+      if (isEvaluated) {
+        const { rows, ctx } = await everyRow(reading.load);
+        const { places, ...whole } = arrangeView(rows, spec, ctx);
+        return { ...whole, order: places.map(({ row, g, sg }) => ({ id: row.id, g, sg })) };
+      }
+      await reading.note(await sqlRelated(read, q));
+      const { whole, order } = await readCompiled(read, q, "order", reading.load);
+      return { ...whole, order };
+    }));
+  if (arranged) {
+    const { offset, limit } = q.window;
+    const window = placesIn(arranged.order, q.window).slice(offset, offset + limit);
+    const found = new Map(
+      (
+        await liveDocs(
+          read,
+          q,
+          window.map(({ id }) => id),
+        )
+      ).map((d) => [d.id, d]),
+    );
+    const page = window.flatMap(({ id, g, sg }) => {
+      const row = found.get(id);
+      return row ? [{ row, g, sg }] : [];
+    });
+    // One that is gone by now: the view has changed since.
+    if (page.length === window.length) {
+      for (const [id, version] of arranged.related) related?.set(id, version);
+      const pages = page.map(({ row }) => row);
+      const ctx = queryContext(q, await queryRelated(q, pages, load));
+      const { total, groups, summaries } = arranged;
+      const rows = page.map((place) => rowOf(q, place, ctx));
+      return { total, offset, rows, groups, ...(summaries ? { summaries } : {}) };
+    }
+  }
+
+  if (isEvaluated) {
+    const { rows, ctx } = await everyRow(load);
+    return runView(rows, spec, q.window, ctx);
   }
   if (related) await note(await sqlRelated(read, q));
-  const compiled = compileView(q);
+  const { whole, page, ctx } = await readCompiled(read, q, "window", load);
+  const rows = page.map((place) => rowOf(q, place, ctx));
+  const { total, ...rest } = whole;
+  return { total, offset: q.window.offset, rows, ...rest };
+}
+
+async function readCompiled(read: Read, q: ViewQuery, part: "window" | "order", load: Load) {
+  const compiled = compileView(q, part);
   const result = await read(compiled.sql, compiled.params);
   const counts = new Map<string, number>();
-  const page: { row: RowDoc; g: GroupKey; sg: GroupKey }[] = [];
+  const page: Place[] = [];
+  let order: { id: string; g: GroupKey; sg: GroupKey }[] = [];
   let total = 0;
   let summaries: ViewSummaries | undefined;
   const groupSummaries = new Map<string, ViewSummaries>();
@@ -1242,46 +1335,33 @@ export async function runViewQuery(
     } else if (kind === 2) summaries = compiled.summaries?.(r);
     else if (kind === 3 && compiled.summaries)
       groupSummaries.set(countKey(null, g), compiled.summaries(r));
-    else page.push({ row: toRowDoc(r), g, sg });
+    else if (kind === 4) {
+      const places = JSON.parse(String(r.id)) as (string | [string, GroupKey, GroupKey])[];
+      order = places.map((place) => {
+        const [id, of, sub] = typeof place === "string" ? [place, null, null] : place;
+        return { id, g: of, sg: sub };
+      });
+    } else page.push({ row: toRowDoc(r), g, sg });
   }
   const prop = (id: string | undefined) => q.properties.find((p) => p.id === id);
   const gp = q.config.groupBy ? prop(q.config.groupBy.propertyId) : undefined;
   const sgp = q.config.subGroupBy ? prop(q.config.subGroupBy.propertyId) : undefined;
-  const ctx = queryContext(
-    q,
-    await queryRelated(
-      q,
-      page.map((e) => e.row),
-      load,
-    ),
-  );
-  const rows: ViewRow[] = page.map(({ row, g, sg }) => ({
-    id: row.id,
-    title: row.title,
-    sortKey: row.sortKey,
-    properties: row.properties,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-    createdBy: row.createdBy ?? null,
-    updatedBy: row.updatedBy ?? null,
-    group: gp ? g : null,
-    subGroup: sgp ? sg : null,
-    computed: computeCells(row, ctx),
-  }));
-  let groups = groupList(q.config, gp, sgp, counts, { labels, subLabels, ctx });
-  const out: ViewResult = { total, offset: q.window.offset, rows, groups };
-  if (!summaries) return out;
-  out.summaries = summaries;
-  if (gp && !sgp) {
-    // A group without pages has no kind 3 row: its summaries are those of no pages.
-    const none = emptySummaries(q);
-    groups = groups.map((group) => ({
-      ...group,
-      summaries: groupSummaries.get(countKey(null, group.key)) ?? none,
-    }));
-    out.groups = groups;
+  const pages = page.map((e) => e.row);
+  const ctx = queryContext(q, await queryRelated(q, pages, load));
+  const groups = groupList(q.config, gp, sgp, counts, { labels, subLabels, ctx });
+  const whole: Whole = { total, groups };
+  if (summaries) {
+    whole.summaries = summaries;
+    if (gp && !sgp) {
+      // A group without pages has no kind 3 row: its summaries are those of no pages.
+      const none = emptySummaries(q);
+      whole.groups = groups.map((group) => ({
+        ...group,
+        summaries: groupSummaries.get(countKey(null, group.key)) ?? none,
+      }));
+    }
   }
-  return out;
+  return { whole, page, order, ctx };
 }
 
 function emptySummaries(q: ViewQuery): ViewSummaries {

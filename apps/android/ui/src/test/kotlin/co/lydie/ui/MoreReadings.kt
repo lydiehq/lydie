@@ -59,6 +59,7 @@ object WorkspacesReading : Reading<WorkspacesState, WorkspacesAction, Workspaces
             WorkspacesAction.SignIn -> hand.tap("signIn")
             WorkspacesAction.SignOut -> hand.tap("signOut")
             WorkspacesAction.OpenCaptures -> hand.tap("captures")
+            WorkspacesAction.DeleteAccount -> hand.tap("deleteAccount")
             is WorkspacesAction.Answer -> hand.answer(action.yes)
             WorkspacesAction.Unknown -> false
         },
@@ -74,7 +75,7 @@ object WorkspacesReading : Reading<WorkspacesState, WorkspacesAction, Workspaces
         is WorkspacesEffect.Confirm -> hand.showsQuestion(effect.message, effect.detail, effect.confirm)
         is WorkspacesEffect.Toast -> hand.showsToast(effect.message, effect.detail, null)
         // Home is under a sheet, which a recording does not have, and it opens no other app.
-        WorkspacesEffect.GoHome, WorkspacesEffect.OpenStore, WorkspacesEffect.Unknown -> Unit
+        WorkspacesEffect.GoHome, WorkspacesEffect.OpenStore, is WorkspacesEffect.OpenLink, WorkspacesEffect.Unknown -> Unit
     }
 
     override fun differences(state: WorkspacesState, seen: Tree) {
@@ -88,7 +89,7 @@ object WorkspacesReading : Reading<WorkspacesState, WorkspacesAction, Workspaces
             "heading" to state.heading, "message" to state.message, "retry" to state.retry, "update" to state.update?.text, "openStore" to state.update?.button,
             "sync" to state.sync, "dismiss" to state.refused?.button, "account" to state.account, "signIn" to state.signIn,
             "signOut" to "Sign out".takeIf { state.canSignOut },
-            "loading" to "Loading".takeIf { state.loading }, "sharing" to state.sharing, "captures" to state.waiting,
+            "loading" to "Loading".takeIf { state.loading }, "sharing" to state.sharing, "captures" to state.waiting, "deleteAccount" to state.deleteAccount,
             "diagnostics" to "Diagnostics".takeIf { state.diagnostics.isNotEmpty() },
         )) seen.says(id, text)
         val reasons = state.refused?.reasons.orEmpty()
@@ -235,7 +236,7 @@ class PageMenuReading(private val page: String) : Reading<PageMenuState, PageMen
         when (action) {
             // The page is open: its menu does not offer that.
             is PageMenuAction.Choose -> action.action != PageMenuActionId.Open && choose(state.actions.firstOrNull { it.id == action.action }?.title, hand)
-            is PageMenuAction.GoUp -> choose(state.above.firstOrNull { it.id == action.page }?.title, hand)
+            is PageMenuAction.GoUp -> choose("In ${state.above.lastOrNull()?.title}", hand) && state.above.any { it.id == action.page && hand.appears(named(it.title)) && hand.tapNamed(it.title) }
             is PageMenuAction.Answer -> hand.answer(action.yes)
             PageMenuAction.Undo, is PageMenuAction.UndoStep -> hand.has(named("Undo")) && hand.tapNamed("Undo")
             is PageMenuAction.Rename, PageMenuAction.Unknown -> false

@@ -16,6 +16,8 @@ const thread: CommentsThread = {
   when: "now",
   at: null,
   text: "This is **not** right:\nsee [the source](https://example.test/a)",
+  canEdit: false,
+  edit: null,
   canDelete: false,
   open: true,
   passage: null,

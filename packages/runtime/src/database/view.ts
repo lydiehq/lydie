@@ -996,9 +996,11 @@ export type ViewSpec = {
   aggregates?: boolean;
 };
 
-// A page's value as a summary reads it: what it stores, or the document's column.
-function summaryInput(row: RowDoc, p: PropertyLike): unknown {
+// A page's value as a summary reads it: what it stores, a relation's live pages, or the document's column.
+function summaryInput(row: RowDoc, p: PropertyLike, ctx: ViewContext): unknown {
   switch (p.type) {
+    case "relation":
+      return relatedOf(row, p, ctx).map((d) => d.id);
     case "title":
       return row.title;
     case "createdTime":
@@ -1030,13 +1032,14 @@ export function viewSummaries(
 function summariesOver(
   wanted: readonly { property: PropertyLike; name: string }[],
   rows: readonly RowDoc[],
+  ctx: ViewContext,
 ): ViewSummaries {
   const out: ViewSummaries = {};
   for (const { property, name } of wanted) {
     const value = summaryValue(
       name,
       property.type,
-      rows.map((row) => summaryInput(row, property)),
+      rows.map((row) => summaryInput(row, property, ctx)),
     );
     if (value !== undefined) out[property.id] = value;
   }
@@ -1045,12 +1048,60 @@ function summariesOver(
 
 type Entry = { row: RowDoc; g: GroupKey; sg: GroupKey };
 
+// A view before anyone looks at a part of it: every place in it in order, its groups and its summaries.
+export type ArrangedView = Pick<ViewResult, "total" | "groups" | "summaries"> & {
+  places: readonly { row: RowDoc; g: GroupKey; sg: GroupKey }[];
+};
+
 export function runView(
   rows: readonly RowDoc[],
   spec: ViewSpec,
   window: ViewWindow,
   ctx: ViewContext,
 ): ViewResult {
+  const { places, total, ...whole } = arrangeView(rows, spec, ctx);
+  const { config } = spec;
+  let selected = placesIn(places, window);
+  if (window.range) {
+    const id = window.range.propertyId ?? config.layout.calendarPropertyId;
+    const rp = ctx.properties.find((p) => p.id === id);
+    const { start, end } = window.range;
+    selected = rp
+      ? selected.filter((e) => {
+          const v = dateText(rp.type, cellValue(e.row, rp), ctx.timeZone);
+          if (typeof v !== "string" || v === "") return false;
+          const [from, to] = v.split("/");
+          const s = from!.slice(0, 10);
+          const t = (to ?? from!).slice(0, 10);
+          return s < end && t >= start;
+        })
+      : [];
+  }
+  const page = selected.slice(window.offset, window.offset + window.limit);
+  return {
+    total,
+    offset: window.offset,
+    rows: page.map((e) => toViewRow(e.row, e.g, e.sg, ctx)),
+    ...whole,
+  };
+}
+
+// Those of the window's group.
+export function placesIn<T extends { g: GroupKey; sg: GroupKey }>(
+  places: readonly T[],
+  { group, subGroup }: Pick<ViewWindow, "group" | "subGroup">,
+): readonly T[] {
+  if (group === undefined && subGroup === undefined) return places;
+  return places.filter(
+    (e) => (group === undefined || e.g === group) && (subGroup === undefined || e.sg === subGroup),
+  );
+}
+
+export function arrangeView(
+  rows: readonly RowDoc[],
+  spec: ViewSpec,
+  ctx: ViewContext,
+): ArrangedView {
   const { config } = spec;
   const prop = (id: string | undefined) => ctx.properties.find((p) => p.id === id);
   const filters = [spec.database?.filter, config.filter].flatMap(
@@ -1133,40 +1184,18 @@ export function runView(
     counts.set(countKey(e.sg, e.g), (counts.get(countKey(e.sg, e.g)) ?? 0) + 1);
   const groups = groupList(config, gp, sgp, counts, { labels, subLabels, ctx });
 
-  let selected = entries;
-  if (window.group !== undefined) selected = selected.filter((e) => e.g === window.group);
-  if (window.subGroup !== undefined) selected = selected.filter((e) => e.sg === window.subGroup);
-  if (window.range) {
-    const rp = prop(window.range.propertyId ?? config.layout.calendarPropertyId);
-    const { start, end } = window.range;
-    selected = rp
-      ? selected.filter((e) => {
-          const v = dateText(rp.type, cellValue(e.row, rp), ctx.timeZone);
-          if (typeof v !== "string" || v === "") return false;
-          const [from, to] = v.split("/");
-          const s = from!.slice(0, 10);
-          const t = (to ?? from!).slice(0, 10);
-          return s < end && t >= start;
-        })
-      : [];
-  }
-  const page = selected.slice(window.offset, window.offset + window.limit);
-  const result: ViewResult = {
-    total: entries.length,
-    offset: window.offset,
-    rows: page.map((e) => toViewRow(e.row, e.g, e.sg, ctx)),
-    groups,
-  };
+  const result: ArrangedView = { total: entries.length, groups, places: entries };
   const wanted = spec.aggregates ? viewSummaries(config, ctx.properties) : [];
   if (wanted.length === 0) return result;
   const pages = new Map(entries.map((e) => [e.row.id, e.row]));
-  result.summaries = summariesOver(wanted, [...pages.values()]);
+  result.summaries = summariesOver(wanted, [...pages.values()], ctx);
   if (gp && !sgp) {
     result.groups = groups.map((group) => ({
       ...group,
       summaries: summariesOver(
         wanted,
         entries.filter((e) => e.g === group.key).map((e) => e.row),
+        ctx,
       ),
     }));
   }

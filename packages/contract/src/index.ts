@@ -7,6 +7,7 @@ export * from "./pace.ts";
 export * from "./dates.ts";
 export * from "./database/clips.ts";
 export * from "./database/index.ts";
+export { appName } from "./app-name.ts";
 export * from "./entities.ts";
 export * from "./errors.ts";
 export * from "./events.ts";

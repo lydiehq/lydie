@@ -228,12 +228,22 @@ async function checkHealed(
       if (waiting) say("a change waits", `${device.name}: ${waiting}`);
     }
 
+  const maySend = (device: Device, id: string) => {
+    const doc = server.ports.state.docs.get(id);
+    const level = server.level(device.user, id);
+    return doc && !doc.deletedAt && (level === "edit" || level === "full");
+  };
+  // An open page keeps text that the server will not have, and the status says so for as long.
+  const isRefused = (device: Device) =>
+    Object.entries(device.app?.parts?.collab?.status.get().documents ?? {}).every(
+      ([id, { unsent }]) => !unsent || !maySend(device, id),
+    );
   const isSynced = (device: Device) => {
     const parts = device.app?.parts;
     const status = parts?.status.get();
     return (
       device.busy === 0 &&
-      status?.state === "synced" &&
+      (status?.state === "synced" || (status?.state === "syncing" && isRefused(device))) &&
       !status.awaitingFirstSync &&
       status.pendingOperations === 0 &&
       status.pendingUploads === 0
@@ -271,12 +281,7 @@ async function checkHealed(
         id: string;
       }[]
     ).map(({ id }) => id);
-  const sendable = (device: Device) =>
-    unsent(device).filter((id) => {
-      const doc = server.ports.state.docs.get(id);
-      const level = server.level(device.user, id);
-      return doc && !doc.deletedAt && (level === "edit" || level === "full");
-    });
+  const sendable = (device: Device) => unsent(device).filter((id) => maySend(device, id));
   await within(QUIET_MS, () => devices.every((d) => sendable(d).length === 0));
   const waited = devices.flatMap((d) => sendable(d).map((id) => `${d.name} ${id}`));
   for (const device of devices) {

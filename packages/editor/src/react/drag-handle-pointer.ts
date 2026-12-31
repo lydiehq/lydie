@@ -147,9 +147,24 @@ export function dragHandlePointer({ handle, block }: Options) {
         // take it away. True keeps the key from TipTap, and from ProseMirror, which has no use for a
         // bare modifier.
         keydown: (_view, event) => event.key === "Alt" && visible(),
-        mouseleave: () => {
-          last = null;
-          return false;
+        // A table row's grip lies outside the editor, between a cell and the table's own handle: on
+        // it the handle stays, and it goes when the pointer leaves the grip for neither of them.
+        mouseleave: (view, event) => {
+          const to = event.relatedTarget;
+          const control =
+            to instanceof Element ? to.closest<HTMLElement>("[data-table-control]") : null;
+          if (!control || !visible()) {
+            last = null;
+            return false;
+          }
+          const leave = ({ relatedTarget }: MouseEvent) => {
+            const on = relatedTarget instanceof Node ? relatedTarget : null;
+            if (view.isDestroyed || view.dom.contains(on) || handle()?.contains(on)) return;
+            last = null;
+            view.dispatch(view.state.tr.setMeta("hideDragHandle", true));
+          };
+          control.addEventListener("mouseleave", leave, { once: true });
+          return true;
         },
       },
     },

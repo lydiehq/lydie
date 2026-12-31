@@ -9,6 +9,7 @@ import type { Moved } from "./drag.ts";
 import { createViewReader } from "./list.ts";
 import type { ViewReader } from "./list.ts";
 import { listParams, listProperties, takesPages } from "./query.ts";
+import { groupWho } from "./values.ts";
 import { moveRow } from "./writes.ts";
 
 // Cards are drawn all at once, since the page scrolls as one: so many, then as many more.
@@ -163,7 +164,12 @@ export function boardBody(ports: BodyPorts, first: Shown): Body {
           const waits = cards.length === 0 && count > 0 && column?.reader.getSnapshot().isLoading;
           return {
             id,
-            label: groupLabel(key, grouping, label, spansYears),
+            label: groupLabel(
+              key,
+              grouping,
+              label ?? groupWho(key, grouping, shown.names),
+              spansYears,
+            ),
             color: option?.color ?? null,
             tinted: layout.colorColumns === true && option !== null,
             count,

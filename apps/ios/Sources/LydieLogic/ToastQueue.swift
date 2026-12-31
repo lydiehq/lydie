@@ -1,5 +1,6 @@
 // The one short message over everything: what was just done, or could not be. A newer one takes its place. What an
-// action undoes is already done, so a toast that leaves, however it does, does nothing.
+// action undoes is already done, so a toast that leaves, however it does, does nothing. Undoing the last brings the
+// one before it, as undoing does anywhere.
 //
 // A value without a timer: each call says what time it is (in ms, of any clock that does not stop), `nextAt` says
 // when to call `pass` again.
@@ -56,6 +57,8 @@ public struct ToastQueue<Action> {
     // Counts what opened over it: with each it is drawn anew, on top, and without coming in again.
     public private(set) var raised = 0
 
+    // Those with an action whose place was taken, oldest first.
+    private var before: [ToastInput<Action>] = []
     private var lastId = 0
     private var reader = false
     private var isHeld = false
@@ -94,8 +97,19 @@ public struct ToastQueue<Action> {
             restart(now)
             return
         }
+        if let known = shown?.said, known.action != nil { before.append(known) }
+        put(said, now)
+    }
+    private mutating func put(_ said: ToastInput<Action>, _ now: Double) {
         lastId += 1
         replace(Toast(id: lastId, said: said, repeats: 0), fades: true, now)
+    }
+
+    // Its action was taken.
+    public mutating func act(_ id: Int, _ now: Double) {
+        pass(now)
+        guard shown?.id == id else { return }
+        if let last = before.popLast() { put(last, now) } else { replace(nil, fades: true, now) }
     }
 
     // `atOnce`: it has already gone from the screen, by a swipe.
@@ -141,6 +155,7 @@ public struct ToastQueue<Action> {
 
     private mutating func replace(_ next: Toast<Action>?, fades: Bool, _ now: Double) {
         isHeld = false
+        if next == nil { before = [] }
         leaving = fades ? shown : nil
         leavesAt = leaving == nil ? nil : now + toastExitMs
         shown = next
@@ -166,6 +181,6 @@ public struct ToastQueue<Action> {
 }
 
 private func isSame<Action>(_ a: ToastInput<Action>, _ b: ToastInput<Action>) -> Bool {
-    if let key = a.key, key == b.key { return true }
+    if let key = a.key, let other = b.key { return key == other }
     return a.message == b.message && a.detail == b.detail && a.kind == b.kind && a.button == b.button
 }

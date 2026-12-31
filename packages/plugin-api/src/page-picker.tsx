@@ -1,15 +1,16 @@
-import { findScore } from "@lydie/plugin-api";
-import type { FindCandidate } from "@lydie/plugin-api";
-import { Autocomplete, AutocompleteItem, ListBox, SearchField } from "@lydie/plugin-api/ui";
+// Picks a page by typing its name, in place of what asked for one.
+import { Autocomplete, AutocompleteItem, ListBox, SearchField } from "@lydie/ui";
 import { useState } from "react";
 
-const TOP = "top";
+import { findScore } from "./find.ts";
+import type { FindCandidate } from "./find.ts";
+
 const SHOWN = 8;
 
 type Row = { id: string; title: string; path: string };
 
 // The pages a query finds, best first; without one, the pages changed last.
-export function rowsFor(candidates: readonly FindCandidate[], query: string): Row[] {
+function rowsFor(candidates: readonly FindCandidate[], query: string): Row[] {
   const q = query.trim().toLowerCase();
   const ranked = q
     ? candidates
@@ -24,27 +25,27 @@ export function rowsFor(candidates: readonly FindCandidate[], query: string): Ro
 }
 
 type Props = {
-  // "page": the page a new page goes under, or the top level. "append": the page to add to.
-  mode: "page" | "append";
+  label: string;
+  // What can be picked besides a page (the top level), listed first until something is typed.
+  tops?: readonly { id: string; title: string }[];
+  // Null while they load (`loadFindCandidates`).
   candidates: readonly FindCandidate[] | null;
-  // null: the top level ("page" only).
-  onPick: (id: string | null) => void;
+  // A page's id, or one of `tops`.
+  onPick: (id: string) => void;
   onCancel: () => void;
 };
 
-export function DestinationPicker({ mode, candidates, onPick, onCancel }: Props) {
+export function PagePicker({ label, tops = [], candidates, onPick, onCancel }: Props) {
   const [query, setQuery] = useState("");
   const rows = rowsFor(candidates ?? [], query);
-  const items: Row[] =
-    mode === "page" && !query.trim()
-      ? [{ id: TOP, title: "The top level", path: "" }, ...rows]
-      : rows;
-  const label = mode === "page" ? "Put the new page in" : "Add to the page";
+  const items: Row[] = query.trim()
+    ? rows
+    : [...tops.map((top) => ({ ...top, path: "" })), ...rows];
 
   return (
     <div
       className="flex flex-col gap-2"
-      // Escape goes back to the text instead of closing the box.
+      // Escape goes back to what asked, instead of closing the box it is in.
       onKeyDownCapture={(event) => {
         if (event.key !== "Escape") return;
         event.preventDefault();
@@ -60,7 +61,7 @@ export function DestinationPicker({ mode, candidates, onPick, onCancel }: Props)
             aria-label="Pages"
             items={items}
             className="p-0"
-            onAction={(key) => onPick(key === TOP ? null : String(key))}
+            onAction={(key) => onPick(String(key))}
           >
             {(row) => (
               <AutocompleteItem

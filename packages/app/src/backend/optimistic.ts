@@ -23,8 +23,20 @@ import type {
 
 import type { LiveSource } from "./live-registry.ts";
 
-// Rewrites a live query's rows for an operation; null when it does not touch them.
-export type Patcher<T> = (rows: readonly T[], op: string, input: unknown) => readonly T[] | null;
+// What an operation changes, by name, as text: `title:<id>`, `value:<id>:<key>`.
+type Cells = ReadonlyMap<string, string>;
+
+// Rewrites a live query's rows for an operation; null when it does not touch them or they show its
+// result already.
+export type Patcher<T> = ((
+  rows: readonly T[],
+  op: string,
+  input: unknown,
+) => readonly T[] | null) & {
+  // What `rows` hold where the operation changes them, which tells a result read before it from
+  // one read after. Null: not known for this operation, any result ends its patch.
+  cells?: (rows: readonly T[], op: string, input: unknown) => Cells | null;
+};
 
 // What a patcher may need beyond its rows: a database's properties (value keys by property id).
 export type PatchContext = {
@@ -73,6 +85,30 @@ const renameRows = <T extends { id: string; title: string }>(
 const without = <T extends { id: string }>(rows: readonly T[], id: string) =>
   rows.some((r) => r.id === id) ? rows.filter((r) => r.id !== id) : null;
 
+const same = (a: unknown, b: unknown) => (JSON.stringify(a) ?? "") === (JSON.stringify(b) ?? "");
+
+const valueCells = (id: string, properties: Record<string, unknown>, keys: Iterable<string>) =>
+  [...keys].map((key): [string, string] => [
+    `value:${id}:${key}`,
+    JSON.stringify(properties[key]) ?? "",
+  ]);
+
+// Of rows that are documents, for the operations on one document.
+function documentCells(
+  rows: readonly { id: string; title: string; parentId?: string | null; sortKey?: string }[],
+  op: string,
+  raw: unknown,
+): Cells | null {
+  const { id } = raw as { id?: string };
+  const row = rows.find((r) => r.id === id);
+  const place = [`place:${id}`, row ? `${row.parentId}/${row.sortKey}` : ""] as const;
+  if (op === "doc.rename") return new Map(row ? [[`title:${id}`, row.title]] : []);
+  if (op === "doc.move") return new Map([place]);
+  if (op === "doc.create" || op === "doc.delete")
+    return new Map([[`here:${id}`, row ? "yes" : "no"], place]);
+  return null;
+}
+
 function insertAt<T extends { id: string }>(
   rows: readonly T[],
   row: T,
@@ -112,15 +148,15 @@ function newChild(input: CreateInput, sortKey: string): ChildEntry {
 
 // One level of the tree: renames in place; moves leave or join it at the requested position;
 // creates join it (with a client-minted id); deletes leave it.
-const childrenPatcher =
-  (params: LiveParams<"doc.children">): Patcher<ChildEntry> =>
-  (rows, op, raw) => {
+const childrenPatcher = (params: LiveParams<"doc.children">): Patcher<ChildEntry> => {
+  const patcher: Patcher<ChildEntry> = (rows, op, raw) => {
     const parentId = params.parentId;
     if (op === "doc.rename") return renameRows(rows, raw as RenameInput);
     if (op === "doc.delete") return without(rows, (raw as { id: string }).id);
     if (op === "doc.create") {
       const input = raw as CreateInput;
       if (!input.id || (input.parentId ?? null) !== parentId) return null;
+      if (rows.some((r) => r.id === input.id)) return null;
       // A space's top level (hosted) shows only pages created into that space: a teamspace, or
       // (teamspaceId null) a private section.
       if (parentId === null && params.teamspaceId !== undefined) {
@@ -134,8 +170,12 @@ const childrenPatcher =
     const index = rows.findIndex((r) => r.id === input.id);
     if (input.parentId !== parentId) return index === -1 ? null : without(rows, input.id);
     if (index === -1) return null;
-    return insertAt(rows, rows[index]!, input);
+    const moved = insertAt(rows, rows[index]!, input);
+    return moved.every((r, i) => r === rows[i]) ? null : moved;
   };
+  patcher.cells = documentCells;
+  return patcher;
+};
 
 const docGetPatcher: Patcher<DocWithBody> = (rows, op, raw) => {
   const row = rows[0];
@@ -148,19 +188,33 @@ const docGetPatcher: Patcher<DocWithBody> = (rows, op, raw) => {
     return doc.title === title ? null : [{ ...row, document: { ...doc, title } }];
   }
   if (op === "doc.delete") {
+    if (doc.deletedAt) return null;
     return [{ ...row, document: { ...doc, deletedAt: new Date().toISOString() } }];
   }
   if (op === "doc.setProperties") {
     const { set = {}, unset = [] } = raw as { set?: Properties; unset?: string[] };
     const properties = { ...doc.properties, ...set };
     for (const key of unset) delete properties[key];
+    if ([...Object.keys(set), ...unset].every((k) => same(properties[k], doc.properties[k])))
+      return null;
     return [{ ...row, document: { ...doc, properties } }];
   }
   return null;
 };
 
+docGetPatcher.cells = (rows, op, raw) => {
+  const doc = rows[0]?.document;
+  const { id, set = {}, unset = [] } = raw as { id: string; set?: Properties; unset?: string[] };
+  if (!doc || doc.id !== id) return null;
+  if (op === "doc.rename") return new Map([[`title:${id}`, doc.title]]);
+  if (op === "doc.delete") return new Map([[`here:${id}`, doc.deletedAt ? "no" : "yes"]]);
+  if (op !== "doc.setProperties") return null;
+  return new Map(valueCells(id, doc.properties, [...Object.keys(set), ...unset]));
+};
+
 const ancestorsPatcher: Patcher<LiveRow<"doc.ancestors">> = (rows, op, raw) =>
   op === "doc.rename" ? renameRows(rows, raw as RenameInput) : null;
+ancestorsPatcher.cells = documentCells;
 
 // The flattened tree: renames; a deleted document leaves with its descendants (deeper rows
 // right after it).
@@ -173,12 +227,14 @@ const treePatcher: Patcher<TreeEntry> = (rows, op, raw) => {
   while (end < rows.length && rows[end]!.depth > rows[index]!.depth) end++;
   return [...rows.slice(0, index), ...rows.slice(end)];
 };
+treePatcher.cells = documentCells;
 
 const searchPatcher: Patcher<{ id: string; title: string }> = (rows, op, raw) => {
   if (op === "doc.rename") return renameRows(rows, raw as RenameInput);
   if (op === "doc.delete") return without(rows, (raw as { id: string }).id);
   return null;
 };
+searchPatcher.cells = documentCells;
 
 type SetValuesInput = {
   databaseId: string;
@@ -210,7 +266,20 @@ export function viewPatcher(
   params: DatabaseViewParams,
   ctx: PatchContext,
 ): Patcher<DatabaseViewItem> {
-  return (rows, op, raw) => {
+  const valueChanges = (raw: unknown) => {
+    const changes = new Map<string, { set: Record<string, unknown>; unset: readonly string[] }>();
+    const input = raw as SetValuesInput;
+    if (input.databaseId !== params.databaseId) return changes;
+    for (const id of input.rowIds ?? [])
+      changes.set(id, { set: input.set ?? {}, unset: input.unset ?? [] });
+    for (const u of input.updates ?? [])
+      changes.set(u.rowId, { set: u.set ?? {}, unset: u.unset ?? [] });
+    return changes;
+  };
+  const propertiesById = () =>
+    new Map((ctx.properties(params.databaseId) ?? []).map((p) => [p.id, p]));
+
+  const patcher: Patcher<DatabaseViewItem> = (rows, op, raw) => {
     if (op === "doc.delete" || op === "database.deleteRows") {
       const ids = new Set(
         op === "doc.delete"
@@ -222,16 +291,9 @@ export function viewPatcher(
       if (!rows.some((i) => i.kind === "row" && ids.has(i.row.id))) return null;
       return rows.filter((i) => i.kind !== "row" || !ids.has(i.row.id));
     }
-    const changes = new Map<string, { set: Record<string, unknown>; unset: readonly string[] }>();
-    if (op === "database.setValues") {
-      const input = raw as SetValuesInput;
-      if (input.databaseId !== params.databaseId) return null;
-      for (const id of input.rowIds ?? [])
-        changes.set(id, { set: input.set ?? {}, unset: input.unset ?? [] });
-      for (const u of input.updates ?? [])
-        changes.set(u.rowId, { set: u.set ?? {}, unset: u.unset ?? [] });
-    } else if (op !== "doc.rename") return null;
-    const byId = new Map((ctx.properties(params.databaseId) ?? []).map((p) => [p.id, p]));
+    if (op !== "database.setValues" && op !== "doc.rename") return null;
+    const changes = op === "database.setValues" ? valueChanges(raw) : new Map();
+    const byId = propertiesById();
     let changed = false;
     const out = rows.map((item) => {
       if (item.kind !== "row") return item;
@@ -254,11 +316,29 @@ export function viewPatcher(
         const property = byId.get(id);
         if (property) delete properties[property.key];
       }
+      if (same(properties, item.row.properties)) return item;
       changed = true;
       return { ...item, row: { ...item.row, properties } };
     });
     return changed ? out : null;
   };
+  patcher.cells = (rows, op, raw) => {
+    const documents = rows.flatMap((i) => (i.kind === "row" ? [i.row] : []));
+    if (op === "doc.rename" || op === "doc.delete") return documentCells(documents, op, raw);
+    if (op !== "database.setValues") return null;
+    const changes = valueChanges(raw);
+    const byId = propertiesById();
+    return new Map(
+      documents.flatMap((row) => {
+        const change = changes.get(row.id);
+        if (!change) return [];
+        const ids = [...Object.keys(change.set), ...change.unset];
+        const keys = ids.flatMap((id) => byId.get(id)?.key ?? []);
+        return valueCells(row.id, row.properties, keys);
+      }),
+    );
+  };
+  return patcher;
 }
 
 // A database's definition: view settings, view and property renames, the order of options.
@@ -324,19 +404,23 @@ export function patcherFor(
   }
 }
 
-// Overlays over any live source (the remote backend)
+// Overlays over any live source
 
 type Pending = { id: number; op: string; input: unknown; settled: boolean };
 
 export type Overlays = {
+  // The writes run in this process: by the first emission they are usually committed.
+  readonly inProcess: boolean;
   // Starts showing an operation's patch; settle once it is done (ok: until the next real emission
   // of each query, failed: at once).
   begin(op: string, input: unknown): (ok: boolean) => void;
   pending(): readonly Pending[];
+  // Stops showing what is done, after an undo or redo: its result may never be delivered.
+  dropSettled(): void;
   subscribe(listener: () => void): () => void;
 };
 
-export function createOverlays(): Overlays {
+export function createOverlays({ inProcess = false } = {}): Overlays {
   let pending: Pending[] = [];
   let next = 1;
   const listeners = new Set<() => void>();
@@ -344,6 +428,7 @@ export function createOverlays(): Overlays {
     for (const listener of [...listeners]) listener();
   };
   return {
+    inProcess,
     begin(op, input) {
       const entry: Pending = { id: next++, op, input, settled: false };
       pending = [...pending, entry];
@@ -364,6 +449,11 @@ export function createOverlays(): Overlays {
       };
     },
     pending: () => pending,
+    dropSettled() {
+      if (!pending.some((p) => p.settled)) return;
+      pending = pending.filter((p) => !p.settled);
+      changed();
+    },
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -371,8 +461,82 @@ export function createOverlays(): Overlays {
   };
 }
 
-// Shows `source`'s states with the pending operations' patches on top. A real emission after an
-// operation settled carries its result, so that operation's patch stops applying to this query.
+// Which patches one query still needs. A result can be of a read made before the operation (another
+// change set it off), so the first one after it does not end its patch: what tells is whether the
+// cells the operation changes still hold what they held before.
+function trackPatches<T>(patcher: Patcher<T>, { inProcess, pending }: Overlays) {
+  const done = new Set<number>();
+  // By operation and cell, what a result from before it can hold: the rows as they were, and as
+  // the operations ahead of it leave them.
+  const before = new Map<number, Map<string, Set<string>>>();
+  const remember = (p: Pending, cells: Cells | null | undefined) => {
+    const known = before.get(p.id) ?? new Map<string, Set<string>>();
+    before.set(p.id, known);
+    for (const [name, value] of cells ?? [])
+      known.set(name, (known.get(name) ?? new Set()).add(value));
+  };
+  const apply = (rows: readonly T[], each?: (p: Pending, rows: readonly T[]) => void) => {
+    let data = rows;
+    for (const p of pending()) {
+      each?.(p, data);
+      if (!done.has(p.id)) data = patcher(data, p.op, p.input) ?? data;
+    }
+    return data;
+  };
+  return {
+    apply: (rows: readonly T[]) => apply(rows),
+    // The operations changed; `rows` is what the source last said, null when it has not yet.
+    follow(rows: readonly T[] | null) {
+      const live = new Set(pending().map((p) => p.id));
+      for (const id of [...done, ...before.keys()]) {
+        if (live.has(id)) continue;
+        done.delete(id);
+        before.delete(id);
+      }
+      if (!rows || pending().every((p) => before.has(p.id))) return;
+      const states: (readonly T[])[] = [];
+      apply(rows, (p, data) => {
+        states.push(data);
+        if (before.has(p.id)) return;
+        for (const state of states) remember(p, patcher.cells?.(state, p.op, p.input));
+      });
+    },
+    // A result from the source.
+    receive(rows: readonly T[]) {
+      const seen = new Set<Pending>();
+      // Cells an earlier operation is seen in: for the ones behind it that is still before.
+      const taken = new Set<string>();
+      for (const p of pending()) {
+        if (done.has(p.id)) continue;
+        const cells = patcher.cells?.(rows, p.op, p.input);
+        if (!cells) {
+          if (p.settled || inProcess) done.add(p.id);
+          continue;
+        }
+        const known = before.get(p.id);
+        const moved = [...cells].filter(([name, value]) => known?.get(name)?.has(value) === false);
+        if (moved.some(([name]) => !taken.has(name))) seen.add(p);
+        else {
+          remember(p, new Map(moved));
+          // Or the rows are as it leaves them.
+          if (p.settled && cells.size > 0 && patcher(rows, p.op, p.input) === null) seen.add(p);
+        }
+        for (const [name] of moved) taken.add(name);
+      }
+      // With one change to a document the ones to it ahead of that are in the rows too.
+      const later = new Set<string>();
+      for (const p of [...pending()].reverse()) {
+        const { id } = p.input as { id?: string };
+        if (!seen.has(p) && !(id && later.has(id))) continue;
+        if (id) later.add(id);
+        done.add(p.id);
+      }
+    },
+  };
+}
+
+// Shows `source`'s states with the pending operations' patches on top, each until the source shows
+// the result itself.
 export function overlaySource<T>(
   source: LiveSource<T>,
   patcher: Patcher<T>,
@@ -380,20 +544,13 @@ export function overlaySource<T>(
 ): LiveSource<T> {
   return (emit) => {
     let real: LiveState<T> | null = null;
-    const done = new Set<number>();
+    const patches = trackPatches(patcher, overlays);
     let shown: LiveState<T> | null = null;
     // `now`: a change of the pending operations, which happens in the handler of the input that
     // made it, so the patch paints in that task (the registry batches the rest per frame).
     const show = (now = false) => {
       if (!real) return;
-      let data = real.data;
-      if (!real.isLoading) {
-        for (const p of overlays.pending()) {
-          if (done.has(p.id)) continue;
-          const patched = patcher(data, p.op, p.input);
-          if (patched) data = patched;
-        }
-      }
+      const data = real.isLoading ? real.data : patches.apply(real.data);
       const next = data === real.data ? real : { ...real, data };
       if (next === shown) return;
       shown = next;
@@ -401,13 +558,11 @@ export function overlaySource<T>(
     };
     const stop = source((state, options) => {
       real = state;
-      for (const p of overlays.pending()) if (p.settled) done.add(p.id);
+      if (!state.isLoading) patches.receive(state.data);
       show(options?.now);
     });
     const off = overlays.subscribe(() => {
-      // Patches of operations that left the list (failed, or expired) stop applying.
-      const live = new Set(overlays.pending().map((p) => p.id));
-      for (const id of done) if (!live.has(id)) done.delete(id);
+      patches.follow(real && !real.isLoading ? real.data : null);
       show(true);
     });
     return () => {

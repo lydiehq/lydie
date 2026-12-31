@@ -1,6 +1,6 @@
 import type { AnyOperation } from "../define.ts";
 import type { Registry } from "../registry.ts";
-import { objectProperties, toJsonSchema } from "./json-schema.ts";
+import { objectProperties, toJsonSchema, withoutRecorded } from "./json-schema.ts";
 import type { JsonSchema } from "./json-schema.ts";
 
 export type CliValueType = "string" | "number" | "integer" | "boolean" | "json";
@@ -37,7 +37,7 @@ export function toCliCommands(registry: Registry): CliCommand[] {
 export function toCliCommand(op: AnyOperation): CliCommand {
   const cli = op.cli;
   if (!cli) throw new Error(`${op.id} has no CLI projection`);
-  const { schema, defs } = toJsonSchema(op.input, "input");
+  const { schema, defs } = withoutRecorded(toJsonSchema(op.input, "input"), op.recorded);
   const { properties, required } = objectProperties(schema);
   const positional = cli.args ?? [];
   for (const key of positional) {

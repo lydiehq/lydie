@@ -14,7 +14,7 @@ import {
 import type { Blob, Exports, Handlers, Runtime, Versions } from "@lydie/runtime";
 import type { Store } from "@lydie/store";
 
-import { Bridge } from "./bridge.ts";
+import { Bridge, NOT_INDEXED } from "./bridge.ts";
 import type { IndexReport, VaultStatus } from "./bridge.ts";
 import { extractBody } from "./content.ts";
 import type { StartExtractPool } from "./content.ts";
@@ -22,6 +22,7 @@ import type { VaultFiles } from "./files.ts";
 import { loadWorkspaceConfig, saveWorkspaceConfig } from "./meta.ts";
 import {
   applyPatch,
+  changedSettings,
   checkPatch,
   effectiveSettings,
   obsidianDefaults,
@@ -107,16 +108,6 @@ export type VaultSetup = {
   hasPeer?: boolean;
   // With `indexInBackground`: indexing starts once this settles (the host's first screen is up).
   indexAfter?: Promise<unknown>;
-};
-
-const NOT_INDEXED: IndexReport = {
-  ms: 0,
-  documents: 0,
-  read: 0,
-  created: 0,
-  updated: 0,
-  moved: 0,
-  removed: 0,
 };
 
 export type Vault = {
@@ -269,6 +260,7 @@ export async function openVaultWith(setup: VaultSetup): Promise<Vault> {
     workspaceId: config.workspaceId,
     store,
     attachmentsFolder,
+    settings: () => changedSettings(settings),
     exclude: settings.exclude,
     linkFormat: settings.linkFormat,
     actor,
@@ -303,6 +295,7 @@ export async function openVaultWith(setup: VaultSetup): Promise<Vault> {
     ...(setup.onError ? { onEventError: setup.onError } : {}),
   });
   bridge.attach(runtime);
+  void store.indexPlainText((markdown) => extractBody(markdown).words ?? markdown);
 
   // `init`: make the folder a repository if it is not one. Only when someone turns git on, never
   // on open (a folder copied to a device without its `.git`).
@@ -343,12 +336,15 @@ export async function openVaultWith(setup: VaultSetup): Promise<Vault> {
   let index: IndexReport | null = null;
   let gettingStartedId: string | null = null;
   let closing = false;
+  // A fresh folder is indexed at once, and its Getting started page must be known. So opening waits for
+  // the index, which cannot wait for a screen that comes after opening.
+  const inBackground = setup.indexInBackground === true && !fresh;
   // The index, then version history, the repair of unique ids and the Getting started page, which need it.
   async function finishOpening(): Promise<IndexReport> {
     const done = await bridge.open({
       watch: setup.watch !== false,
-      background: setup.indexInBackground === true && !fresh,
-      ...(setup.indexInBackground && setup.indexAfter ? { after: setup.indexAfter } : {}),
+      background: inBackground,
+      ...(inBackground && setup.indexAfter ? { after: setup.indexAfter } : {}),
     });
     index = done;
     if (closing) return done;
@@ -390,8 +386,7 @@ export async function openVaultWith(setup: VaultSetup): Promise<Vault> {
   }
 
   let indexed: Promise<IndexReport>;
-  // A fresh folder is indexed at once, and its Getting started page must be known.
-  if (setup.indexInBackground && !fresh) {
+  if (inBackground) {
     await bridge.load();
     indexed = finishOpening();
     // Seen by whoever waits for it; not an unhandled rejection meanwhile.
@@ -491,6 +486,7 @@ export async function openVaultWith(setup: VaultSetup): Promise<Vault> {
     close() {
       closed ??= (async () => {
         closing = true;
+        bridge.stopIndexing();
         await indexed.catch(() => {});
         await bridge.close();
         await versionStore.flush();

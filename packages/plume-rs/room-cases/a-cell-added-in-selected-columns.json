@@ -1,0 +1,80 @@
+{
+  "about": "Someone adds a cell to a table without one, in the middle of the selected blocks: they stay selected.",
+  "fault": "others' blocks are selected than were",
+  "room": {
+    "definition": "hosted commented",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "image"
+        },
+        {
+          "type": "columnList",
+          "content": [
+            {
+              "type": "column",
+              "content": [
+                {
+                  "type": "embed"
+                },
+                {
+                  "type": "mathBlock"
+                },
+                {
+                  "type": "embed"
+                },
+                {
+                  "type": "table",
+                  "content": [
+                    {
+                      "type": "tableRow"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "mathBlock",
+          "content": [
+            {
+              "type": "text",
+              "text": "각ᆨ12😀각ᆨ"
+            }
+          ]
+        }
+      ]
+    },
+    "kinds": ["native", "web"],
+    "turns": [
+      {
+        "who": 0,
+        "op": {
+          "do": "remote",
+          "seed": 678203102,
+          "undoable": true
+        }
+      },
+      {
+        "who": 0,
+        "op": {
+          "do": "select",
+          "anchor": [31, 22],
+          "head": [33, 0],
+          "blocks": true
+        }
+      },
+      {
+        "who": 1,
+        "edit": "steps",
+        "seed": 473727158
+      },
+      {
+        "from": 1,
+        "to": 0
+      }
+    ]
+  }
+}

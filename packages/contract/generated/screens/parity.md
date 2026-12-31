@@ -290,13 +290,17 @@ done. –: the app does not use the screen's driver.
 | Action | `toggleResolved` | ✓ | ✓ | ✓ |
 | Action | `typeComment` | ✓ | ✓ | ✓ |
 | Action | `sendComment` | ✓ | ✓ | ✓ |
+| Action | `editComment` | ✓ | ✓ | ✓ |
+| Action | `typeEdit` | ✓ | ✓ | ✓ |
+| Action | `saveEdit` | ✓ | ✓ | ✓ |
+| Action | `cancelEdit` | ✓ | ✓ | ✓ |
 | Action | `resolveThread` | ✓ | ✓ | ✓ |
 | Action | `deleteComment` | ✓ | ✓ | ✓ |
 | Action | `undoDelete` | ✓ | ✓ | ✓ |
 | Effect | `deleted` | ✓ | ✓ | ✓ |
 | Effect | `toast` | ✓ | ✓ | ✓ |
 
-## workspaces (version 2)
+## workspaces (version 3)
 
 |  |  | iOS (SwiftUI) | Android (Compose) | Web |
 | --- | --- | --- | --- | --- |
@@ -309,12 +313,14 @@ done. –: the app does not use the screen's driver.
 | Action | `signIn` | ✓ | ✓ |  |
 | Action | `signOut` | ✓ | ✓ |  |
 | Action | `openCaptures` | ✓ | ✓ |  |
+| Action | `deleteAccount` | ✓ | ✓ |  |
 | Action | `answer` | ✓ | ✓ |  |
 | Effect | `goHome` | ✓ | ✓ |  |
 | Effect | `signIn` | ✓ | ✓ |  |
 | Effect | `openCaptures` | ✓ | ✓ |  |
 | Effect | `openStore` | ✓ | ✓ |  |
 | Effect | `share` | ✓ | ✓ |  |
+| Effect | `openLink` | ✓ | ✓ |  |
 | Effect | `confirm` | ✓ | ✓ |  |
 | Effect | `toast` | ✓ | ✓ |  |
 

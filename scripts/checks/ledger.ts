@@ -174,6 +174,7 @@ export const NOT_IN_CI: Readonly<Record<string, string>> = {
   "apps/web/e2e/databases-perf.e2e.ts": "budgets a shared runner cannot hold: run before a release",
   "apps/web/e2e/hosted.e2e.ts": "needs a hosted server",
   "apps/web/e2e/threads-hosted.e2e.ts": "needs a hosted server",
+  "apps/web/e2e/cloud-pages.e2e.ts": "needs a hosted server",
   "packages/host/test/hosted.live.ts": "needs a hosted server",
   "packages/host/test/hosted-body.live.ts": "needs a hosted server",
   "packages/sync/test/sync.live.ts": "needs a hosted server",

@@ -83,7 +83,7 @@ export const PageMenuEffect = named(
     ),
     act("done", {}).describe("A sheet closes; a menu has closed by itself."),
     act("trashed", { message: z.string(), undo: z.string(), ...toastTiming }).describe(
-      "A toast with a button, which is the action `undo`.",
+      "The page that is open closes, and a toast has a button, which is the action `undo`.",
     ),
     confirm,
     toast,

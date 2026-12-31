@@ -1,3 +1,4 @@
+import { isUuid } from "@lydie/contract";
 import {
   columnShares,
   type ImageAlign,
@@ -16,6 +17,8 @@ import type { Mark, Node } from "prosemirror-model";
 export type RenderOptions = {
   // URL for a wiki link's target (title or path as written), or null to render it as plain text.
   resolveLink?: (target: string) => string | null;
+  // The title of the page an id names, or null when the reader may not learn it.
+  titleOf?: (id: string) => string | null;
   // For publishing: the URL an image or file reference should point at. undefined leaves the
   // source as written; null drops the reference (an attachment that is not available).
   resolveAsset?: (src: string) => string | null | undefined;
@@ -30,6 +33,17 @@ export type RenderOptions = {
   // Math as `\(…\)` / `\[…\]` text, which MathJax and KaTeX plugins pick up.
   mathDelimiters?: boolean;
 };
+
+const COLLECTION = /\.base$/i;
+
+// What a link or an embed is called where it cannot be shown: a collection by its title, and what is
+// written by id by the title of what it names. null: only an id is known, which says nothing to a reader.
+export function targetName(target: string, titleOf?: RenderOptions["titleOf"]): string | null {
+  const name = target.replace(COLLECTION, "");
+  const isId: boolean = isUuid(name);
+  if (isId) return titleOf?.(name.toLowerCase()) ?? null;
+  return name === target ? target : name.split("/").pop()!;
+}
 
 const ESCAPES: Record<string, string> = {
   "&": "&amp;",
@@ -246,7 +260,8 @@ function render(node: Node, options: RenderOptions): string {
     case "wikiLink": {
       const target = str(a.target, "");
       const heading = str(a.heading);
-      const label = str(a.alias) || (heading ? `${target}#${heading}`.replace(/^#/, "") : target);
+      const name = targetName(target, options.titleOf) ?? target;
+      const label = str(a.alias) || (heading ? `${name}#${heading}`.replace(/^#/, "") : name);
       const resolved = options.resolveLink?.(target);
       const href = resolved ? safeUrl(resolved) : null;
       return href
@@ -266,7 +281,9 @@ function render(node: Node, options: RenderOptions): string {
       }
       const resolved = options.resolveLink?.(target);
       const href = resolved ? safeUrl(resolved) : null;
-      const label = escapeHtml(target);
+      const name = targetName(target, options.titleOf);
+      if (name === null) return "";
+      const label = escapeHtml(name);
       return `<div class="embed">${href ? `<a${attr("href", href)}>${label}</a>` : label}</div>`;
     }
     case "mathInline":

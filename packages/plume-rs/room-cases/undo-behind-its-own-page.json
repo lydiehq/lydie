@@ -1,0 +1,122 @@
+{
+  "about": "After an undo what its own editor shows is in another order than what it saved (yjs#857).",
+  "fault": "it can be written on, and is behind the page",
+  "room": {
+    "definition": "hosted commented",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "mathBlock"
+        },
+        {
+          "type": "heading",
+          "content": [
+            {
+              "type": "rawInline"
+            },
+            {
+              "type": "mathInline",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "🇸🇪1️⃣*bHELLO🇩🇰🇸🇪 o"
+                }
+              ]
+            },
+            {
+              "type": "mathInline",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "￼Two words"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": "ocalhost:3000/a"
+            }
+          ]
+        },
+        {
+          "type": "codeBlock",
+          "content": [
+            {
+              "type": "text",
+              "text": " 👍🏽Two wordsnaïvehello1️⃣*b"
+            }
+          ]
+        }
+      ]
+    },
+    "kinds": ["native", "web"],
+    "turns": [
+      {
+        "who": 1,
+        "edit": "steps",
+        "seed": 1137820640
+      },
+      {
+        "who": 1,
+        "edit": "steps",
+        "seed": 1198599967
+      },
+      {
+        "who": 0,
+        "op": {
+          "do": "copyPaste",
+          "anchor": [17, 16],
+          "head": [30, 22],
+          "into": [21, 1],
+          "html": true
+        }
+      },
+      {
+        "who": 1,
+        "edit": "undo",
+        "seed": 72206185
+      },
+      {
+        "who": 1,
+        "edit": "steps",
+        "seed": 1715827667
+      },
+      {
+        "from": 0,
+        "to": 1
+      },
+      {
+        "who": 1,
+        "edit": "undo",
+        "seed": 1905168726
+      },
+      {
+        "who": 1,
+        "edit": "steps",
+        "seed": 320835076
+      },
+      {
+        "who": 1,
+        "fails": ""
+      },
+      {
+        "who": 1,
+        "edit": "undo",
+        "seed": 242867309
+      },
+      {
+        "from": 1,
+        "to": 0
+      },
+      {
+        "who": 0,
+        "op": {
+          "do": "remote",
+          "seed": 1046010728,
+          "undoable": false
+        }
+      }
+    ]
+  }
+}
