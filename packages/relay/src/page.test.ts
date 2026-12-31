@@ -4,7 +4,15 @@ import type { Node } from "prosemirror-model";
 import * as Y from "yjs";
 
 import { readEditorDoc } from "./codec.ts";
-import { applyFile, edit, editorSchema, fileText, fromFile, setProperty } from "./page.ts";
+import {
+  applyFile,
+  edit,
+  editorSchema,
+  fileNote,
+  fileText,
+  fromFile,
+  setProperty,
+} from "./page.ts";
 
 const HAND = `---
 tags: [a, b]
@@ -149,7 +157,54 @@ describe("a page's file", () => {
   });
 });
 
+const page = (text: string) => {
+  const doc = new Y.Doc();
+  fromFile(doc, "A", text);
+  return doc;
+};
+
 describe("a file edited outside", () => {
+  test("above and below where someone types meanwhile leaves what they typed", () => {
+    const a = page("One.\n\n# Two\n\nThree.\n\n- four\n");
+    const b = joined(a);
+    const onDisk = fileText(a);
+    const three = onDisk.replace("Three.", "Three.\n\nBetween.");
+    applyFile(a, onDisk, `Top.\n\n${three}\nLast.\n`);
+    type(b, "Two", "Typed ");
+    type(b, "four", "typed ");
+    exchange(a, b);
+    expect(fileText(a)).toBe(
+      "Top.\n\nOne.\n\n# Typed Two\n\nThree.\n\nBetween.\n\n- typed four\n\nLast.\n",
+    );
+  });
+
+  test("in its body does not bring back a property someone deleted meanwhile", () => {
+    const a = page("---\nstatus: open\nowner: m\n---\nBody.\n");
+    const b = joined(a);
+    const onDisk = fileText(a);
+    applyFile(b, onDisk, onDisk.replace("status: open\n", ""));
+    exchange(a, b);
+    const { status } = applyFile(a, onDisk, onDisk.replace("Body.", "Body, edited."));
+    expect([status, fileText(a)]).toEqual(["applied", "---\nowner: m\n---\nBody, edited.\n"]);
+  });
+
+  test("to have a key twice keeps both lines, and each key takes what is set later", () => {
+    const text = "---\nstatus: open\nowner: m\nowner: n\n---\nBody.\n";
+    const a = page("---\nstatus: open\nowner: m\n---\nBody.\n");
+    const b = joined(a);
+    applyFile(a, fileText(a), text);
+    expect(fileText(a)).toBe(text);
+    setProperty(b, "status", "done");
+    exchange(a, b);
+    expect(fileText(a)).toBe(text.replace("open", "done"));
+    setProperty(a, "status", "closed");
+    setProperty(a, "owner", "o");
+    expect(fileText(a)).toBe("---\nstatus: closed\nowner: o\n---\nBody.\n");
+    applyFile(a, fileText(a), text);
+    applyFile(a, text, text.replace("owner: m\n", ""));
+    expect(fileText(a)).toBe("---\nstatus: open\nowner: n\n---\nBody.\n");
+  });
+
   test("without a property any more takes it from the page", () => {
     const doc = new Y.Doc();
     fromFile(doc, "A", "---\na: 1\nb: 2\n---\nBody.\n");
@@ -167,4 +222,110 @@ test("the gap written by hand after a block goes with the block it led to", () =
     tr.delete(start, start + tr.doc.child(1).nodeSize);
   });
   expect(fileText(doc)).toBe("*   one\n\nThird.\n");
+});
+
+describe("bytes that are easy to lose", () => {
+  test.each([
+    "\uFEFFHello.\n",
+    "\uFEFF---\na: 1\n---\nHello.\n",
+    "---\n---\nHello.\n",
+    "---\r\n---\r\nHello.\r\n",
+    "---\r\na: 1\r\n---\r\n# T\r\n\r\n* x\r\n* y\r\n",
+    "one\r\n\r\ntwo\n\nthree\r\n",
+    "no newline at the end",
+    "",
+  ])("%j is written as it was read", (text) => {
+    expect(fileText(joined(page(text)))).toBe(text);
+  });
+
+  test("a file with Windows line endings keeps them where it is edited", () => {
+    const doc = page("---\r\na: 1\r\n---\r\n# T\r\n\r\n* x\r\n* y\r\n\r\nEnd\r\n");
+    type(doc, "T", "New ");
+    type(doc, "y", "list ");
+    setProperty(doc, "a", "2");
+    setProperty(doc, "b", "3");
+    const text = fileText(doc);
+    expect(text).toBe(
+      "---\r\na: 2\r\nb: 3\r\n---\r\n# New T\r\n\r\n- x\r\n- list y\r\n\r\nEnd\r\n",
+    );
+    applyFile(doc, text, text.replaceAll("\r\n", "\n"));
+    type(doc, "End", "The ");
+    expect(fileText(doc)).not.toContain("\r");
+  });
+
+  test("a property set in a file with a mark in front and no properties keeps the mark in front", () => {
+    const doc = page("\uFEFFHello.\n");
+    setProperty(doc, "a", "1");
+    expect(fileText(doc)).toBe("\uFEFF---\na: 1\n---\nHello.\n");
+  });
+});
+
+// Something a newer app wrote, after so many blocks this one knows.
+function withUnknown(text: string, after: number, block = future()) {
+  const doc = page(text);
+  doc.getXmlFragment("default").insert(after, [block]);
+  return doc;
+}
+const element = (name: string, text: string, attributes: Record<string, unknown> = {}) => {
+  const el = new Y.XmlElement(name);
+  for (const [key, value] of Object.entries(attributes)) el.setAttribute(key, value as string);
+  el.push([new Y.XmlText(text)]);
+  return el;
+};
+const future = () => element("futureBlock", "From the future.", { depth: "3" });
+const blocks = (doc: Y.Doc) =>
+  doc
+    .getXmlFragment("default")
+    .toArray()
+    .map((el) => (el as Y.XmlElement).toString());
+
+describe("a page with a block this app does not know", () => {
+  const unknown = '<futureblock depth="3">From the future.</futureblock>';
+
+  test("takes edits to the blocks around it from its file, and keeps it as it is", () => {
+    const doc = withUnknown("*   One.\n\nTwo.\n\n# Three\n", 1);
+    const other = joined(doc);
+    const text = fileText(doc);
+    expect(text).toContain("Two.");
+    const edited = `Before.\n\n${text.replace("One.", "One, edited.").replace("Two.", "Two too.\n\nNew.")}\nLast.\n`;
+    const { status } = applyFile(doc, text, edited);
+    expect([status, fileText(doc)]).toEqual(["applied", edited]);
+    expect(blocks(doc).filter((b) => b === unknown)).toHaveLength(1);
+    expect(blocks(doc).findIndex((b) => b === unknown)).toBe(2);
+    const heading = other.getXmlFragment("default").get(3) as Y.XmlElement;
+    (heading.get(0) as Y.XmlText).insert(0, "Number ");
+    exchange(doc, other);
+    expect(fileText(other)).toContain("# Number Three");
+    expect(blocks(other)).toEqual(blocks(doc));
+  });
+
+  test("keeps it when the blocks beside it, or all others, are deleted from the file", () => {
+    for (const next of ["Two.\n", "One.\n", "\n", ""]) {
+      const doc = withUnknown("One.\n\nTwo.\n", 1);
+      const text = fileText(doc);
+      expect(applyFile(doc, text, next).status).toBe("applied");
+      expect(blocks(doc).filter((b) => b === unknown)).toHaveLength(1);
+      expect(fileText(doc).trim()).toBe(next.trim());
+    }
+  });
+
+  test("keeps a known block with something unknown in it, and says so when the file changes that one", () => {
+    const strange = element("heading", "Coloured", { level: 2, colour: "red" });
+    const doc = withUnknown("One.\n\nTwo.\n", 1, strange);
+    const text = fileText(doc);
+    expect(text).toContain("Coloured");
+    const before = blocks(doc)[1];
+    expect(applyFile(doc, text, text.replace("Two.", "Two, edited.")).status).toBe("applied");
+    expect(blocks(doc)[1]).toBe(before);
+    const now = fileText(doc);
+    const refused = applyFile(doc, now, now.replace("Coloured", "Plain").replace("One.", "Uno."));
+    expect(refused).toMatchObject({ status: "conflict", text: now });
+    expect(blocks(doc)[1]).toBe(before);
+    expect(fileText(doc)).toBe(now);
+  });
+
+  test("has no text beside its snapshot, which a newer app would take for all of it", () => {
+    expect(fileNote("", withUnknown("One.\n", 1))).toBeNull();
+    expect(fileNote("", page("One.\n"))).not.toBeNull();
+  });
 });

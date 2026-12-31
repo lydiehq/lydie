@@ -26,21 +26,18 @@ function inText(text: Y.XmlText, schema: Schema): string | null {
   return null;
 }
 
-// The first thing in shared content that the schema has no name for, or null. Writing the
-// document back without it would delete it for everyone.
-export function unknownIn(parent: Y.XmlFragment | Y.XmlElement, schema: Schema): string | null {
-  for (const child of parent.toArray()) {
-    if (child instanceof Y.XmlText) {
-      const found = inText(child, schema);
-      if (found) return found;
-    } else if (child instanceof Y.XmlElement) {
-      const type = schema.nodes[child.nodeName];
-      if (!type) return `no block "${child.nodeName}"`;
-      const attribute = undeclared(child.getAttributes(), type.spec.attrs);
-      if (attribute) return `"${child.nodeName}" has no attribute "${attribute}"`;
-      const found = unknownIn(child, schema);
-      if (found) return found;
-    } else return "something that is neither a block nor text";
+// The first thing in a block, or null, that the schema has no name for. Writing the block back without
+// it would delete it for everyone.
+export function unknownIn(child: unknown, schema: Schema): string | null {
+  if (child instanceof Y.XmlText) return inText(child, schema);
+  if (!(child instanceof Y.XmlElement)) return "something that is neither a block nor text";
+  const type = schema.nodes[child.nodeName];
+  if (!type) return `no block "${child.nodeName}"`;
+  const attribute = undeclared(child.getAttributes(), type.spec.attrs);
+  if (attribute) return `"${child.nodeName}" has no attribute "${attribute}"`;
+  for (const inner of child.toArray()) {
+    const found = unknownIn(inner, schema);
+    if (found) return found;
   }
   return null;
 }

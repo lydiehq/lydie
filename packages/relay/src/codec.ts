@@ -18,6 +18,7 @@ import { Slice } from "prosemirror-model";
 import { Transform } from "prosemirror-transform";
 import * as Y from "yjs";
 
+import { writeBlocks } from "./around.ts";
 import { unknownIn } from "./unfit.ts";
 
 export const FIELD = "default";
@@ -36,27 +37,67 @@ export function editorSchema(): Schema {
   return editor;
 }
 
-// `unfit`: why `doc` is not all of the shared document (a block, mark or attribute this schema does
-// not have, or a container left empty), or null. Writing `doc` back would then delete the rest.
-export type EditorDoc = { doc: Node; unfit: string | null };
-
-// y-tiptap deletes from the document it reads whatever it cannot show, and the deletion is an edit
-// like any other, sent to everyone. So it reads a copy, and a deletion there says what is unfit.
-export function readEditorDoc(ydoc: Y.Doc): EditorDoc {
-  return editorDocFromState(Y.encodeStateAsUpdate(ydoc));
+// A top-level block's identity: the Yjs id of its element, the same on every device and kept for as
+// long as the block is edited in place.
+export function keyOf(block: unknown): string {
+  const { id } = (block as { _item: { id: { client: number; clock: number } } })._item;
+  return `${id.client}:${id.clock}`;
 }
 
-export function editorDocFromState(state: Uint8Array): EditorDoc {
+// `keys`: of the shared blocks that `doc` shows, one for each of its own. `fixed`: of the shared blocks
+// that hold something this schema has no name for (a block, a mark, an attribute), or that are not
+// complete, with the first reason. `doc` shows such a block in part or not at all, and writing it back
+// from `doc` would delete the rest.
+export type EditorDoc = { doc: Node; keys: string[]; fixed: Set<string>; unfit: string | null };
+
+// y-tiptap deletes from the document it reads whatever it cannot show, and the deletion is an edit
+// like any other, sent to everyone. So it reads a copy, unless `isOwn`: a document nobody else has.
+export function readEditorDoc(ydoc: Y.Doc, isOwn = false): EditorDoc {
+  if (isOwn) return readOwn(ydoc);
   const copy = new Y.Doc();
   try {
-    Y.applyUpdate(copy, state);
-    const fragment = copy.getXmlFragment(FIELD);
-    let unfit = unknownIn(fragment, editorSchema());
-    copy.on("update", () => (unfit ??= "a block is not complete"));
-    const doc = yXmlFragmentToProseMirrorRootNode(fragment, editorSchema()) as unknown as Node;
-    return { doc, unfit };
+    Y.applyUpdate(copy, Y.encodeStateAsUpdate(ydoc));
+    return readOwn(copy);
   } finally {
     copy.destroy();
+  }
+}
+
+function readOwn(ydoc: Y.Doc): EditorDoc {
+  const fragment = ydoc.getXmlFragment(FIELD);
+  const fixed = new Set<string>();
+  let unfit: string | null = null;
+  const blocks = fragment.toArray();
+  for (const block of blocks) {
+    const found = unknownIn(block, editorSchema());
+    if (!found) continue;
+    unfit ??= found;
+    fixed.add(keyOf(block));
+  }
+  const cut = (tr: Y.Transaction) => {
+    for (let [type] of tr.changed) {
+      if ((type as unknown) === fragment) continue;
+      while (type._item && type._item.parent !== fragment) type = type._item.parent as typeof type;
+      if (type._item) fixed.add(keyOf(type));
+      unfit ??= "a block is not complete";
+    }
+  };
+  ydoc.on("afterTransaction", cut);
+  try {
+    // Text outside a block, which y-tiptap throws at.
+    for (let i = blocks.length - 1; i >= 0; i--) {
+      if (!(blocks[i] instanceof Y.XmlElement)) fragment.delete(i);
+    }
+    const doc = yXmlFragmentToProseMirrorRootNode(fragment, editorSchema()) as unknown as Node;
+    const keys = fragment.toArray().map(keyOf);
+    if (keys.length < blocks.length) {
+      const shown = new Set(keys);
+      for (const block of blocks) if (!shown.has(keyOf(block))) fixed.add(keyOf(block));
+      unfit ??= "a block is not complete";
+    }
+    return { doc, keys, fixed, unfit };
+  } finally {
+    ydoc.off("afterTransaction", cut);
   }
 }
 
@@ -176,10 +217,10 @@ function markdownImage(editorImage: JsonNode): JsonNode {
 export type WriteResult =
   | { status: "unchanged"; markdown: string }
   // `merged`: the document had changed since `base`, and both sides are in it.
-  | { status: "applied"; markdown: string; merged: boolean }
+  | { status: "applied"; markdown: string; merged: boolean; keys: string[] }
   // The document is left as it is; `marked` is the merge with git-style markers.
   | { status: "conflict"; markdown: string; conflicts: TextConflict[]; marked: string }
-  // The document holds what this schema cannot write back (EditorDoc.unfit): nothing was written.
+  // The change is to a block that this schema cannot write back (EditorDoc.fixed): nothing was written.
   | { status: "unfit"; markdown: string; reason: string };
 
 // Properties are kept beside the body, not in it.
@@ -198,13 +239,12 @@ export function writeMarkdown(
   origin: unknown,
 ): WriteResult {
   const next = bodyOnly(input.markdown);
-  const { doc: editorDoc, unfit } = readEditorDoc(ydoc);
-  const currentDoc = toMarkdownDoc(editorDoc);
+  const read = readEditorDoc(ydoc);
+  const currentDoc = toMarkdownDoc(read.doc);
   const current = save({ original: input.previous, doc: currentDoc }).source;
   const base = bodyOnly(input.base);
 
   if (next === current) return { status: "unchanged", markdown: current };
-  if (unfit) return { status: "unfit", markdown: current, reason: unfit };
   const result = reconcile({ base, disk: next, doc: currentDoc });
   if (result.status === "conflict") {
     const { conflicts, marked } = result;
@@ -214,11 +254,38 @@ export function writeMarkdown(
   for (const step of result.steps) {
     transform.replace(step.from, step.to, Slice.fromJSON(markdownSchema, step.slice));
   }
-  writeEditorDoc(ydoc, toEditorDoc(transform.doc), origin);
+  if (!writeAround(ydoc, read, currentDoc, transform.doc, origin)) {
+    if (read.unfit) return { status: "unfit", markdown: current, reason: read.unfit };
+    writeEditorDoc(ydoc, toEditorDoc(transform.doc), origin);
+  }
   // What the document reads back as, spliced onto the merged text so its formatting is kept.
-  const doc = toMarkdownDoc(readEditorDoc(ydoc).doc);
-  const markdown = save({ original: result.source, doc }).source;
-  return { status: "applied", markdown, merged: base !== current };
+  const { doc: written, keys } = readEditorDoc(ydoc);
+  const markdown = save({ original: result.source, doc: toMarkdownDoc(written) }).source;
+  return { status: "applied", markdown, merged: base !== current, keys };
+}
+
+// False when nothing was written: the change is to a block that is to stay as it is, or it cannot be
+// said which of the shared blocks are which of `current`.
+function writeAround(
+  ydoc: Y.Doc,
+  { keys, fixed }: EditorDoc,
+  current: Node,
+  target: Node,
+  origin: unknown,
+): boolean {
+  // An empty page still has the paragraph the editor shows, which `current` may not.
+  if (keys.length !== current.childCount || (!target.childCount && !fixed.size)) return false;
+  const fragment = ydoc.getXmlFragment(FIELD);
+  const shown = new Map(keys.map((key, i) => [key, i]));
+  const blocks = fragment.toArray().map((block) => {
+    const key = keyOf(block);
+    return { shown: shown.get(key) ?? null, isFixed: fixed.has(key) };
+  });
+  const convert = (list: Node[]) =>
+    list.length
+      ? toEditorDoc(markdownSchema.node("doc", null, list))
+      : editorSchema().topNodeType.create();
+  return ydoc.transact(() => writeBlocks({ fragment, blocks }, current, target, convert), origin);
 }
 
 // Replaces the document's content with `target` as a minimal change.

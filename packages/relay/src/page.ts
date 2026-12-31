@@ -8,12 +8,12 @@ import * as Y from "yjs";
 
 import {
   editorSchema,
-  FIELD,
   readEditorDoc,
   toMarkdownDoc,
   writeEditorDoc,
   writeMarkdown,
 } from "./codec.ts";
+import type { EditorDoc } from "./codec.ts";
 import { readDatabase } from "./database.ts";
 
 // A page in its Y doc, all of it travelling together so the page can be shared alone:
@@ -29,7 +29,9 @@ export const SOURCES = "sources";
 const OPEN = "\u0001open";
 const CLOSE = "\u0001close";
 const LEAD = "\u0001lead";
-const RAW = "\u0001raw";
+// Between a key that is there more than once and which of them it is.
+const AGAIN = "\u0001#";
+const EOL = "eol";
 // Before the first block, and after the last.
 const START = "^";
 const END = "$";
@@ -74,16 +76,29 @@ function split(source: string): { head: [string, string][]; body: string } {
     else if (blocks.length) blocks[blocks.length - 1]![1] += line;
     else blocks.push([LEAD, line]);
   }
-  const unique = new Set(blocks.map(([k]) => k)).size === blocks.length;
-  return {
-    head: [
-      [OPEN, lines[0]!],
-      ...(unique ? blocks : ([[RAW, lines.slice(1, -1).join("")]] as [string, string][])),
-      [CLOSE, lines.at(-1)!],
-    ],
-    body,
-  };
+  const counts = new Map<string, number>();
+  for (const block of blocks) {
+    const [key] = block;
+    const count = counts.get(key) ?? 0;
+    counts.set(key, count + 1);
+    if (count) block[0] = `${key}${AGAIN}${count}`;
+  }
+  return { head: [[OPEN, lines[0]!], ...blocks, [CLOSE, lines.at(-1)!]], body };
 }
+
+const LF = "\n";
+const CRLF = "\r\n";
+
+// How the page's file ends its lines: as most of them did when it was last read.
+const lineEnd = (ydoc: Y.Doc) => (ydoc.getMap(META).get(EOL) === CRLF ? CRLF : LF);
+
+function lineEndOf(text: string): string | null {
+  const all = text.split(LF).length - 1;
+  const windows = text.split(CRLF).length - 1;
+  return all ? (windows * 2 > all ? CRLF : LF) : null;
+}
+
+const ended = (text: string, eol: string) => (eol === LF ? text : text.replace(/\r?\n/g, eol));
 
 function rank(key: string, property: Property): string {
   if (key === OPEN || key === LEAD) return "";
@@ -103,10 +118,13 @@ function head(ydoc: Y.Doc): string {
     return ka < kb ? -1 : ka > kb ? 1 : 0;
   });
   const keys = entries.filter(([k]) => k !== OPEN && k !== CLOSE);
-  if (!keys.length) return "";
-  // One device removed the frontmatter while another added a key to it.
-  const open = map.get(OPEN)?.t.includes("---") ? map.get(OPEN)!.t : "---\n";
-  return open + keys.map(([, p]) => p.t).join("") + (map.get(CLOSE)?.t ?? "---\n");
+  const [open, close] = [map.get(OPEN)?.t ?? "", map.get(CLOSE)?.t ?? ""];
+  if (!keys.length) return open.includes("---") && !close ? "" : open && open + close;
+  // One device removed the frontmatter while another added a key to it. Without a fence `open` is the
+  // byte order mark.
+  const fence = `---${lineEnd(ydoc)}`;
+  const start = open.includes("---") ? open : open + fence;
+  return start + keys.map(([, p]) => p.t).join("") + (close || fence);
 }
 
 function writeHead(ydoc: Y.Doc, from: [string, string][], to: [string, string][]) {
@@ -118,8 +136,9 @@ function writeHead(ydoc: Y.Doc, from: [string, string][], to: [string, string][]
   for (let i = 0; i < to.length; i++) {
     const [key, text] = to[i]!;
     const existing = map.get(key);
-    if (existing && before.get(key) === text) {
-      previous = existing.o || previous;
+    // Not changed here. When it is gone, someone deleted it meanwhile.
+    if (before.get(key) === text) {
+      previous = existing?.o || previous;
       continue;
     }
     let o = existing?.o;
@@ -136,18 +155,20 @@ function writeHead(ydoc: Y.Doc, from: [string, string][], to: [string, string][]
 
 // Sets one property as a line of frontmatter (`key: value`), as an operation would.
 export function setProperty(ydoc: Y.Doc, key: string, value: string, origin?: unknown): void {
+  const fence = `---${lineEnd(ydoc)}`;
   const current = split(head(ydoc)).head;
-  const keys = current.filter(([k]) => k !== OPEN && k !== CLOSE);
-  const line: [string, string] = [key, `${key}: ${value}\n`];
-  const next = keys.some(([k]) => k === key)
-    ? keys.map((entry) => (entry[0] === key ? line : entry))
-    : [...keys, line];
+  const line: [string, string] = [key, `${key}: ${value}${lineEnd(ydoc)}`];
+  const next: [string, string][] = [];
+  for (const entry of current) {
+    if (entry[0] === OPEN || entry[0] === CLOSE) continue;
+    if (entry[0].split(AGAIN)[0] !== key) next.push(entry);
+    else if (!next.includes(line)) next.push(line);
+  }
+  if (!next.includes(line)) next.push(line);
+  const [open = "", close] = [OPEN, CLOSE].map((k) => current.find((e) => e[0] === k)?.[1]);
+  const start = open.includes("---") ? open : open + fence;
   ydoc.transact(() => {
-    writeHead(ydoc, current, [
-      [OPEN, current.find(([k]) => k === OPEN)?.[1] ?? "---\n"],
-      ...next,
-      [CLOSE, current.find(([k]) => k === CLOSE)?.[1] ?? "---\n"],
-    ]);
+    writeHead(ydoc, current, [[OPEN, start], ...next, [CLOSE, close ?? fence]]);
   }, origin);
 }
 
@@ -162,29 +183,16 @@ function hash(text: string): number {
 
 const canonical = (block: Node) => serialize(schema.node("doc", null, [block])).trimEnd();
 
-// A top-level block's identity: the Yjs id of its element, the same on every device and kept for
-// as long as the block is edited in place.
-function blockKeys(ydoc: Y.Doc): string[] {
-  return ydoc
-    .getXmlFragment(FIELD)
-    .toArray()
-    .map((el) => {
-      const id = (el as unknown as { _item: { id: { client: number; clock: number } } })._item.id;
-      return `${id.client}:${id.clock}`;
-    });
-}
-
 // The body's Markdown, from the document's state alone, so every device that holds the same
 // state writes the same bytes whatever order the edits reached it in. A block whose bytes from a
 // file are known and that still reads the same gets those bytes; the rest is written canonically.
 // `save` then makes the text read back as the document: where the kept bytes already do, they
 // stay.
-function bodyText(ydoc: Y.Doc, doc?: Node): string {
-  const md = doc ?? toMarkdownDoc(readEditorDoc(ydoc).doc);
+function bodyText(ydoc: Y.Doc, { doc, keys }: EditorDoc): string {
+  const md = toMarkdownDoc(doc);
+  const eol = lineEnd(ydoc);
   const sources = ydoc.getMap<Source>(SOURCES);
-  if (sources.size === 0) return serialize(md);
-  const keys = blockKeys(ydoc);
-  if (keys.length !== md.childCount) return serialize(md);
+  if (sources.size === 0 || keys.length !== md.childCount) return ended(serialize(md), eol);
   const start = sources.get(START);
   let text = start && start.n === (keys[0] ?? END) ? start.g : "";
   for (let i = 0; i < keys.length; i++) {
@@ -192,18 +200,18 @@ function bodyText(ydoc: Y.Doc, doc?: Node): string {
     const source = sources.get(keys[i]!);
     const kept = source && source.h === hash(plain) ? source : null;
     const next = keys[i + 1] ?? END;
-    text += kept ? kept.t : plain;
-    text += kept && kept.n === next ? kept.g : next === END ? "\n" : "\n\n";
+    text += kept ? kept.t : ended(plain, eol);
+    text += kept && kept.n === next ? kept.g : next === END ? eol : eol + eol;
   }
   return save({ original: text, doc: md }).source;
 }
 
 // Remembers the bytes of the blocks in `markdown`, which the document reads back as: only those
 // that differ from what would be written anyway, so a page nobody wrote by hand costs nothing.
-function remember(ydoc: Y.Doc, markdown: string) {
+function remember(ydoc: Y.Doc, markdown: string, keys: string[]) {
   const parsed = parse(markdown);
   const spans = parsed.body.children;
-  const keys = blockKeys(ydoc);
+  const eol = lineEnd(ydoc);
   const sources = ydoc.getMap<Source>(SOURCES);
   if (!spans || spans.length !== keys.length || spans.length !== parsed.doc.childCount) return;
   const wanted = new Map<string, Source>();
@@ -215,7 +223,7 @@ function remember(ydoc: Y.Doc, markdown: string) {
     const t = markdown.slice(span.from, span.to);
     const g = markdown.slice(span.to, spans[i + 1]?.from ?? parsed.body.to);
     const last = i === spans.length - 1;
-    if (t === plain && g === (last ? "\n" : "\n\n")) continue;
+    if (t === ended(plain, eol) && g === (last ? eol : eol + eol)) continue;
     wanted.set(keys[i]!, { h: hash(plain), t, g, n: keys[i + 1] ?? END });
   }
   for (const key of [...sources.keys()]) if (!wanted.has(key)) sources.delete(key);
@@ -235,13 +243,14 @@ function remember(ydoc: Y.Doc, markdown: string) {
 
 // The page's file: its properties as frontmatter, then the body.
 export function fileText(ydoc: Y.Doc): string {
-  return head(ydoc) + bodyText(ydoc);
+  return head(ydoc) + bodyText(ydoc, readEditorDoc(ydoc));
 }
 
 export type FileChange =
   | { status: "applied"; text: string }
-  // Both the file and the page changed the same lines since `from`, or the page holds what this
-  // version cannot write: its body is left as it is. `marked` is the merge with markers.
+  // Both the file and the page changed the same lines since `from`, or the file changed a block with
+  // something in it that this version cannot write: the page's body is left as it is. `marked` is the
+  // merge with markers.
   | { status: "conflict"; text: string; marked: string; conflicts: TextConflict[] };
 
 // Another program changed the file from `from` (the text this device last wrote or read) to
@@ -251,7 +260,11 @@ export function applyFile(ydoc: Y.Doc, from: string, to: string, origin?: unknow
   const a = split(from);
   const b = split(to);
   let conflict: { marked: string; conflicts: TextConflict[] } | null = null;
-  ydoc.transact(() => writeHead(ydoc, a.head, b.head), origin);
+  const eol = lineEndOf(to) ?? lineEnd(ydoc);
+  ydoc.transact(() => {
+    if (eol !== lineEnd(ydoc)) ydoc.getMap(META).set(EOL, eol);
+    writeHead(ydoc, a.head, b.head);
+  }, origin);
   if (a.body !== b.body) {
     const result = writeMarkdown(
       ydoc,
@@ -261,8 +274,8 @@ export function applyFile(ydoc: Y.Doc, from: string, to: string, origin?: unknow
     if (result.status === "conflict") conflict = result;
     else if (result.status === "unfit") conflict = { marked: b.body, conflicts: [] };
     else if (result.status === "applied") {
-      const markdown = result.markdown;
-      ydoc.transact(() => remember(ydoc, markdown), origin);
+      const { markdown, keys } = result;
+      ydoc.transact(() => remember(ydoc, markdown, keys), origin);
     }
   }
   const text = fileText(ydoc);
@@ -295,8 +308,11 @@ const fromUtf8 = new TextDecoder();
 // its file gets none.
 export function fileNote(_doc: string, ydoc: Y.Doc): Uint8Array | null {
   if (typeof ydoc.getMap(META).get("folder") === "number" || readDatabase(ydoc)) return null;
+  const read = readEditorDoc(ydoc);
+  // A newer app would take it for all there is.
+  if (read.unfit) return null;
   const name = utf8.encode(title(ydoc));
-  const text = utf8.encode(fileText(ydoc));
+  const text = utf8.encode(head(ydoc) + bodyText(ydoc, read));
   const out = new Uint8Array(2 + name.byteLength + text.byteLength);
   new DataView(out.buffer).setUint16(0, name.byteLength);
   out.set(name, 2);
@@ -319,14 +335,12 @@ export type PageFile = {
   database: DefinitionInput | null;
 };
 
-function fileOf(ydoc: Y.Doc): PageFile {
-  const text = fileText(ydoc);
-  return {
-    title: title(ydoc),
-    text,
-    folder: ydoc.getMap(META).get("folder") === hash(text),
-    database: readDatabase(ydoc),
-  };
+function fileOf(ydoc: Y.Doc, isOwn = false): PageFile {
+  // Before the body is read: what cannot be shown is gone from a document of our own after that.
+  const [name, database, start] = [title(ydoc), readDatabase(ydoc), head(ydoc)];
+  const text = start + bodyText(ydoc, readEditorDoc(ydoc, isOwn));
+  const folder = ydoc.getMap(META).get("folder") === hash(text);
+  return { title: name, text, folder, database };
 }
 
 // A page's title, file text and database without opening the page on the device: from the note its
@@ -345,7 +359,7 @@ export function pageFile(pages: Pages, id: string): PageFile {
   const copy = pages.copy(id);
   if (!copy) return fileOf(pages.doc(id));
   try {
-    return fileOf(copy);
+    return fileOf(copy, true);
   } finally {
     copy.destroy();
   }
@@ -356,7 +370,7 @@ export function pageFileOf(state: Uint8Array): PageFile {
   const copy = new Y.Doc();
   try {
     Y.applyUpdate(copy, state);
-    return fileOf(copy);
+    return fileOf(copy, true);
   } finally {
     copy.destroy();
   }
