@@ -716,7 +716,10 @@ class Runner {
     const docIds = new Set(sources.map((s) => s.id));
     const rows = await this.host.assets.attachments(this.publication.workspaceId);
     // Only attachments of documents in this publication, or workspace files.
-    const usable = rows.filter((a) => a.documentId === null || docIds.has(a.documentId));
+    const usable = rows
+      .filter((a) => a.documentId === null || docIds.has(a.documentId))
+      // Newest first, as attachmentForPage prefers them: ids are in the order they were made.
+      .sort((a, b) => (a.attachmentId < b.attachmentId ? 1 : -1));
     const placedById = new Map<string, Promise<AssetPlacement | null>>();
     for (const [documentId, refs] of refsOf) {
       for (const ref of refs) {

@@ -956,6 +956,37 @@ describe("assets", () => {
     expect(t.dest.files.get("trip.md")).toBe("# Trip\n\nhttps://cdn.test/att-a");
     expect(t.dest.files.get("recipe.md")).toBe("# Recipe\n\nhttps://cdn.test/att-b");
   });
+
+  test.each(["att-1", "att-2"])(
+    "a page without the file shows the newest one of that name (%s listed first)",
+    async (first) => {
+      const listed = [first, first === "att-1" ? "att-2" : "att-1"];
+      const t = setup();
+      t.doc("a", "Trip", "![[image.png]]");
+      t.doc("b", "Recipe", "");
+      t.doc("c", "Diary", "");
+      for (const attachmentId of listed) {
+        const sha256 = attachmentId.at(-1)!.repeat(64);
+        t.state.attachments.set(attachmentId, {
+          attachmentId,
+          workspaceId: "w1",
+          documentId: attachmentId === "att-1" ? "b" : "c",
+          filename: "image.png",
+          contentType: "image/png",
+          sha256,
+          size: 1,
+        });
+        t.state.uploads.set(`c1:${sha256}`, { id: null, url: `https://cdn.test/${attachmentId}` });
+      }
+      const render = t.dest.connector.render;
+      t.dest.connector.render = (doc, config, helpers) => ({
+        ...render(doc, config, helpers),
+        content: String(helpers.assetUrl("image.png")),
+      });
+      await t.run();
+      expect(t.dest.files.get("trip.md")).toBe("https://cdn.test/att-2");
+    },
+  );
 });
 
 // A promise the test settles.
