@@ -985,23 +985,4 @@ describe("storage", () => {
     await treeItem(page, "From page two").waitFor();
     expect(secondErrors).toEqual([]);
   });
-
-  test("embed mode posts a ready message to the parent", async () => {
-    // A real navigation, so this page lets go of the database before the frame opens it.
-    await page.route("**/embed-host", (route) =>
-      route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Host</title>" }),
-    );
-    await page.goto(`${server.url}embed-host`);
-    const message = await page.evaluate(
-      () =>
-        new Promise<unknown>((resolve) => {
-          window.addEventListener("message", (event) => resolve(event.data), { once: true });
-          const frame = document.createElement("iframe");
-          frame.src = "/?embed=1";
-          frame.style.cssText = "width:1000px;height:700px";
-          document.body.append(frame);
-        }),
-    );
-    expect(message).toEqual({ type: "lydie:embed-ready" });
-  });
 });

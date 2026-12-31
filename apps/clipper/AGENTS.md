@@ -273,7 +273,6 @@ app are tested in `apps/desktop`.
   your page. Defuddle's checks that need layout (tiny images, mobile styles) don't run either,
   because it reads a copy.
 - More types: AI chat pages, threads and other sites' posts, products. Vimeo transcripts (its
-  text tracks need the player's config), other video sites. Per-type views in the app. The cards
-  view with covers.
+  text tracks need the player's config), other video sites. Per-type views in the app.
 - Highlights, a context menu ("Save link", "Save selection"), Firefox and Safari builds, and a
   store listing (title by function, never a platform's name; see the plan).

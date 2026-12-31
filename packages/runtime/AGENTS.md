@@ -528,9 +528,9 @@ hosted core (which runs these handlers).
   collection set on it. A collection the caller may not change keeps the old name.
 - `database.changePropertyType` turns off an automation whose trigger does not fit the new type. An
   automation that is off is saved without checking its trigger, so the others stay editable.
-- It renames it in the collection's filter and in its views' filters and groups as well
-  (`renameFilterValues`). Expressions, and filters of relations in other collections
-  (`relation.filter`; editing those needs access there), keep the old name.
+- It does so in the collection's filter and in its views' filters and groups as well
+  (`rewriteViewSettings`). The limited choices of relations in other collections (`relation.filter`)
+  follow a rename, not a deletion, which would let more pages in. Expressions keep the old name.
 - A status option joins the end of its group (`optionIndex` in the contract: To-do for a value that
   was not an option), so sorting follows the order the groups are shown in.
 - `database.pressButton` (composite) runs the button's actions with `ctx.runActions`, labelled

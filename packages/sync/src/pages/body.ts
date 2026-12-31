@@ -18,6 +18,8 @@ export type HostedBodyStatus =
   | { kind: "loading" }
   // The text has never been on this phone, and the server cannot be reached.
   | { kind: "offline" }
+  // The page was made here with text, and the server has not given that back as a shared page yet.
+  | { kind: "unsent" }
   // The text is here and may be edited: a view can be attached.
   | { kind: "ready"; sync: BodySync }
   // The same, to read. `access`: this person may not edit it; `trash`: nobody can, it is in the
@@ -68,6 +70,8 @@ export function openHostedBody(options: {
   let stored = options.store.yjs?.load(documentId);
   stored?.catch(() => {});
   const access = options.store.live(queries.myAccess(documentId));
+  // The server never sends a page's Markdown: what is there was made here.
+  const made = options.store.live(queries.getDoc(documentId));
 
   let relay: Relay | null = null;
   // The local copy could not be read.
@@ -93,11 +97,14 @@ export function openHostedBody(options: {
     if (failure !== null) return { kind: "error", message: failure };
     const held = relay?.state();
     const row = access.state.data[0];
-    if (at === "loading" || access.state.isLoading) return { kind: "loading" };
+    if (at === "loading" || access.state.isLoading || made.state.isLoading)
+      return { kind: "loading" };
     // An empty document may only mean that nothing has arrived. A page without an access row has
-    // not reached the server yet: it was made here, and is empty.
-    here ||= doc.hasBody() || (row !== undefined && !row.level);
+    // not reached the server yet: it was made here, and is empty unless it was made with text.
+    const isMadeWithText = Boolean(made.state.data[0]?.body?.markdown.trim());
+    here ||= doc.hasBody() || (row !== undefined && !row.level && !isMadeWithText);
     if (!here) {
+      if (isMadeWithText) return { kind: "unsent" };
       const { connection } = collab.status.get();
       const cut = connection === "offline" || connection === "auth-expired";
       // Each retry is a moment of "connecting".
@@ -142,6 +149,7 @@ export function openHostedBody(options: {
   const offs = [
     doc.state.subscribe(update),
     access.subscribe(update),
+    made.subscribe(update),
     collab.status.subscribe(update),
   ];
   doc.loaded.then(
@@ -215,6 +223,7 @@ export function openHostedBody(options: {
         for (const off of offs) off();
         listeners.clear();
         void access.close();
+        void made.close();
         doc.release();
       })();
       return closing;

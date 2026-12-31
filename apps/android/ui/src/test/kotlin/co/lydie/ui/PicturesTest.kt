@@ -231,10 +231,10 @@ class PicturesTest(private val look: String) {
     companion object {
         @JvmStatic @Parameters(name = "{0}") fun looks() = listOf(arrayOf("light"), arrayOf("dark"))
 
-        private class Made(val number: Int, val title: String, val icon: String?, val parent: Int? = null, val isFavorite: Boolean = false, val cover: String? = null)
+        private class Made(val number: Int, val title: String, val icon: String?, val parent: Int? = null, val isFavorite: Boolean = false)
 
         private val PAGES = listOf(
-            Made(1, "Trip to Norway", "⛰️"), Made(2, "Packing list", null, 1), Made(3, "Ferries and huts", "mingcute:map:blue", 1, cover = "gradient:ocean"),
+            Made(1, "Trip to Norway", "⛰️"), Made(2, "Packing list", null, 1), Made(3, "Ferries and huts", "mingcute:map:blue", 1),
             Made(4, "Reading", "doodle:book:orange", isFavorite = true), Made(5, "Recipes", "🍋", isFavorite = true),
             Made(6, "Sourdough", null, 5), Made(7, "Garden", "doodle:leaf:green"), Made(8, "Ideas for the flat", "doodle:bulb:yellow"),
             Made(9, "Letters", "doodle:mail:pink"), Made(10, "Running", null),
@@ -267,7 +267,6 @@ class PicturesTest(private val look: String) {
                         put("parentId", page.parent?.let(::id))
                         putJsonObject("properties") {
                             page.icon?.let { put("icon", it) }
-                            page.cover?.let { put("cover", it) }
                         }
                     }
                 }

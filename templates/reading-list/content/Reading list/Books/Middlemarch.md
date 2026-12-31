@@ -1,7 +1,5 @@
 ---
 id: 01a231cd-affe-725a-bafc-104742cc736b
-Cover:
-  - https://covers.openlibrary.org/b/id/252882-L.jpg
 Author: George Eliot
 Status: Reading
 Genres:

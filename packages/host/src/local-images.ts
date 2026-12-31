@@ -1,8 +1,9 @@
 // Images in a page of the workspace on this phone: where one loads from, and adding one. As in the
 // other apps, an attachment row names the file and its bytes are kept under their SHA-256.
 import {
-  attachmentForPage,
+  attachmentAt,
   attachmentIdIn,
+  attachmentNameKey as keyOf,
   contentTypeOfFile,
   isLydieError,
   isUuid,
@@ -54,8 +55,6 @@ const EXTENSIONS: Record<string, string> = {
   "image/avif": "avif",
 };
 
-const keyOf = (name: string) => name.normalize("NFC").toLowerCase();
-
 // An embed is an image by its name, so the name says what the bytes are: the library calls a photo
 // it converted to JPEG "IMG_1.HEIC" still.
 function nameFor(original: string, contentType: string): string {
@@ -81,11 +80,11 @@ function unusedName(name: string, taken: ReadonlySet<string>): string {
 // The file names an address may mean: a Markdown image's is often percent-encoded, and an embed's
 // can be followed by its place and width (`photo.png|right|300`).
 function fileNames(src: string): string[] {
-  const name = src.split(/[|#]/)[0]!.trim().split("/").pop()!;
+  const name = src.split(/[|#]/)[0]!.trim();
   try {
-    return [...new Set([name, decodeURIComponent(name)])].map(keyOf);
+    return [...new Set([name, decodeURIComponent(name)])];
   } catch {
-    return [keyOf(name)];
+    return [name];
   }
 }
 
@@ -153,7 +152,7 @@ export async function findNamed(
   const find = async ({ byName }: Names) => {
     const all = await byName;
     for (const name of fileNames(src)) {
-      const found = attachmentForPage(all.get(name) ?? [], documentId);
+      const found = attachmentAt(all.get(keyOf(name)) ?? [], name, documentId);
       if (found) return found;
     }
     return null;

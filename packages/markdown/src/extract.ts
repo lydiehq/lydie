@@ -92,7 +92,7 @@ export function extract(source: string): Extracted {
     const node = doc.child(i);
     const span = spans[i]!;
     const text = plainText(node);
-    for (const m of text.matchAll(TAG)) addTag(m[1]!);
+    for (const tag of tagsIn(node, source.slice(span.from, span.to))) addTag(tag);
     const alone = node.type === schema.nodes.paragraph ? BLOCK_ID_ALONE.exec(text.trim()) : null;
     if (alone && blocks.length) {
       // `^id` on its own line names the block before it (lists, tables, quotes).
@@ -132,6 +132,32 @@ export function extract(source: string): Extracted {
     blockIds,
     text: texts.join("\n"),
   };
+}
+
+// The tags in a block's words: `#fff` in code or a formula is none, nor is one written `\\#food`.
+function tagsIn(block: Node, source: string): string[] {
+  const words = prose(block);
+  const found = [...words.matchAll(TAG)].map((m) => m[1]!);
+  if (!found.length || !source.includes("\\#")) return found;
+  const escaped = new Map<string, number>();
+  const written = source.replace(/\\([!-/:-@[-`{-~])/g, (_, mark) => (mark === "#" ? "\0" : mark));
+  for (const m of written.matchAll(/\0([\p{L}\p{N}_/-]+)/gu))
+    escaped.set(m[1]!, (escaped.get(m[1]!) ?? 0) + 1);
+  // The words do not say which of them was escaped: a tag is one that is there more often than that.
+  const count = (tag: string) => found.filter((each) => each === tag).length;
+  return found.filter((tag) => count(tag) > (escaped.get(tag) ?? 0));
+}
+
+function prose(node: Node): string {
+  if (["codeBlock", "mathBlock", "mathInline"].includes(node.type.name)) return "\uFFFC";
+  if (node.isText)
+    return node.marks.some(({ type }) => type.name === "code") ? "\uFFFC" : node.text!;
+  if (!node.childCount) return plainText(node);
+  const parts: string[] = [];
+  node.forEach((child) => void parts.push(prose(child)));
+  const words = parts.join(node.isTextblock ? "" : "\n");
+  const title = node.type.name === "callout" ? (node.attrs.title as string | null) : null;
+  return title ? `${title}\n${words}` : words;
 }
 
 function lastLine(text: string): string {

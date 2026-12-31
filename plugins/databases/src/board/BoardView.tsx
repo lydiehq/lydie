@@ -38,7 +38,6 @@ import type { DragEvent } from "react";
 
 import { Card } from "../Card.tsx";
 import { useViewContext } from "../context.tsx";
-import { OBJECT_COVER_HEIGHT } from "../CoverObject.tsx";
 import { useDragState } from "../drag-state.ts";
 import { notifyError } from "../notify.ts";
 import { usePageScroll } from "../page-scroll.tsx";
@@ -68,7 +67,7 @@ const HOVER_ONLY =
   "opacity-0 group-hover/column:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100";
 const PAGE = 50;
 const SETTLE_MS = 1000;
-// A card's height until it has been measured (a title and a line or two), without its cover.
+// A card's height until it has been measured (a title and a line or two).
 const CARD_ESTIMATE = 72;
 // The list renders the cards within this much of its viewport, and its scroll position is kept
 // in steps of this much, so scrolling within one renders nothing.
@@ -374,17 +373,11 @@ function BoardColumn({
     view.config.layout.colorColumns && option
       ? OPTION_COLORS[option.color]
       : `${BOARD_COLUMN_BG} data-drop-target:bg-gray-950/[0.06]`;
-  const viewLayout = view.config.layout;
-  const coverHeight = !viewLayout.cover
-    ? 0
-    : viewLayout.coverStyle === "book" || viewLayout.coverStyle === "cassette"
-      ? OBJECT_COVER_HEIGHT
-      : 120;
   const manual = activeSorts(view.config, ctx.definition.properties).length === 0;
   const layout = cardLayout(
     rows.map((r) => r.id),
     heights,
-    CARD_ESTIMATE + coverHeight,
+    CARD_ESTIMATE,
     BOARD_GAP,
   );
   const scrolled = viewport.band * BAND;
@@ -629,7 +622,7 @@ function BoardColumn({
               >
                 <span className="sr-only">Open {row.title || "Untitled"}</span>
               </PageLink>
-              <Card row={row} columns={columns} coverHeight={coverHeight} />
+              <Card row={row} columns={columns} />
               {/* The grip shows that the card can be dragged (the whole card drags); it covers the
                   title's end on hover, like the table rows' grip. */}
               <span
@@ -652,7 +645,7 @@ function BoardColumn({
           rows.length === 0 &&
           Array.from({ length: Math.min(count, 3) }, (_, i) => (
             <div key={i} className={BOARD_CARD}>
-              <CardSkeleton index={i} coverHeight={coverHeight} />
+              <CardSkeleton index={i} />
             </div>
           ))}
         {limit < count && (

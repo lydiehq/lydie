@@ -61,7 +61,7 @@ bun run dev:web        # web app on http://localhost:3000
 bun run dev:desktop    # Electron app
 bun run bench          # seeds 10k notes, a 5k-row database and a 2k-block document; runs the store
                        # budgets and prints one line per measurement (median, p95, budget, ok/OVER)
-bun run design         # the native apps' colours, sizes, page icons and covers, from the web's theme and
+bun run design         # the native apps' colours, sizes and page icons, from the web's theme and
                        # artwork (design:check: whether they are up to date)
 bun run screens        # the screens' Swift, Kotlin, JSON Schema, recordings and parity table, from the
                        # contracts (packages/contract/src/screens/README.md); screens:fuzz plays them at random
@@ -96,8 +96,8 @@ version used locally (`BUN_VERSION`; bump it with Bun). No secrets.
 - Speed: the Linux jobs turn `fsync()` into a no-op (`eatmydata`; the runner is thrown away), the
   Windows jobs keep Defender's real-time scanning out of the workspace.
 - `web-e2e`: `apps/web` `test:e2e`, `test:e2e:links`, `test:e2e:screens` and `test:e2e:try` in Chromium. `apps/clipper` `test:e2e` (the
-  extension loaded in Chromium). The databases suites (performance
-  budgets) and `test:e2e:settings` (needs a hosted core) are not run.
+  extension loaded in Chromium). Also `test:e2e:databases` (collections) and `test:e2e:settings`. Not run:
+  `test:perf:databases` (performance budgets) and `test:e2e:hosted` (needs a hosted core).
 - `windows-tests`: the same tests as `checks` on Windows (`.gitattributes` gives every checkout
   LF, whatever `core.autocrlf` says).
 - `desktop-e2e`: `apps/desktop` `test:e2e` against the built Electron app on Linux (under
@@ -116,7 +116,8 @@ GitHub often has no macOS runner for a while, and a job that gets none turns the
 
 `nightly.yml` runs at night or when asked
 (`gh workflow run nightly.yml --ref <branch> -f minutes=2`), never for a pull request: it fuzzes the engines and the
-core for an hour with a new seed, simulates sync, holds the core to its speed budgets, mutates the Rust ports and
+core for an hour with a new seed, simulates sync, holds the core, the web app and the desktop app to speed budgets
+(the apps' with a wide allowance for the runner), mutates the Rust ports and
 tries the libraries' newer releases. A failure's log has its seed and its artifact the smallest case.
 
 ## Tests

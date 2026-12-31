@@ -8,6 +8,7 @@ import { CellSelection } from "@tiptap/pm/tables";
 import { useLayoutEffect } from "react";
 import * as Y from "yjs";
 
+import { dragBlocks } from "../extensions/block-drag";
 import { loadGrammars } from "../extensions/code-highlight";
 import { dragHandlePointerKey } from "./drag-handle-pointer";
 import { LydieEditor } from "./LydieEditor";
@@ -256,6 +257,30 @@ describe("<LydieEditor>", () => {
     });
     expect(editor!.state.doc.child(0).textContent).toBe("One");
     expect(editor!.state.doc.child(2).textContent).toBe("Three changed");
+  });
+
+  it("the toolbar over a selection goes as its blocks are dragged by the handle", async () => {
+    let editor: Editor | undefined;
+    const text = (words: string) => ({
+      type: "paragraph",
+      content: [{ type: "text", text: words }],
+    });
+    const { container } = render(
+      <LydieEditor
+        content={{ type: "doc", content: [text("Above"), text("Second"), text("Middle")] }}
+        bubbleMenu={() => <div data-testid="toolbar" />}
+        onCreate={(e) => (editor = e)}
+      />,
+    );
+    await waitFor(() => expect(editor).toBeDefined());
+    const toolbar = () => container.querySelector('[data-testid="toolbar"]');
+    act(() => {
+      editor!.view.focus();
+      editor!.commands.setTextSelection({ from: 1, to: 14 });
+    });
+    await waitFor(() => expect(toolbar()).not.toBeNull());
+    act(() => dragBlocks(editor!.view, { from: 0, to: 15 }));
+    expect(toolbar()).toBeNull();
   });
 
   it("binds to a Yjs document", async () => {

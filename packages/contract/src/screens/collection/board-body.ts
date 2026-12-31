@@ -4,8 +4,6 @@ import type { DatabaseProperty, GroupKey, ViewRow } from "../../database/index.t
 import { lineOf, pageOf, perRow, sectionId, statusOf, toast } from "./body.ts";
 import type { Body, BodyPorts, Shown } from "./body.ts";
 import type { CollectionCard } from "./contract.ts";
-import { cardCover, coverSource } from "./cover.ts";
-import type { CardCover } from "./cover.ts";
 import { dropMove, withMoved } from "./drag.ts";
 import type { Moved } from "./drag.ts";
 import { createViewReader } from "./list.ts";
@@ -28,7 +26,6 @@ type Drawn = {
   grouping: DatabaseProperty | undefined;
   ordered: boolean;
   lineCount: number;
-  cover: CardCover | null;
   cardOf: (row: ViewRow) => CollectionCard;
 };
 
@@ -46,16 +43,14 @@ export function boardBody(ports: BodyPorts, first: Shown): Body {
   let drawn = draw(first);
 
   function draw(shown: Shown): Drawn {
-    const { definition, view, asking, search, names, hasText } = shown;
+    const { definition, view, asking, search, names } = shown;
     const properties = listProperties(definition, view);
-    const cover = cardCover(definition, view, !hasText);
     return {
       shown,
       params: listParams(definition, view, asking, search),
       grouping: definition.properties.find((p) => p.id === view.config.groupBy?.propertyId),
       ordered: activeSorts(view.config, definition.properties).length === 0,
       lineCount: properties.length,
-      cover,
       cardOf: perRow((row) => ({
         ...pageOf(row),
         // A property has its own line, as on the desktop.
@@ -63,7 +58,6 @@ export function boardBody(ports: BodyPorts, first: Shown): Body {
           const values = lineOf([property], row, names);
           return values.length > 0 ? [{ id: keys(property.id), values }] : [];
         }),
-        image: cover?.property ? coverSource(cover.property, row) : null,
       })),
     };
   }
@@ -146,7 +140,7 @@ export function boardBody(ports: BodyPorts, first: Shown): Body {
       read();
     },
     state() {
-      const { shown, grouping, ordered, lineCount, cover, cardOf } = drawn;
+      const { shown, grouping, ordered, lineCount, cardOf } = drawn;
       const { layout } = shown.view.config;
       const now = shape.getSnapshot();
       const spansYears = groupsSpanYears(
@@ -160,11 +154,6 @@ export function boardBody(ports: BodyPorts, first: Shown): Body {
         ordered,
         groupName: grouping?.name ?? "",
         lineCount,
-        cover: cover && {
-          fromText: cover.property === null,
-          whole: cover.contain,
-          height: cover.height,
-        },
         columns: now.groups.map(({ key, label, count }) => {
           const id = sectionId(key);
           const column = columns.get(id);

@@ -343,6 +343,32 @@ describe("automations", () => {
     expect(stored()).toEqual(before);
   });
 
+  it("does not make a deleted option again with the last thing a button does", async () => {
+    const ctx = setup();
+    const w = await workspace(ctx);
+    const button = await ctx.ops.database.addProperty({
+      databaseId: w.db,
+      name: "Finish",
+      type: "button",
+      config: {
+        button: {
+          actions: [
+            { type: "setValues", values: { Points: 1 } },
+            { type: "setValues", values: { Status: "Done" } },
+          ],
+        },
+      },
+    });
+    const status = () => ctx.ports.state.properties.get(w.status.id)!.config.options!;
+    const option = status().find((o) => o.name === "Done")!;
+    await ctx.ops.database.deleteOption({ propertyId: w.status.id, optionId: option.id });
+    expect(ctx.ports.state.properties.get(button.id)!.config.button!.actions).toEqual([
+      { type: "setValues", values: { [w.points.id]: 1 } },
+    ]);
+    await ctx.ops.database.pressButton({ rowId: w.write.id, propertyId: button.id });
+    expect(status().map((o) => o.name)).not.toContain("Done");
+  });
+
   it("follows an option renamed or deleted wherever a rule sets it, and undoes that", async () => {
     const ctx = setup();
     const w = await workspace(ctx);
@@ -704,6 +730,94 @@ describe("automations and replays", () => {
     expect(
       server.ports.state.activity.some((r) => r.data.automation?.name === "Close when done"),
     ).toBe(true);
+  });
+});
+
+describe("a renamed option named from another collection (LYD-530)", () => {
+  // Tasks point at projects: choices limited by the projects' Phase, and a button and an automation
+  // that set it.
+  async function pointing(ctx: Ctx) {
+    const { ops } = ctx;
+    const w = await workspace(ctx);
+    const projects = w.projects.database.id;
+    const phase = await ops.database.addOption({
+      propertyId: w.phase.id,
+      option: { name: "Active" },
+    });
+    const option = phase.config.options!.find((o) => o.name === "Active")!;
+    await ops.database.updateProperty({
+      id: w.project.id,
+      config: {
+        relation: {
+          ...w.project.config.relation!,
+          filter: { type: "condition", propertyId: w.phase.id, op: "in", value: ["Active"] },
+        },
+      },
+    });
+    const start = {
+      type: "setValues" as const,
+      on: { relationPropertyId: w.project.id },
+      values: { [w.phase.id]: "Active" },
+    };
+    const button = await ops.database.addProperty({
+      databaseId: w.db,
+      name: "Start",
+      type: "button",
+      config: { button: { actions: [start] } },
+    });
+    const add = {
+      type: "addPage" as const,
+      databaseId: projects,
+      values: { [w.phase.id]: "Active" },
+    };
+    await automate(ctx, w.db, [whenDone(w, [start, add])]);
+    const named = async () => {
+      const tasks = await ops.database.get({ id: w.db });
+      const of = (id: string) => tasks.properties.find((q) => q.id === id)!.config;
+      const { filter } = of(w.project.id).relation!;
+      const actions = [
+        ...of(button.id).button!.actions,
+        ...tasks.database.config.automations![0]!.actions,
+      ];
+      return [
+        ...(filter?.type === "condition" ? [filter.value] : []),
+        ...actions.map((a) => a.values![w.phase.id]),
+      ];
+    };
+    const rename = { propertyId: w.phase.id, optionId: option.id, name: "Under way" };
+    return { w, named, rename };
+  }
+
+  it("is renamed there too, and undo puts it back", async () => {
+    const ctx = setup();
+    const { named, rename } = await pointing(ctx);
+    expect(await named()).toEqual([["Active"], "Active", "Active", "Active"]);
+    await ctx.ops.database.updateOption(rename);
+    expect(await named()).toEqual([["Under way"], "Under way", "Under way", "Under way"]);
+    await ctx.runtime.history.undo();
+    expect(await named()).toEqual([["Active"], "Active", "Active", "Active"]);
+  });
+
+  it("is renamed where it is, without touching a collection the caller may not edit", async () => {
+    const ctx = setup();
+    const { w, named, rename } = await pointing(ctx);
+    const { db } = ctx.ports;
+    const runtime = createRuntime({
+      ...ctx.ports,
+      actor: user,
+      db: {
+        read: (fn) => db.read(fn),
+        write: (fn) =>
+          db.write((tx) => {
+            const editable = async (ids: readonly string[]) =>
+              new Set(ids.filter((id) => id !== w.db));
+            return fn({ ...tx, docs: { ...tx.docs, editable } });
+          }),
+      },
+    });
+    const { property } = await runtime.ops.database.updateOption(rename);
+    expect(property.config.options!.map((o) => o.name)).toContain("Under way");
+    expect(await named()).toEqual([["Active"], "Active", "Active", "Active"]);
   });
 });
 

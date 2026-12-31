@@ -47,6 +47,9 @@ export type FolderSnapshot = {
   // Live attachments.
   attachments: readonly Attachment[];
   attachmentsFolder?: string;
+  // Where an attachment's file is already (a workspace that is a folder): it stays there, so links
+  // to it by path hold. null: it is placed in the attachments folder.
+  attachmentPath?: (id: string) => string | null;
   // Top-level documents grouped into folders (hosted: a teamspace, the private section).
   sections?: FolderSections;
 };
@@ -188,9 +191,27 @@ export function planFolder(snapshot: FolderSnapshot): FolderPlan {
   const bytesPaths = new Map<string, string>();
   const attachmentEntries: FolderEntry[] = [];
   const takenFiles = takenNames();
+  const placed = new Map<string, string>();
+  for (const a of snapshot.attachments) {
+    const path = a.deletedAt ? null : snapshot.attachmentPath?.(a.id);
+    if (!path) continue;
+    if (path.startsWith(`${attachmentsFolder}/`)) {
+      takenFiles.add(path.slice(attachmentsFolder.length + 1));
+    }
+    placed.set(a.id, path);
+  }
+  const writtenPaths = new Set<string>();
   for (const a of [...snapshot.attachments]
     .filter((a) => !a.deletedAt)
     .sort((x, y) => (x.createdAt < y.createdAt ? -1 : x.createdAt > y.createdAt ? 1 : 0))) {
+    const own = placed.get(a.id);
+    if (own) {
+      attachmentPaths.set(a.id, own);
+      if (!writtenPaths.has(own))
+        attachmentEntries.push({ kind: "attachment", path: own, attachment: a });
+      writtenPaths.add(own);
+      continue;
+    }
     let path = bytesPaths.get(a.sha256);
     if (!path) {
       const dot = a.filename.lastIndexOf(".");

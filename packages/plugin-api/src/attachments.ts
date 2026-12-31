@@ -1,4 +1,4 @@
-import { attachmentForPage } from "@lydie/contract";
+import { attachmentAt, attachmentNameKey, relativeFileOf } from "@lydie/contract";
 import type { Attachment } from "@lydie/contract";
 import { useEffect, useState } from "react";
 
@@ -15,7 +15,7 @@ function attachmentsByName(list: readonly Attachment[]): ReadonlyMap<string, Att
   if (!map) {
     const names = new Map<string, Attachment[]>();
     for (const attachment of list) {
-      const name = attachment.filename.toLowerCase();
+      const name = attachmentNameKey(attachment.filename);
       const same = names.get(name);
       if (same) same.push(attachment);
       else names.set(name, [attachment]);
@@ -39,7 +39,7 @@ export function useAttachmentNamed(
   isLoading: boolean;
 } {
   const workspace = useWorkspace();
-  const name = filename ? filename.split("/").pop()!.toLowerCase() : null;
+  const name = filename ? attachmentNameKey(filename) : null;
   const found = useQuerySelect(
     "attachment.list",
     name ? { workspaceId: workspace.workspaceId } : null,
@@ -47,7 +47,8 @@ export function useAttachmentNamed(
       state.isLoading
         ? LOADING
         : name
-          ? (attachmentForPage(attachmentsByName(state.data).get(name) ?? [], documentId) ?? null)
+          ? (attachmentAt(attachmentsByName(state.data).get(name) ?? [], filename!, documentId) ??
+            null)
           : null,
   );
   return found === LOADING
@@ -83,6 +84,36 @@ export function loadAttachmentUrl(
     live = false;
     revokeIfObjectUrl(made);
   };
+}
+
+// The workspace's file that a page's image names by a relative path, or null when the address is
+// elsewhere or no file is there. Asked again as files arrive: a folder's are found after it opens.
+export function watchImageFile(
+  backend: Backend,
+  src: string,
+  documentId: string | null,
+  onFile: (attachmentId: string | null) => void,
+): () => void {
+  const path = relativeFileOf(src);
+  const { workspaceId } = backend.info;
+  if (!path || !workspaceId) {
+    onFile(null);
+    return () => {};
+  }
+  const live = backend.live("attachment.list", { workspaceId });
+  let last: string | null | undefined;
+  const look = () => {
+    const state = live.getSnapshot();
+    if (state.isLoading) return;
+    const named = attachmentsByName(state.data).get(attachmentNameKey(path)) ?? [];
+    const id = attachmentAt(named, path, documentId)?.id ?? null;
+    if (id === last) return;
+    last = id;
+    onFile(id);
+  };
+  const stop = live.subscribe(look);
+  look();
+  return stop;
 }
 
 const isHttpUrl = (value: string) => /^https?:\/\//i.test(value);

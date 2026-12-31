@@ -105,6 +105,13 @@ async function pick(
   if (candidates.length === 0) return null;
   if (candidates.length === 1 && parts.length === 0) return candidates[0]!.id;
 
+  const dirKeys = parts.filter((p) => p !== "..").map(linkKey);
+  // A collection's file is inside its own folder, so a path to it (as the folder bridge and Obsidian
+  // write one: `Books/Books.base`) names the collection twice.
+  const namesOwnFolder =
+    BASE.test(link.target) &&
+    dirKeys.length > 0 &&
+    dirKeys.at(-1) === targetKey(link.target.split("/").at(-1)!);
   const sourceFolder = await folderOf(source);
   let wanted: string[] | null = null;
   if (isRelativeLink(link)) {
@@ -114,18 +121,19 @@ async function pick(
       else wanted.push(linkKey(part));
     }
   }
-  const dirKeys = parts.filter((p) => p !== "..").map(linkKey);
   const scored: { doc: Document; folder: string[] }[] = [];
   for (const doc of candidates) scored.push({ doc, folder: await folderOf(doc) });
 
   const same = (a: string[], b: string[]) => a.length === b.length && a.every((k, i) => k === b[i]);
   if (wanted) {
-    const exact = scored.find((c) => same(c.folder, wanted));
+    const inFolder = (folder: string[]) => scored.find((c) => same(c.folder, folder));
+    const exact = inFolder(wanted) ?? (namesOwnFolder ? inFolder(wanted.slice(0, -1)) : undefined);
     if (exact) return exact.doc.id;
   }
-  const matching = scored.filter(
-    (c) => dirKeys.length === 0 || same(c.folder.slice(-dirKeys.length), dirKeys),
-  );
+  const under = (dirs: string[]) =>
+    scored.filter((c) => dirs.length === 0 || same(c.folder.slice(-dirs.length), dirs));
+  let matching = under(dirKeys);
+  if (matching.length === 0 && namesOwnFolder) matching = under(dirKeys.slice(0, -1));
   if (matching.length === 0) return null;
   const inSourceFolder = matching.find((c) => same(c.folder, sourceFolder));
   if (inSourceFolder) return inSourceFolder.doc.id;

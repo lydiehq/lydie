@@ -143,7 +143,7 @@ export async function runPublication(
       onRequest: (entry) => step("http", entry.status < 400 ? "ok" : "error", { detail: entry }),
     });
     try {
-      session = await connector.open(ctx, config);
+      session = await connector.open(ctx, config, { id: run.id });
     } catch (error) {
       const e = asConnectorError(error);
       throw new RunAbort(e, !e.retryable);
@@ -396,6 +396,9 @@ class Runner {
     );
     // The documents the publication covers that its requester may read, root first.
     const covered = await this.host.documents.scope(this.publication, this.run.requestedBy);
+    if (!covered.some((d) => d.id === this.publication.documentId) && (await this.pause(items))) {
+      return this.summary;
+    }
     const everything = covered.filter((doc) => inFilter(this.publication.filter, doc));
     const docs = everything.filter(
       (d) => !(container && d.id === this.publication.documentId) && !folders.has(d.id),
@@ -460,6 +463,24 @@ class Runner {
       );
     }
     return this.summary;
+  }
+
+  // Whoever the run is for can no longer read the publication's page: they left, or lost access. That
+  // says nothing about its pages, so they stay as they are, except what is in the trash. False when
+  // the publication's own page is there: then all of it comes down.
+  private async pause(items: PublicationItem[]): Promise<boolean> {
+    const root = this.publication.documentId;
+    const trashed = await this.host.documents.trashed([root, ...items.map((i) => i.documentId)]);
+    if (trashed.has(root)) return false;
+    this.step("paused", "skipped", { detail: { reason: "requester_without_access" } });
+    const out = items.filter(
+      (i) => i.externalId && !isContainer(i.externalId) && i.state !== "unpublished",
+    );
+    await this.unpublish(
+      out.filter((i) => trashed.has(i.documentId)),
+      "left",
+    );
+    return true;
   }
 
   // Who document changes made by a run are made as: the run's requester (their access), written

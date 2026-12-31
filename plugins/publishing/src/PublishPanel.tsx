@@ -367,6 +367,14 @@ function PublicationCard({
           {textOf((item.lastError as { message?: unknown }).message ?? item.lastError)}
         </p>
       )}
+      {publication.paused && publication.autoPublish && (
+        <p className="text-xs text-gray-500" data-testid="publication-paused">
+          {publication.paused === "creator_left"
+            ? "Paused: the person who published it left the workspace."
+            : "Paused: the person who published it can no longer open this page."}{" "}
+          Publish now to take it over.
+        </p>
+      )}
       {item && deletionKept(item.state, item.divergence) && (
         <p className="text-xs text-gray-500" data-testid="publication-deleted-there">
           Deleted there and left deleted. Publish to create it again.

@@ -1,3 +1,5 @@
+import type { UploadResult } from "@lydie/contract";
+
 import { backoffDelay, sleep } from "./backoff.ts";
 import type { BackoffOptions } from "./backoff.ts";
 import { ApiError, isApiError } from "./http.ts";
@@ -10,15 +12,7 @@ export const MAX_BATCH = 500;
 // huge POST that a proxy refuses or a slow connection never finishes. A larger entry goes alone.
 export const MAX_BATCH_BYTES = 4 * 1024 * 1024;
 
-// One entry of `POST /v1/sync/upload`'s response, in request order.
-export type UploadResult = {
-  id: string | null;
-  operation: string | null;
-  status: "applied" | "rejected";
-  duplicate?: true;
-  warnings?: string[];
-  error?: ErrorBody;
-};
+export type { UploadResult };
 
 // An operation the server refused. It is gone from the upload queue; the optimistic rows it wrote
 // are replaced by the server's state on the next sync. The UI shows these to the user.
@@ -166,6 +160,11 @@ export function bySize(
   return out;
 }
 
+const CONFLICT: ErrorBody = {
+  code: "conflict",
+  message: "Someone else changed the same text of this page. Their text was kept.",
+};
+
 // Pairs results with entries (by position, checked against the id) and sorts them into done,
 // rejected and warnings.
 export function settle(entries: readonly AppliedOperation[], results: readonly UploadResult[]) {
@@ -181,14 +180,18 @@ export function settle(entries: readonly AppliedOperation[], results: readonly U
       byId.get(entry.id) ?? (positional && positional.id === null ? positional : undefined);
     if (!result) return;
     done.push(entry.id);
-    if (result.status === "rejected") {
+    if (result.status === "rejected" || result.conflicts?.length) {
       rejected.push({
         operationId: entry.id,
         operation: entry.operation,
         input: entry.input,
         workspaceId: entry.workspaceId,
         createdAt: entry.createdAt,
-        reason: result.error ?? { code: "rejected", message: "The server rejected this change" },
+        reason:
+          result.error ??
+          (result.conflicts?.length
+            ? CONFLICT
+            : { code: "rejected", message: "The server rejected this change" }),
         rejectedAt: now,
       });
     } else if (result.warnings && result.warnings.length > 0) {

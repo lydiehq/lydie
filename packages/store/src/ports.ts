@@ -130,6 +130,17 @@ function docsRead(tx: LockContext): DocsRead {
   };
   const docs: DocsRead = {
     get: (id) => one(`SELECT ${DOCUMENT_COLUMNS} FROM documents WHERE id = ?`, [id]),
+    // A page without a scope is on this device only, or not uploaded yet.
+    async editable(ids) {
+      if (ids.length === 0) return new Set();
+      const rows = await tx.getAll<{ id: string }>(
+        `SELECT d.id FROM documents d WHERE d.id IN (SELECT value FROM json_each(?))
+         AND (coalesce(d.scope_id, '') = '' OR EXISTS (SELECT 1 FROM access_scope_members a
+           WHERE a.scope_id = d.scope_id AND a.level IN ('edit', 'full')))`,
+        [json(ids)],
+      );
+      return new Set(rows.map((r) => r.id));
+    },
     async children(workspaceId, parentId, options) {
       const rows = await tx.getAll<Row>(
         `SELECT ${DOCUMENT_COLUMNS} FROM documents

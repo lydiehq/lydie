@@ -2,7 +2,8 @@
 
 The desktop app (macOS, Windows and Linux) is released from a tag by
 `.github/workflows/release.yml`. The web
-app and the desktop app share one version (`apps/web/package.json`, `apps/desktop/package.json`).
+app and the desktop app share one version (`apps/web/package.json`, `apps/desktop/package.json`);
+the local MCP server and the `lydie` command say the desktop app's.
 The npm libraries have their own versions, managed with Changesets (`.changeset/README.md`); they
 are not published yet.
 

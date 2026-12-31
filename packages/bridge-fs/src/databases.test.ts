@@ -1,5 +1,5 @@
 // Databases on disk: `<Folder>/<Folder>.base` and row frontmatter, both ways.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -164,6 +164,33 @@ describe("databases created in Lydie", () => {
     expect(read(folder, "Tasks/Read it.md")).toContain('"[[Library/Dune Messiah]]"');
   });
 
+  test("an embed by path still shows its collection, of two with one name, after a rename", async () => {
+    const folder = fixtureVault({ "Work.md": "", "Play.md": "", "Home.md": "" });
+    const vault = await openTestVault(folder);
+    const { ops } = vault.runtime;
+    const make = async (parent: string, title: string) =>
+      (
+        await ops.database.create({
+          workspaceId: vault.workspaceId,
+          parentId: await idOf(vault, parent),
+          title,
+        })
+      ).database.id;
+    await make("Play", "Library");
+    const books = await make("Work", "Books");
+    const home = await idOf(vault, "Home");
+    await ops.doc.update({ id: home, markdown: "![[Work/Books.base]]\n" });
+    await ops.doc.rename({ id: books, title: "Library" });
+    expect(read(folder, "Home.md")).toBe("![[Work/Library/Library.base]]\n");
+    // The same path in a page written by another program.
+    writeFileSync(join(folder, "Other.md"), "![[Work/Library/Library.base]]\n");
+    await vault.bridge.rescan(["Other.md"]);
+    for (const page of [home, await idOf(vault, "Other")]) {
+      const { links } = await ops.doc.outgoingLinks({ id: page });
+      expect(links.map((l) => l.target?.id)).toEqual([books]);
+    }
+  });
+
   test("turning a database into a page moves its .base to the trash; restoring writes it again", async () => {
     const folder = fixtureVault({});
     const vault = await openTestVault(folder);
@@ -240,6 +267,87 @@ describe(".base files from disk", () => {
       ),
     ).toEqual(["Books"]);
     expect(existsSync(join(folder, "Tasks/Read it.md"))).toBe(true);
+  });
+
+  // Another program renames the board, sorts it and adds a column to the table's hidden ones.
+  function editElsewhere(folder: string) {
+    const path = "Tasks/Tasks.base";
+    const yaml = parseYaml(read(folder, path)) as {
+      views: Record<string, unknown>[];
+      properties: Record<string, { displayName: string }>;
+    };
+    yaml.views[1]!.name = "Kanban";
+    yaml.views[1]!.sort = [{ property: "note.Points", direction: "DESC" }];
+    yaml.properties["note.Points"]!.displayName = "Estimate";
+    writeFileSync(join(folder, path), stringifyYaml(yaml));
+  }
+
+  // What both edits leave, in the database, in the file and after a rebuild.
+  async function expectBoth(vault: Vault, folder: string, s: Awaited<ReturnType<typeof seed>>) {
+    const id = s.tasks.database.id;
+    const check = async (v: Vault) => {
+      const def = await definitionOf(v, id);
+      expect(def.properties.map((p) => p.name)).toEqual([
+        "Name",
+        "Status",
+        "Estimate",
+        "Book",
+        "Due",
+      ]);
+      expect(def.views.map((view) => view.name)).toEqual([s.tasks.views[0]!.name, "Kanban"]);
+      expect(def.views[1]!.config.sorts).toEqual([{ propertyId: s.points.id, direction: "desc" }]);
+      expect(def.views[1]!.config.limit).toBe(5);
+    };
+    await check(vault);
+    const file = parseYaml(read(folder, "Tasks/Tasks.base")) as {
+      views: { name: string; limit?: number }[];
+      properties: Record<string, unknown>;
+    };
+    expect(file.views[1]).toMatchObject({ name: "Kanban", limit: 5 });
+    expect(Object.keys(file.properties)).toContain("note.Due");
+    await vault.close();
+    await check(await openTestVault(folder));
+  }
+
+  const editHere = async (vault: Vault, s: Awaited<ReturnType<typeof seed>>) => {
+    const databaseId = s.tasks.database.id;
+    const board = (await definitionOf(vault, databaseId)).views[1]!;
+    await vault.runtime.transaction("Edit", async (ops) => {
+      await ops.database.addProperty({ databaseId, name: "Due", type: "date" });
+      await ops.database.updateView({ id: board.id, config: { limit: 5 } });
+    });
+  };
+
+  test("a .base edited elsewhere and not seen yet is merged with an edit made in Lydie", async () => {
+    const folder = fixtureVault({});
+    const vault = await openTestVault(folder);
+    const s = await seed(vault);
+    editElsewhere(folder);
+    await editHere(vault, s);
+    await expectBoth(vault, folder, s);
+  });
+
+  test("a .base read while an edit made in Lydie waits to be written is merged with it", async () => {
+    const folder = fixtureVault({});
+    const vault = await openTestVault(folder);
+    const s = await seed(vault);
+    editElsewhere(folder);
+    // The edit commits while the rescan is on its way to the file.
+    const handle = vault.bridge.handleEvents.bind(vault.bridge);
+    const release = Promise.withResolvers<void>();
+    const committed = Promise.withResolvers<void>();
+    const events = spyOn(vault.bridge, "handleEvents").mockImplementation(async (es) => {
+      events.mockRestore();
+      committed.resolve();
+      await release.promise;
+      return handle(es);
+    });
+    const edit = editHere(vault, s);
+    await committed.promise;
+    await vault.bridge.rescan(["Tasks/Tasks.base"]);
+    release.resolve();
+    await edit;
+    await expectBoth(vault, folder, s);
   });
 
   test("a database folder renamed by another program keeps its database and gets its .base renamed", async () => {

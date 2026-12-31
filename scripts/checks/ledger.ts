@@ -24,12 +24,6 @@ export const SKIPS: readonly Skip[] = [
     why: "a long name in Japanese is too long for Linux: a product decision",
   },
   {
-    file: "packages/connectors/src/webhook.test.ts",
-    count: 1,
-    kind: "known",
-    why: "a page taken down a second time is told under the first's id, which receivers drop",
-  },
-  {
     file: "apps/desktop/e2e/clipper.e2e.ts",
     count: 1,
     kind: "platform",
@@ -177,11 +171,8 @@ export const SKIPS: readonly Skip[] = [
 
 // Suites no workflow of this repository runs.
 export const NOT_IN_CI: Readonly<Record<string, string>> = {
-  "apps/web/e2e/databases.e2e.ts": "budgets a shared runner cannot hold: run before a release",
   "apps/web/e2e/databases-perf.e2e.ts": "budgets a shared runner cannot hold: run before a release",
-  "apps/web/e2e/perf.e2e.ts": "budgets a shared runner cannot hold: run before a release",
   "apps/web/e2e/hosted.e2e.ts": "needs a hosted server",
-  "apps/web/e2e/settings-team.e2e.ts": "needs a hosted server",
   "apps/web/e2e/threads-hosted.e2e.ts": "needs a hosted server",
   "packages/host/test/hosted.live.ts": "needs a hosted server",
   "packages/host/test/hosted-body.live.ts": "needs a hosted server",

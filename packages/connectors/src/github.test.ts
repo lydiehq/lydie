@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { connectorContract, helpers, sampleDoc } from "@lydie/connectors-sdk/contract-suite";
 
 import { createFakeGitHub, type FakeGitHub } from "./fakes/github";
-import { githubConnector } from "./github";
+import { githubConnector, windowsEnv } from "./github";
 import { testContext } from "./test-context";
 
 connectorContract(
@@ -357,6 +357,26 @@ describe("github connector", () => {
     expect(update(bare, (d) => ({ ...d, properties: { ...d.properties, status: "done" } }))).toBe(
       "---\nstatus: done\n---\n\n# Handbook\n\nText.",
     );
+  });
+
+  test("a branch that git would read as an option is refused", () => {
+    const branch = (name: string) =>
+      githubConnector.settingsSchema.safeParse({ repository: "ada/notes", branch: name }).success;
+    expect(["-f", "--orphan=x", "--orphan"].filter(branch)).toEqual([]);
+    expect(["main", "docs/new-site", "v1.2"].filter((name) => !branch(name))).toEqual([]);
+  });
+
+  test("git on Windows gets what a process there needs, and none of the app's secrets", () => {
+    const from = {
+      SystemRoot: "C:\\Windows",
+      TEMP: "C:\\Temp",
+      TMP: "C:\\Temp",
+      ComSpec: "C:\\Windows\\System32\\cmd.exe",
+      SECRET: "x",
+    };
+    const { SECRET: _, ...needed } = from;
+    expect(windowsEnv(from, "win32")).toEqual(needed);
+    expect(windowsEnv(from, "linux")).toEqual({});
   });
 
   test("commit author and message prefix come from the connection's settings", async () => {

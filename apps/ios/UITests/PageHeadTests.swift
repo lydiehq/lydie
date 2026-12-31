@@ -93,12 +93,7 @@ private struct PageHeadReading: Reading {
             seen.want(title?.label == state.title, "title: want \(state.title) have \(title?.label ?? "none")")
         }
         seen.want((seen.byId["icon"] != nil) == (state.icon != nil), "whether there is an icon")
-        let cover: String? = switch state.cover {
-        case .fill(let fill): fill.fill
-        case .image(let image): image.image
-        case .unknown, nil: nil
-        }
-        seen.want(seen.byId["cover"]?.value == cover, "cover: want \(cover ?? "none") have \(seen.byId["cover"]?.value ?? "none")")
+        seen.want(seen.byId["cover"] == nil, "a cover, which pages do not have")
         seen.want(seen.has("New page inside") == state.canAddInside, "whether a page can be made inside")
         if let inside = state.inside { seen.want(seen.has("In \(inside)") || seen.has(state.title), "what it is in: \(inside)") }
         seen.want(seen.byId["more properties"]?.label == state.more, "more: want \(state.more ?? "none")")

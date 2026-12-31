@@ -341,7 +341,18 @@ describe("hosted sync (live)", () => {
         email: `gus-${run}@test.lydie.dev`,
         level: "view",
       });
-      expect(invite.status).toBe("added_as_guest");
+      // Gus has not proved the address is his, so he gets the invitation there and accepts it.
+      expect(invite.status).toBe("invited");
+      const token = await eventually(async () => {
+        const mail = await fetch(
+          `${API}/dev/outbox?to=${encodeURIComponent(`gus-${run}@test.lydie.dev`)}`,
+        );
+        const { messages } = (await mail.json()) as {
+          messages: { data: { kind?: string; token?: string } }[];
+        };
+        return messages.find((m) => m.data.kind !== "verify_email" && m.data.token)?.data.token;
+      }, "the invitation");
+      await gus.api.post("/v1/invitations/accept", { token });
       g = await device("g", gus, workspaceId);
     }, 60_000);
 

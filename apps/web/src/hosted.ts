@@ -33,8 +33,9 @@ import type {
 import { version } from "../package.json";
 import { apiUrl } from "./api-url.ts";
 import { handoffPlans } from "./handoff-plans.ts";
-import { beginSignIn, finishSignIn, forgetSignIn } from "./provider-sign-in.ts";
+import { beginSignIn, finishSignIn } from "./provider-sign-in.ts";
 import { reloadAllTabs } from "./reload-tabs.ts";
+import { pageAfterSignIn } from "./routes.ts";
 import { rememberWelcome } from "./welcome.ts";
 
 // Sent as `Lydie-Client`, so the core can refuse a web build too old for it.
@@ -60,6 +61,9 @@ const NAMES_KEY = "lydie:hosted-workspace-names";
 // Their slugs (`/w/<slug>`), so URLs can be written and read before the network answers.
 const SLUGS_KEY = "lydie:hosted-workspace-slugs";
 
+// The user both lists are of.
+const OWNER_KEY = "lydie:hosted-workspace-owner";
+
 function cached(key: string): Record<string, string> {
   try {
     return JSON.parse(localStorage.getItem(key) ?? "{}") as Record<string, string>;
@@ -73,7 +77,7 @@ export function cachedWorkspaceSlug(id: string): string | null {
 }
 
 // The id of a workspace this browser has listed, from what a URL calls it: its slug or its id.
-export function cachedWorkspaceId(ref: string): string | null {
+function cachedWorkspaceId(ref: string): string | null {
   if (ref in cached(NAMES_KEY)) return ref;
   const found = Object.entries(cached(SLUGS_KEY)).find(([, slug]) => slug === ref);
   return found ? found[0] : null;
@@ -93,6 +97,30 @@ export function rememberWorkspaceNames(
     localStorage.setItem(SLUGS_KEY, JSON.stringify(slugs));
   } catch {
     // best effort
+  }
+}
+
+// The id of a hosted workspace the signed-in user can open, from what a URL calls it (its slug or
+// its id). One this browser has listed for them before is taken at its word, so a reload works
+// offline; a new one (a link someone sent) is looked up.
+export async function resolveWorkspace(
+  session: Pick<Session, "user" | "workspaces">,
+  ref: string,
+): Promise<string | null> {
+  const userId = session.user()?.id ?? "";
+  if (localStorage.getItem(OWNER_KEY) !== userId) {
+    localStorage.removeItem(NAMES_KEY);
+    localStorage.removeItem(SLUGS_KEY);
+    localStorage.setItem(OWNER_KEY, userId);
+  }
+  const known = cachedWorkspaceId(ref);
+  if (known) return known;
+  try {
+    const list = await session.workspaces();
+    rememberWorkspaceNames(list);
+    return list.find((w) => w.id === ref || w.slug === ref)?.id ?? null;
+  } catch {
+    return null;
   }
 }
 
@@ -194,8 +222,19 @@ type Intent = {
   wanted?: WorkspaceScope | null;
   // Where the page was when it left for the provider (path, query and fragment).
   returnTo?: string;
+  // What to open once signed in (`pageAfterSignIn`).
+  at?: string | null;
 };
-export type ProviderReturn = { then: SignInFollowUp; error: string | null };
+export type ProviderReturn = { then: SignInFollowUp; at: string | null; error: string | null };
+
+// An address of the app itself; anything else (`//elsewhere`) is not gone back to.
+export function ownAddress(address: string | undefined): string | null {
+  const { origin } = window.location;
+  if (!address || !URL.canParse(address, origin)) return null;
+  const url = new URL(address, origin);
+  if (url.origin !== origin || belowBase(webBase(), url.pathname) === null) return null;
+  return url.pathname + url.search + url.hash;
+}
 
 // Run at startup, before the window's scope is chosen: exchanges the token a provider sign-in
 // returned with for the session, and restores what the window meant to do next. A window that was
@@ -208,16 +247,16 @@ export async function completeProviderReturn(
   if (!finished) return null;
   const intent = finished.intent ?? {};
   // Back where the page was (a link to a workspace that asked for the sign-in).
-  if (intent.returnTo?.startsWith(webBase())) {
-    window.history.replaceState(window.history.state, "", intent.returnTo);
-  }
+  const back = ownAddress(intent.returnTo);
+  if (back) window.history.replaceState(window.history.state, "", back);
   const then = intent.then ?? null;
-  if (finished.error) return { then, error: finished.error };
+  const at = pageAfterSignIn(intent.at);
+  if (finished.error) return { then, at, error: finished.error };
   if (intent.wanted?.kind === "hosted") {
     await scopes.set(intent.wanted);
-    return { then: null, error: null };
+    return { then: null, at: null, error: null };
   }
-  return { then, error: null };
+  return { then, at, error: null };
 }
 
 export type AccountOptions = {
@@ -242,15 +281,6 @@ export function createAccount(options: AccountOptions): AccountApi {
   };
   const { session } = options;
   let providerReturn = options.providerReturn ?? null;
-  // A sign-in this frame continued in another tab.
-  let framed: { nonce: string; reject: (error: Error) => void } | null = null;
-  const cancelFramed = (code: string) => {
-    if (!framed) return;
-    const { nonce, reject } = framed;
-    framed = null;
-    forgetSignIn(nonce);
-    reject(Object.assign(new Error("Sign-in was not completed."), { code }));
-  };
   const caller = createApiCaller(async (request) => {
     try {
       const { data } = await session.api.send(request.method, request.path, {
@@ -263,14 +293,15 @@ export function createAccount(options: AccountOptions): AccountApi {
   });
   // Another workspace is another URL: a hosted one's base, or the app's (this browser's own
   // workspace, now the one opened last). A link that named the workspace is kept.
-  const reopen = async (scope: WorkspaceScope) => {
+  const reopen = async (scope: WorkspaceScope, asked?: string | null) => {
     await options.scopes.set(scope);
     if (scope.kind !== "hosted") return window.location.assign(webBase());
+    const page = pageAfterSignIn(asked);
     const below = belowBase(webBase(), window.location.pathname);
     const here = below === null ? null : parseAppUrl(below).workspace;
     const slug = cachedWorkspaceSlug(scope.workspaceId);
     if (here !== null && (here === scope.workspaceId || here === slug)) window.location.reload();
-    else window.location.assign(appUrl(webBase(), "/", slug ?? scope.workspaceId));
+    else window.location.assign(appUrl(webBase(), page ?? "/", slug ?? scope.workspaceId));
   };
   return {
     apiUrl: session.baseUrl,
@@ -314,25 +345,18 @@ export function createAccount(options: AccountOptions): AccountApi {
         then: input?.then ?? null,
         wanted: options.wanted,
         returnTo: pathname + search + hash,
+        at: pageAfterSignIn(input?.at),
       };
       const started = beginSignIn(session, provider, {
         returnTo: new URL(webBase(), window.location.origin).toString(),
         intent,
       });
-      cancelFramed("superseded");
-      // Identity providers refuse to run in a frame (the site's embed): continue in a tab, and
-      // wait here until it is cancelled.
-      if (window.top !== window.self) {
-        window.open(started.url, "_blank", "noopener");
-        return new Promise<never>((_, reject) => {
-          framed = { nonce: started.nonce, reject };
-        });
-      }
       window.location.assign(started.url);
       // The page is leaving; it signs in when it comes back.
       return new Promise<never>(() => {});
     },
-    cancelSignInWith: () => cancelFramed("cancelled"),
+    // The page has left for the provider: nothing waits here.
+    cancelSignInWith() {},
     takeProviderReturn() {
       const taken = providerReturn;
       providerReturn = null;
@@ -489,6 +513,9 @@ export function collabApi(collab: Collab, user: { name: string; color: string })
         user,
         state: { get: () => doc.state.get(), subscribe: (l) => doc.state.subscribe(() => l()) },
         loaded: doc.loaded,
+        hasBody: () => doc.hasBody(),
+        body: doc.body,
+        hasText: { get: doc.hasText.get, subscribe: (l) => doc.hasText.subscribe(() => l()) },
         release: () => doc.release(),
       };
     },

@@ -39,6 +39,8 @@ afterEach(async () => {
 const settings = () => page.getByRole("dialog", { name: "Settings" });
 const nav = () => settings().getByRole("navigation", { name: "Settings sections" });
 const path = () => new URL(page.url()).pathname;
+// The address goes back in the browser's history, which takes a moment after the window is gone.
+const offSettings = () => until(() => !path().includes("settings"), 5000, "the page's own URL");
 
 async function openSettings() {
   await page.keyboard.press(`${MOD}+Comma`);
@@ -92,7 +94,7 @@ describe("settings window", () => {
     await page.keyboard.press("Escape");
     await settings().waitFor({ state: "detached" });
     // Back on the page under it.
-    expect(path()).not.toContain("settings");
+    await offSettings();
   });
 
   test("Back closes it, and a deep link opens the page directly", async () => {
@@ -107,7 +109,7 @@ describe("settings window", () => {
     );
     await settings().getByRole("button", { name: "Close settings" }).click();
     await settings().waitFor({ state: "detached" });
-    expect(path()).not.toContain("settings");
+    await offSettings();
   });
 
   test("opens from the workspace menu", async () => {
@@ -122,18 +124,49 @@ describe("settings window", () => {
 
   test("theme and workspace name are kept", async () => {
     await openSettings();
-    await settings().getByRole("radio", { name: "Dark" }).check({ force: true });
-    await until(() => page.evaluate(() => document.documentElement.classList.contains("dark")));
     const name = settings().getByLabel("Name", { exact: true });
     await name.fill("Field notes");
     await name.press("Enter");
     await settings().getByText("Saved").waitFor({ state: "attached" });
+    await goTo("Preferences");
+    await settings().getByRole("radio", { name: "Dark" }).check({ force: true });
+    await until(() => page.evaluate(() => document.documentElement.classList.contains("dark")));
     await page.reload();
     await page.getByTestId("app-shell").waitFor({ timeout: 30_000 });
     expect(await page.evaluate(() => document.documentElement.classList.contains("dark"))).toBe(
       true,
     );
     await page.getByRole("button", { name: "Workspace: Field notes" }).waitFor();
+  });
+
+  test("signed out, the account page asked for by its address opens after signing in", async () => {
+    // As much of a server as signing in takes.
+    const user = { id: "u-mia", email: "mia@example.com", name: "Mia" };
+    const acme = { id: "0193a5e2-7c3b-7def-8a1b-00000000000a", name: "Acme", slug: "acme" };
+    await context.route("**/__core/**", (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname.endsWith("/auth/sign-in/email")) {
+        return route.fulfill({ json: { token: "token-1", user } });
+      }
+      if (pathname.endsWith("/auth/get-session")) return route.fulfill({ json: { user } });
+      if (pathname.endsWith("/v1/workspaces")) {
+        return route.fulfill({ json: { workspaces: [{ ...acme, role: "owner" }] } });
+      }
+      return route.fulfill({ status: 503, json: {} });
+    });
+    await page.goto(new URL("/settings/account", server.url).toString());
+    await settings().getByText("Sign in to manage your account").waitFor({ timeout: 30_000 });
+    await settings().getByRole("button", { name: "Sign in", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Sign in" });
+    await dialog.getByLabel("Email").fill(user.email);
+    await dialog.getByLabel("Password").fill("password1234");
+    await dialog.getByRole("button", { name: "Sign in", exact: true }).click();
+    await until(() => path() === "/w/acme/settings/account", 30_000, "the page asked for");
+    await settings().getByTestId("account-email").getByText(user.email).waitFor();
+    await settings().getByRole("button", { name: "Delete account…" }).waitFor();
+    // What this server does not answer is in the console.
+    await page.close();
+    errors.length = 0;
   });
 
   test("rebinding a shortcut detects conflicts; reset restores the defaults", async () => {
@@ -156,12 +189,13 @@ describe("settings window", () => {
       .waitFor();
     // The new binding works: it toggles the right panel.
     await settings().getByRole("button", { name: "Reset all" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Reset all" }).click();
     await sidebarRow
       .getByRole("button", { name: /Change shortcut/ })
       .filter({ hasNotText: "Not set" })
       .waitFor();
     await settings().getByRole("searchbox", { name: "Filter shortcuts" }).fill("toggle side");
-    await expect(rows.count()).resolves.toBe(1);
+    await until(async () => (await rows.count()) === 1, 5000, "the one row that matches");
   });
 
   test("plugins can be turned off for this device", async () => {

@@ -1,4 +1,5 @@
 {"name":"doc.search: refused","mode":"local","seed":"workspace","steps":[
+{"do":"execute","operation":"doc.search","input":{"workspaceId":"ws1","query":"atlas","cursor":"not one"},"expect":{"error":{"code":"invalid_input","message":"This is not a cursor of an earlier page"}}},
 {"do":"execute","operation":"doc.search","input":{"workspaceId":"ws1","query":"atlas"},"as":{"scopes":["inbox:write"]},"expect":{"error":{"code":"forbidden","message":"doc.search requires docs:read"}}},
 {"do":"execute","operation":"doc.search","input":{"query":"atlas"},"expect":{"error":{"code":"invalid_input"}}},
 {"do":"execute","operation":"doc.search","input":{"workspaceId":null,"query":"atlas"},"expect":{"error":{"code":"invalid_input"}}},
@@ -8,5 +9,8 @@
 {"do":"execute","operation":"doc.search","input":{"workspaceId":"ws1","query":7},"expect":{"error":{"code":"invalid_input"}}},
 {"do":"execute","operation":"doc.search","input":{"workspaceId":"ws1","query":"atlas","limit":null},"expect":{"error":{"code":"invalid_input"}}},
 {"do":"execute","operation":"doc.search","input":{"workspaceId":"ws1","query":"atlas","limit":""},"expect":{"error":{"code":"invalid_input"}}},
-{"do":"execute","operation":"doc.search","input":{"workspaceId":"ws1","query":"atlas","limit":"no id"},"expect":{"error":{"code":"invalid_input"}}}
+{"do":"execute","operation":"doc.search","input":{"workspaceId":"ws1","query":"atlas","limit":"no id"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.search","input":{"workspaceId":"ws1","query":"atlas","cursor":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.search","input":{"workspaceId":"ws1","query":"atlas","cursor":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.search","input":{"workspaceId":"ws1","query":"atlas","cursor":""},"expect":{"error":{"code":"invalid_input"}}}
 ]}

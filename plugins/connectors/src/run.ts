@@ -31,7 +31,7 @@ export const statusKey = (databaseId: string) => `sync:${databaseId}`;
 type View = DatabaseDefinition["views"][number];
 type ViewUpdate = {
   view: string;
-  config: { layout: View["config"]["layout"]; columns?: View["config"]["columns"] };
+  config: { columns: View["config"]["columns"] };
 };
 
 const STATUS_COLORS = ["gray", "blue", "green", "orange", "purple"] as const;
@@ -49,7 +49,7 @@ export function errorText(error: unknown): string {
 }
 
 // Connects the collection: stores the source, adds its properties and, if the collection has no
-// board, a board of covers. One undo step; a feed's first sync is the next.
+// board, a board. One undo step; a feed's first sync is the next.
 export async function connect(
   app: AppApi,
   databaseId: string,
@@ -109,87 +109,30 @@ export async function connect(
               config: {
                 groupBy: { propertyId: groupKey!, direction: board.direction ?? "asc" },
                 columns: hidden.map((key) => ({ propertyId: key, visible: false })),
-                ...(source.cover
-                  ? {
-                      layout: {
-                        cover: { type: "property", propertyId: keyOf(source.cover) },
-                        ...(board.coverStyle ? { coverStyle: board.coverStyle } : {}),
-                      },
-                    }
-                  : {}),
               },
             },
           ],
         });
       }
-      if (source.list && source.cover && !definition.views.some((v) => v.type === "list")) {
-        await ops.database.changeViews({
-          databaseId,
-          add: [
-            {
-              name: source.list.name,
-              type: "list",
-              config: {
-                columns: hidden.map((key) => ({ propertyId: key, visible: false })),
-                layout: {
-                  cover: { type: "property", propertyId: keyOf(source.cover) },
-                  ...(board?.coverStyle ? { coverStyle: board.coverStyle } : {}),
-                },
-              },
-            },
-          ],
-        });
-      }
-      // Views the person already has: boards (and, for a source with a list, lists) that show no
-      // image get the source's, drawn its way, with the source's bookkeeping (Link, the image
-      // itself) off them; ones that already show the source's image but in no style get its
-      // style. A cover or style the person chose stays.
-      const hiddenIds = new Set(
-        definition.properties.filter((p) => hidden.includes(p.key)).map((p) => p.id),
-      );
-      const coverKey = source.cover ? keyOf(source.cover) : null;
-      const coverIds = new Set(
-        coverKey
-          ? [coverKey, ...definition.properties.filter((p) => p.key === coverKey).map((p) => p.id)]
-          : [],
-      );
-      const style = board?.coverStyle;
-      const updates = coverKey
-        ? definition.views.flatMap((v): ViewUpdate[] => {
-            if (v.type !== "board" && !(v.type === "list" && source.list)) return [];
-            const { cover, coverStyle } = v.config.layout;
-            if (!cover) {
-              return [
-                {
-                  view: v.id,
-                  config: {
-                    layout: {
-                      ...v.config.layout,
-                      cover: { type: "property", propertyId: coverKey },
-                      ...(style && !coverStyle ? { coverStyle: style } : {}),
+      // What connecting adds for its own bookkeeping (Link, an image) stays off the cards and lines of
+      // the views the person already has.
+      const fresh = hidden.filter((key) => add.some((p) => p.key === key));
+      const updates = fresh.length
+        ? definition.views.flatMap((v): ViewUpdate[] =>
+            v.type === "board" || v.type === "list"
+              ? [
+                  {
+                    view: v.id,
+                    config: {
+                      columns: [
+                        ...v.config.columns,
+                        ...fresh.map((key) => ({ propertyId: key, visible: false })),
+                      ],
                     },
-                    columns: [
-                      ...v.config.columns.filter(
-                        (c) => !hidden.includes(c.propertyId) && !hiddenIds.has(c.propertyId),
-                      ),
-                      ...hidden.map((key) => ({ propertyId: key, visible: false })),
-                    ],
                   },
-                },
-              ];
-            }
-            if (
-              style &&
-              !coverStyle &&
-              cover.type === "property" &&
-              coverIds.has(cover.propertyId)
-            ) {
-              return [
-                { view: v.id, config: { layout: { ...v.config.layout, coverStyle: style } } },
-              ];
-            }
-            return [];
-          })
+                ]
+              : [],
+          )
         : [];
       if (updates.length > 0) {
         await ops.database.changeViews({ databaseId, update: updates });

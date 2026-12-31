@@ -40,7 +40,6 @@ const SCOPE_KEY = "lydie:lydie.scope";
 const STEAL_KEY = "lydie:steal-database";
 
 const params = new URLSearchParams(window.location.search);
-export const EMBED = params.get("embed") === "1";
 // Seeding is for development and the performance suite (built with VITE_LYDIE_SEED=1).
 export const SEED =
   import.meta.env.DEV || import.meta.env.VITE_LYDIE_SEED === "1" ? params.get("seed") : null;

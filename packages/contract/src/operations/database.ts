@@ -84,9 +84,8 @@ export const databaseCreate = defineOperation({
       .nullable()
       .optional()
       .describe(
-        "Hosted: the teamspace a new top-level database goes into (null: the creator's " +
-          "private section; absent: the workspace's default teamspace, which every member " +
-          "shares). Ignored with parentId or documentId, and in local mode.",
+        "Hosted, top-level databases: the teamspace it goes into (null: the creator's private " +
+          "section; absent: the default teamspace, which every member shares).",
       ),
     ...placement,
     viewType: ViewType.default("table"),

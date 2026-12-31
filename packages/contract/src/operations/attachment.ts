@@ -7,10 +7,9 @@ export const attachmentCreate = defineOperation({
   id: "attachment.create",
   summary: "Add an attachment",
   description:
-    "Records an attachment whose bytes are already stored under their SHA-256 (the Blob port " +
-    "locally, an upload URL when hosted). Several attachments may share the same bytes. To show " +
-    "it in a document, write `![[<filename>]]` in the body (as the app does), or " +
-    "`![alt](attachment:<id>)` to point at this attachment by id.",
+    "Records a file whose bytes are already stored under their SHA-256 (hosted: at an upload " +
+    "URL). Several may share the same bytes. To show it in a document, write `![[<filename>]]` " +
+    "in the body, or `![alt](attachment:<id>)`.",
   input: z.object({
     workspaceId: WorkspaceId,
     id: Uuid.optional().describe("Client-minted id. Generated when omitted."),

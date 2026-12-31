@@ -341,6 +341,7 @@ function Columns({
               <ValueTag
                 x={x + barW / 2}
                 y={y(0) - h - 6}
+                right={width}
                 text={`${p.label} · ${format(p.value)}`}
               />
             )}
@@ -394,18 +395,29 @@ function Grid({
   );
 }
 
-function ValueTag({ x, y, text }: { x: number; y: number; text: string }) {
+export function ValueTag({
+  x,
+  y,
+  right,
+  text,
+}: {
+  x: number;
+  y: number;
+  right: number;
+  text: string;
+}) {
   const w = text.length * 6.4 + 14;
   // Kept inside the drawing: above the mark when there is room, else beside it.
   const top = Math.max(0, y - 22);
+  const left = Math.max(0, Math.min(Math.max(x - w / 2, AXIS_W), right - w - 2));
   return (
-    <g pointerEvents="none" transform={`translate(${x - w / 2} ${top})`}>
+    <g pointerEvents="none" transform={`translate(${left} ${top})`}>
       <rect width={w} height={20} rx={6} className="fill-gray-900" />
       <text
         x={w / 2}
         y={14}
         textAnchor="middle"
-        className="fill-white text-[11px] font-medium tabular-nums dark:fill-gray-950"
+        className="fill-surface text-[11px] font-medium tabular-nums"
       >
         {text}
       </text>
@@ -511,19 +523,13 @@ function LineChart({
         strokeWidth={2}
       />
       <ValueTag
-        x={Math.min(
-          Math.max(x(shown), AXIS_W + tagWidth(points[shown]!) / 2),
-          width - tagWidth(points[shown]!) / 2 - 2,
-        )}
+        x={x(shown)}
         y={y(points[shown]!.value) - 8}
+        right={width}
         text={`${points[shown]!.label} · ${format(points[shown]!.value)}`}
       />
     </svg>
   );
-}
-
-function tagWidth(p: ChartPoint): number {
-  return `${p.label} · ${compactNumber(p.value)}`.length * 6.4 + 14;
 }
 
 // A curve through the points that never overshoots them (monotone cubic, Fritsch–Carlson).

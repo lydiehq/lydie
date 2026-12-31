@@ -30,7 +30,6 @@ export * from "./components/RadioGroup";
 export * from "./components/SearchField";
 export * from "./components/Select";
 export * from "./components/StreamingMarkdown";
-export * from "./components/SwatchGrid";
 export * from "./components/Switch";
 export * from "./components/Tabs";
 export * from "./components/TextField";

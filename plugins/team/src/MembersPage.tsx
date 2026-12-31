@@ -402,7 +402,7 @@ export function MembersPage({
   navigate: (path: string | null) => void;
 }) {
   return (
-    <HostedOnly what="Members">
+    <HostedOnly what="Members" page="members">
       <Members path={path} navigate={navigate} />
     </HostedOnly>
   );

@@ -47,174 +47,68 @@ const updated = (calls: Call[]) =>
   calls.filter((c) => c.op === "changeViews" && c.input.update).flatMap((c) => c.input.update);
 
 describe("connect", () => {
-  test("a fresh collection gets the source, its properties, a board and a list of covers", async () => {
+  test("a fresh collection gets the source, its properties and a board without its bookkeeping", async () => {
     const { app, calls } = fakeApp({ properties: [prop("Title", "title")], views: [] });
     await connect(app, "db", openLibrary, {});
     expect(calls[0]).toEqual({
       op: "update",
       input: { id: "db", source: { connector: "open-library", settings: {} } },
     });
-    const [board, list] = added(calls);
-    expect(board).toMatchObject({
-      name: "Shelf",
-      type: "board",
-      config: {
-        groupBy: { propertyId: "Status", direction: "asc" },
-        layout: { cover: { type: "property", propertyId: "Cover" }, coverStyle: "book" },
+    expect(added(calls)).toEqual([
+      {
+        name: "Shelf",
+        type: "board",
+        config: {
+          groupBy: { propertyId: "Status", direction: "asc" },
+          columns: [
+            { propertyId: "Link", visible: false },
+            { propertyId: "Cover", visible: false },
+            { propertyId: "Pages", visible: false },
+          ],
+        },
       },
-    });
-    expect(list).toEqual({
-      name: "Bookshelf",
-      type: "list",
-      config: {
-        columns: [
-          { propertyId: "Link", visible: false },
-          { propertyId: "Cover", visible: false },
-          { propertyId: "Pages", visible: false },
-        ],
-        layout: { cover: { type: "property", propertyId: "Cover" }, coverStyle: "book" },
-      },
-    });
+    ]);
     expect(updated(calls)).toEqual([]);
   });
 
-  test("a feed without a list (RSS) gets only its board, flat", async () => {
-    const { app, calls } = fakeApp({ properties: [], views: [] });
-    await connect(app, "db", rss, { url: "https://a.example.com/feed" });
-    const views = added(calls);
-    expect(views.map((v: View) => v.type)).toEqual(["board"]);
-    expect(views[0].config.layout).toEqual({ cover: { type: "property", propertyId: "Image" } });
-    expect(views[0].config.groupBy).toEqual({ propertyId: "Published", direction: "desc" });
-  });
-
-  test("connecting again adds no views and changes no boards that show a cover", async () => {
+  test("connecting again changes no views and no properties", async () => {
     const first = fakeApp({ properties: [], views: [] });
     await connect(first.app, "db", letterboxd, { username: "samexample" });
     const views = added(first.calls).map((v: View, i: number) => ({ ...v, id: `v${i}` }));
-    expect(views.map((v: View) => [v.type, v.config.layout.coverStyle])).toEqual([
-      ["board", "cassette"],
-      ["list", "cassette"],
-    ]);
     const properties = ["Link", ...letterboxd.fields.map((f) => f.key)].map((k) =>
       prop(k, "text", k),
     );
     const again = fakeApp({ properties, views });
     await connect(again.app, "db", letterboxd, { username: "samexample" });
-    expect(added(again.calls)).toEqual([]);
-    expect(updated(again.calls)).toEqual([]);
-    expect(again.calls.some((c) => c.op === "changeSchema")).toBe(false);
+    expect(again.calls.map((c) => c.op)).toEqual(["update"]);
   });
 
-  test("existing boards get the cover only when they show none", async () => {
+  test("the person's boards and lists keep what they show, without the new bookkeeping", async () => {
     const properties = [prop("Title", "title"), prop("Link", "url", "p-link")];
-    const covered = view("covered", "board", { layout: { cover: { type: "pageContent" } } });
-    const bare = view("bare", "board", {
-      layout: { cardSize: 240 },
+    const board = view("mine", "board", {
+      layout: { cover: { type: "pageContent" }, cardSize: 240 },
       columns: [
         { propertyId: "p-link", visible: true },
         { propertyId: "Title", visible: true },
       ],
     });
-    const table = view("table", "table");
-    const { app, calls } = fakeApp({ properties, views: [covered, bare, table] });
+    const { app, calls } = fakeApp({ properties, views: [board, view("table", "table")] });
     await connect(app, "db", openLibrary, {});
-    // A board exists, so no new one; no list yet, so the list.
-    expect(added(calls).map((v: View) => v.type)).toEqual(["list"]);
-    expect(updated(calls)).toEqual([
-      {
-        view: "bare",
-        config: {
-          layout: {
-            cardSize: 240,
-            cover: { type: "property", propertyId: "Cover" },
-            coverStyle: "book",
-          },
-          // The person's Link column (by id) moves to the hidden ones at the end.
-          columns: [
-            { propertyId: "Title", visible: true },
-            { propertyId: "Link", visible: false },
-            { propertyId: "Cover", visible: false },
-            { propertyId: "Pages", visible: false },
-          ],
-        },
-      },
-    ]);
-  });
-
-  test("an existing list without an image gets the source's, and no second list is added", async () => {
-    const properties = [prop("Title", "title")];
-    const list = view("mine", "list", { columns: [{ propertyId: "Title", visible: true }] });
-    const { app, calls } = fakeApp({ properties, views: [list] });
-    await connect(app, "db", openLibrary, {});
-    expect(added(calls).map((v: View) => v.type)).toEqual(["board"]);
+    expect(added(calls)).toEqual([]);
+    // No layout in the change: what it says of images stays as it is.
     expect(updated(calls)).toEqual([
       {
         view: "mine",
         config: {
-          layout: { cover: { type: "property", propertyId: "Cover" }, coverStyle: "book" },
           columns: [
+            { propertyId: "p-link", visible: true },
             { propertyId: "Title", visible: true },
-            { propertyId: "Link", visible: false },
             { propertyId: "Cover", visible: false },
             { propertyId: "Pages", visible: false },
           ],
         },
       },
     ]);
-  });
-
-  test("views showing the source's image in no style get its style, and only that", async () => {
-    const properties = [prop("Cover", "files", "p-cover")];
-    const byKey = view("byKey", "board", {
-      layout: { cover: { type: "property", propertyId: "Cover" }, cardSize: 200 },
-    });
-    const byId = view("byId", "list", {
-      layout: { cover: { type: "property", propertyId: "p-cover" } },
-    });
-    const other = view("other", "board", {
-      layout: { cover: { type: "property", propertyId: "p-other" } },
-    });
-    const { app, calls } = fakeApp({ properties, views: [byKey, byId, other] });
-    await connect(app, "db", openLibrary, {});
-    expect(updated(calls)).toEqual([
-      {
-        view: "byKey",
-        config: {
-          layout: {
-            cover: { type: "property", propertyId: "Cover" },
-            cardSize: 200,
-            coverStyle: "book",
-          },
-        },
-      },
-      {
-        view: "byId",
-        config: {
-          layout: { cover: { type: "property", propertyId: "p-cover" }, coverStyle: "book" },
-        },
-      },
-    ]);
-  });
-
-  test("a style the person chose stays, with or without a cover", async () => {
-    const styled = view("styled", "board", {
-      layout: { cover: { type: "property", propertyId: "Poster" }, coverStyle: "flat" },
-    });
-    const bareFlat = view("bareFlat", "board", { layout: { coverStyle: "flat" } });
-    const { app, calls } = fakeApp({ properties: [], views: [styled, bareFlat] });
-    await connect(app, "db", letterboxd, { username: "x" });
-    const updates = updated(calls);
-    expect(updates.map((u: { view: string }) => u.view)).toEqual(["bareFlat"]);
-    expect(updates[0].config.layout).toEqual({
-      coverStyle: "flat",
-      cover: { type: "property", propertyId: "Poster" },
-    });
-  });
-
-  test("a source without a list (RSS) leaves the person's lists alone", async () => {
-    const { app, calls } = fakeApp({ properties: [], views: [view("mine", "list")] });
-    await connect(app, "db", rss, { url: "https://a.example.com/feed" });
-    expect(updated(calls)).toEqual([]);
   });
 
   test("the person's own property with a field's name is used under its key", async () => {
@@ -222,7 +116,7 @@ describe("connect", () => {
     const { app, calls } = fakeApp({ properties: [own], views: [] });
     await connect(app, "db", openLibrary, {});
     const [board] = added(calls);
-    expect(board.config.layout.cover).toEqual({ type: "property", propertyId: "img" });
+    expect(board.config.columns).toContainEqual({ propertyId: "img", visible: false });
   });
 
   test("a collection that is gone says so", async () => {

@@ -9,7 +9,6 @@
     ".": "./src/index.tsx"
   },
   "scripts": {
-    "test": "bun test",
     "typecheck": "bun check"
   },
   "dependencies": {

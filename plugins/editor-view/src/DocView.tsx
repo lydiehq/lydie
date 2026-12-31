@@ -13,7 +13,6 @@ import {
   markdownHref,
   PAGE_WIDTH_TRANSITION_MS,
   pageColumnClass,
-  pageCoverOf,
   pageFullWidthOf,
   pageIconOf,
   parseDocPath,
@@ -21,10 +20,10 @@ import {
   useBackend,
   useContributions,
   useIsDatabase,
+  useObservable,
   useOps,
   useQuery,
   useQuerySelect,
-  useSetTabTint,
   useTabStateSnapshot,
 } from "@lydie/plugin-api";
 import type {
@@ -34,7 +33,6 @@ import type {
   JSONContent,
   ParsedDocument,
   SlashCommandItem,
-  TabTint,
   ViewProps,
 } from "@lydie/plugin-api";
 import { defaultSlashItems, Extension, LydieEditor } from "@lydie/plugin-api/editor";
@@ -58,7 +56,7 @@ import {
   TableHandleMenu,
 } from "@lydie/plugin-api/ui";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { CSSProperties, KeyboardEvent, RefObject } from "react";
+import type { KeyboardEvent, RefObject } from "react";
 
 import { BodySaver } from "./body-save.ts";
 import { Breadcrumbs } from "./Breadcrumbs.tsx";
@@ -131,20 +129,8 @@ export function DocView({ tab }: ViewProps) {
     if (shownId) shownFullWidth.set(shownId, fullWidth);
   }, [shownId, fullWidth]);
   const root = useWidthTransition(entry?.document.id ?? null, fullWidth);
-  const bar = useRef<HTMLDivElement>(null);
   // In a host's panel (the collections' page panel) the bar is left to the host's own controls.
   const bare = useTabStateSnapshot()("bare") === true;
-  const surface = useRef<HTMLDivElement>(null);
-  const underlay = useRef<HTMLDivElement>(null);
-  const setTabTint = useSetTabTint();
-  const overlay = useCoverBar(
-    root,
-    bar,
-    surface,
-    underlay,
-    pageCoverOf(entry?.document.properties) !== null && !entry?.document.deletedAt,
-    bare ? NO_TINT : setTabTint,
-  );
   if (!route) return null;
   if (error) return <ErrorState title="Could not open this document" error={error} />;
   if (!entry) {
@@ -172,37 +158,14 @@ export function DocView({ tab }: ViewProps) {
       ref={root}
       // `isolate`: the bar's z-index stays inside the view, under a host's own controls.
       className="relative isolate flex min-h-0 grow flex-col data-collection:[--page-pad:3rem]"
-      style={overlay ? BAR_OVERLAY : undefined}
       data-testid="doc-view"
       data-doc-id={route.id}
       data-full-width={fullWidth || undefined}
       data-collection={collection || undefined}
     >
-      {overlay && (
-        // Behind the scroll container: what shows when the page is pulled past the top (see
-        // useCoverBar).
-        <div
-          ref={underlay}
-          aria-hidden
-          className="pointer-events-none absolute inset-x-0 top-0 -z-10"
-        />
-      )}
       {/* The breadcrumbs start at the left and take the room the actions leave; a long trail
           truncates, as the actions never shrink. */}
-      <div
-        ref={bar}
-        data-testid="page-bar"
-        className={`flex h-9 shrink-0 items-center gap-2 px-2 ${
-          overlay ? `absolute inset-x-0 top-0 z-10 ${INK}` : ""
-        }`}
-      >
-        {overlay && (
-          // The bar's surface, under its controls: moved down out of the bar by the cover (see
-          // useCoverBar), a transform so scrolling does not lay anything out.
-          <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
-            <div ref={surface} className="absolute inset-0 bg-surface" />
-          </div>
-        )}
+      <div data-testid="page-bar" className="flex h-9 shrink-0 items-center gap-2 px-2">
         {!bare && (
           <>
             <Breadcrumbs doc={ref} />
@@ -240,198 +203,6 @@ export function DocView({ tab }: ViewProps) {
       />
     </div>
   );
-}
-
-// The bar's ink over a cover, by how light the cover is there (`data-over-cover`, set while the
-// cover reaches past the bar's middle). On the bar rather than on each control, so the controls
-// plugins put in it (Share, comments) follow. Literal white and black: the cover keeps its
-// colours in both themes.
-const INK =
-  "data-[over-cover=dark]:[&_*]:text-white/85! data-[over-cover=dark]:[&_button:hover]:bg-white/15! data-[over-cover=dark]:[&_button:hover]:text-white! data-[over-cover=dark]:[&_button:hover_*]:text-white! " +
-  "data-[over-cover=light]:[&_*]:text-black/60! data-[over-cover=light]:[&_button:hover]:bg-black/8! data-[over-cover=light]:[&_button:hover]:text-black/90! data-[over-cover=light]:[&_button:hover_*]:text-black/90!";
-
-// The bar's height while it lies over the cover, which the find bar keeps clear of.
-const BAR_OVERLAY = { "--page-bar-overlay": "2.25rem" } as CSSProperties;
-
-// How far short of the cover's bottom edge the underlay stops: more than a frame of fast scrolling.
-const UNDERLAY_SLACK = 60;
-
-// A host's panel has no tab of its own to tint.
-const NO_TINT = () => {};
-
-// Where the cover is, read when the view's DOM changes (not per scroll): its bottom in the scroll
-// container's content, and the bar's top and height in the container's viewport.
-type CoverGeometry = {
-  bottom: number;
-  barTop: number;
-  barHeight: number;
-  tone: "light" | "dark";
-  // The cover's computed background when it is a colour (`data-cover-color`), else null.
-  color: string | null;
-  // A colour or gradient cover as a background image, and the cover's box in the view; null for
-  // an image.
-  fill: { image: string; left: number; width: number; height: number } | null;
-  // The scroll container's top in the view.
-  scrollerTop: number;
-};
-
-// When the page opens on a cover (page-decor's `data-page-cover` at the very top of the scroll
-// container), the bar lies over it instead of taking a row of its own: true then; false
-// otherwise, also when a banner sits above the cover.
-//
-// Scrolling is followed without a render, from `scrollTop` alone: the bar's surface (`surface`, a
-// layer under its controls) moves with the cover's bottom edge as it passes through the bar, so
-// the bar is the page's colour exactly where the cover has gone; the ink turns once the edge
-// passes the bar's middle; and the tab shows a colour or gradient cover while any of it reaches the
-// top (`setTint`, `fill`), the shell bringing its end down through the tab as the bar's surface
-// follows it here; over an image the tab stops at the card's edge. The editor's own changes are
-// skipped: they never move the cover.
-//
-// Pulled past the top (macOS rubber-banding), the scroll container's content moves down and what is
-// behind the container shows above the cover; content above the top is not drawn, so the cover
-// cannot run on upward itself. `underlay`, behind the container, is a colour cover's colour down to
-// UNDERLAY_SLACK px short of the cover's bottom edge: always behind the cover, also when this
-// follows scrolling a frame late.
-function useCoverBar(
-  root: RefObject<HTMLElement | null>,
-  bar: RefObject<HTMLElement | null>,
-  surface: RefObject<HTMLElement | null>,
-  underlay: RefObject<HTMLElement | null>,
-  enabled: boolean,
-  setTint: (tint: TabTint | null) => void,
-): boolean {
-  const [onCover, setOnCover] = useState(false);
-  useLayoutEffect(() => {
-    const el = root.current;
-    // Rendered with the view, so the same element until the effect runs again.
-    const barEl = bar.current;
-    if (!enabled || !el) return;
-    let scroller: HTMLElement | null = null;
-    let geometry: CoverGeometry | null = null;
-    let painted = "";
-    const tint = (next: TabTint | null) => {
-      const fill = next?.fill;
-      const key = next
-        ? `${next.color} ${next.tone ?? ""} ${fill ? `${fill.image} ${fill.x} ${fill.y} ${fill.width} ${fill.height}` : ""}`
-        : "";
-      if (key === painted) return;
-      painted = key;
-      setTint(next);
-    };
-    const paint = () => {
-      paintFrame = 0;
-      const b = bar.current;
-      const under = underlay.current;
-      if (under) {
-        const height =
-          geometry?.color && scroller
-            ? Math.max(0, geometry.bottom - scroller.scrollTop - UNDERLAY_SLACK)
-            : 0;
-        under.style.height = `${height}px`;
-        under.style.backgroundColor = geometry?.color ?? "";
-      }
-      if (!geometry || !scroller || !b) return tint(null);
-      const { bottom, barTop, barHeight, tone, fill, scrollerTop } = geometry;
-      // How far down the bar the cover still reaches.
-      const edge = Math.min(barHeight, Math.max(0, bottom - scroller.scrollTop - barTop));
-      if (surface.current) surface.current.style.transform = `translateY(${edge}px)`;
-      const over = edge > barHeight / 2;
-      if (over) b.dataset.overCover = tone;
-      else delete b.dataset.overCover;
-      // The tab shows what touches it at the card's top, the cover (`fill`, mirrored by the
-      // shell), whose end comes down through it as the cover leaves.
-      const reach = bottom - scroller.scrollTop;
-      if (reach <= 0) return tint(null);
-      if (!fill) return tint({ color: null });
-      tint({
-        color: null,
-        tone,
-        fill: {
-          image: fill.image,
-          x: fill.left,
-          y: scrollerTop + reach - fill.height,
-          width: fill.width,
-          height: fill.height,
-        },
-      });
-    };
-    const measure = () => {
-      measureFrame = 0;
-      scroller = el.querySelector<HTMLElement>("[data-scroll-root]");
-      const cover = scroller?.querySelector<HTMLElement>("[data-page-cover]");
-      geometry = null;
-      if (scroller && cover && bar.current) {
-        const view = scroller.getBoundingClientRect();
-        const box = cover.getBoundingClientRect();
-        if (box.top - view.top + scroller.scrollTop < 1) {
-          const barBox = bar.current.getBoundingClientRect();
-          const own = el.getBoundingClientRect();
-          const style = getComputedStyle(cover);
-          const color = cover.dataset.coverColor ? style.backgroundColor : null;
-          const image =
-            style.backgroundImage !== "none"
-              ? style.backgroundImage
-              : color && `linear-gradient(${color}, ${color})`;
-          geometry = {
-            bottom: box.bottom - view.top + scroller.scrollTop,
-            barTop: barBox.top - view.top,
-            barHeight: barBox.height,
-            tone: cover.dataset.coverTone === "light" ? "light" : "dark",
-            color,
-            fill: !image
-              ? null
-              : {
-                  image,
-                  left: box.left - own.left,
-                  width: box.width,
-                  height: box.height,
-                },
-            scrollerTop: view.top - own.top,
-          };
-        }
-      }
-      setOnCover(geometry !== null);
-      paint();
-    };
-    let measureFrame = 0;
-    let paintFrame = 0;
-    const inEditor = (node: Node) =>
-      (node instanceof Element ? node : node.parentElement)?.closest("[data-doc-content]") != null;
-    const observer = new MutationObserver((records) => {
-      if (!measureFrame && records.some((r) => !inEditor(r.target))) {
-        measureFrame = requestAnimationFrame(measure);
-      }
-    });
-    observer.observe(el, {
-      subtree: true,
-      childList: true,
-      attributes: true,
-      // data-cover: one gradient for another, which can leave the tone as it was.
-      attributeFilter: ["data-cover", "data-cover-tone", "data-cover-color"],
-    });
-    // A gradient's tab is laid out to the cover's width.
-    const resize = new ResizeObserver(() => {
-      if (!measureFrame) measureFrame = requestAnimationFrame(measure);
-    });
-    resize.observe(el);
-    // Scroll does not bubble: caught on the way down, and only the page's own.
-    const onScroll = (event: Event) => {
-      if (event.target === scroller && !paintFrame) paintFrame = requestAnimationFrame(paint);
-    };
-    el.addEventListener("scroll", onScroll, { capture: true, passive: true });
-    // Also when the bar has just taken its place over the cover (`onCover`): measured again.
-    measure();
-    return () => {
-      observer.disconnect();
-      resize.disconnect();
-      el.removeEventListener("scroll", onScroll, { capture: true });
-      if (measureFrame) cancelAnimationFrame(measureFrame);
-      if (paintFrame) cancelAnimationFrame(paintFrame);
-      if (barEl) delete barEl.dataset.overCover;
-      setTint(null);
-    };
-  }, [root, bar, surface, underlay, enabled, setTint, onCover]);
-  return enabled && onCover;
 }
 
 // Marks the view with `data-width-transition` while the page glides to or from full width
@@ -660,6 +431,16 @@ function DocEditor({
   // Hosted windows: the body is a collaborative document, saved by collab rather than here.
   const collab = useCollabDocument(id);
   const binding = collab === "loading" ? null : collab;
+  // Made here with text, which the server has not given back as a shared page yet. What is typed in the empty
+  // one meanwhile would end up beside it.
+  const isUnsent = binding !== null && !binding.hasBody && markdown.trim() !== "";
+  // Shared by the server, and its body never reached this device: empty is not what it says. A page
+  // that opened to be written in stays so, also when the server gets it meanwhile.
+  const access = useQuery("doc.access", binding && !binding.hasBody ? { id } : null);
+  const isKnown = binding !== null && (binding.hasBody || !access.isLoading);
+  const [writtenIn, setWrittenIn] = useState<string | null>(null);
+  if (isKnown && writtenIn !== id && (binding.hasBody || !access.data[0]?.level)) setWrittenIn(id);
+  const isComing = binding !== null && !binding.hasBody && !isUnsent && writtenIn !== id;
   // Someone who may comment but not edit still gets the selection toolbar's reading actions.
   const mayComment = useQuerySelect(
     "doc.access",
@@ -901,7 +682,7 @@ function DocEditor({
       ref={scroller}
       // Overlays find the scroll container by this (no computed-style walk). One that puts
       // something beside the text (comments) sets `--doc-margin` for room on the right.
-      // A collection's page: `isolate` keeps its table's layers under the bar over a cover.
+      // A collection's page: `isolate` keeps its table's layers inside it.
       data-scroll-root=""
       className={`flex min-h-0 grow flex-col ${collection ? "isolate [container-type:size] overflow-auto" : "overflow-y-auto"} pr-[var(--doc-margin,0px)] motion-safe:transition-[padding] motion-safe:duration-200`}
       onScroll={(event) => {
@@ -929,6 +710,11 @@ function DocEditor({
         <div className={collection ? `${DOCUMENT_PINNED_X} shrink-0` : "contents"}>
           {binding?.readOnly && (
             <StatusBanner kind="info">You can view this page but not edit it.</StatusBanner>
+          )}
+          {isUnsent && (
+            <StatusBanner kind="info">
+              This page is still on its way to Lydie Cloud. You can edit it once it is there.
+            </StatusBanner>
           )}
           {binding && !binding.readOnly && unfit && unfit.ydoc === binding.session.ydoc && (
             <StatusBanner kind="info">
@@ -984,12 +770,16 @@ function DocEditor({
             fallback={
               // Nothing meanwhile, not `markdown`: collaborative edits do not update a hosted page's
               // body row, so it can be out of date.
-              collab === "loading" ? null : (
+              collab === "loading" ? null : isComing ? (
+                <LoadingState label="The text of this page has not reached this device yet" />
+              ) : (
                 <LydieEditor
+                  key={isUnsent ? "unsent" : "body"}
                   aria-label="Document content"
                   content={content}
+                  editable={!isUnsent}
                   collab={
-                    binding
+                    binding && !isUnsent
                       ? {
                           ydoc: binding.session.ydoc as never,
                           awareness: binding.session.awareness,

@@ -706,6 +706,44 @@ describe("external changes", () => {
     }
   }
 
+  for (const how of ["a rescan", "opening"] as const) {
+    test(`a note that moves again during every scan of ${how} stays the same document`, async () => {
+      const files = memoryVaultFiles({
+        "A/Stays.md": "a\n",
+        "C/Note.md": "body\n",
+        "C/Stays.md": "c\n",
+      });
+      let scans = Infinity;
+      // Each scan lists A first: the note is there only once A is listed, and in C only before.
+      const port: VaultFiles = {
+        ...files,
+        async list(dir) {
+          if (scans < 2 && dir === "" && ++scans === 2) await files.move("A/Moved.md", "C/Note.md");
+          if (scans <= 2 && dir === "C") await files.move("C/Note.md", "A/Moved.md");
+          return files.list(dir);
+        },
+      };
+      const folder = join(tempDir(), "not-on-disk");
+      const options = { files: port, databasePath: join(tempDir("lydie-db-"), "w.sqlite") };
+      let vault = await openTestVault(folder, options);
+      const id = (await idOf(vault, "Note"))!;
+      await vault.runtime.ops.doc.updateBody({ id, markdown: "edited\n" });
+      const versions = (await vault.runtime.ops.doc.listVersions({ id })).versions;
+      expect(versions).toHaveLength(2);
+
+      if (how === "opening") await vault.close();
+      scans = 0;
+      if (how === "opening") vault = await openTestVault(folder, options);
+      else await vault.bridge.rescan();
+      scans = Infinity;
+      await vault.bridge.rescan();
+
+      expect(vault.bridge.pathOf(id)).toBe("A/Moved.md");
+      expect((await vault.runtime.ops.doc.listVersions({ id })).versions).toEqual(versions);
+      expect(await titles(vault)).toEqual(["A", "  Moved", "  Stays", "C", "  Stays"]);
+    });
+  }
+
   test("a deleted file takes one scan of the folder, and leaves at once", async () => {
     const files = memoryVaultFiles({ "Note.md": "body\n", "Other.md": "other\n" });
     const { port, next } = whileListing(files);

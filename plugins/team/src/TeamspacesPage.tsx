@@ -372,7 +372,7 @@ export function TeamspacesPage({
   navigate: (path: string | null) => void;
 }) {
   return (
-    <HostedOnly what="Teamspaces">
+    <HostedOnly what="Teamspaces" page="teamspaces">
       <Teamspaces path={path} navigate={navigate} />
     </HostedOnly>
   );

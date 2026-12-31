@@ -160,17 +160,15 @@ public enum CollectionBody: Codable, Equatable, Sendable {
         public var groupName: String
         /// Properties a card can show, for a placeholder's height.
         public var lineCount: Int
-        public var cover: CollectionCover?
         public var columns: [CollectionBoardColumn]
 
-        public init(phase: CollectionPhase, message: String? = nil, canMove: Bool, ordered: Bool, groupName: String, lineCount: Int, cover: CollectionCover? = nil, columns: [CollectionBoardColumn]) {
+        public init(phase: CollectionPhase, message: String? = nil, canMove: Bool, ordered: Bool, groupName: String, lineCount: Int, columns: [CollectionBoardColumn]) {
             self.phase = phase
             self.message = message
             self.canMove = canMove
             self.ordered = ordered
             self.groupName = groupName
             self.lineCount = lineCount
-            self.cover = cover
             self.columns = columns
         }
     }
@@ -449,20 +447,6 @@ public struct CollectionCell: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
-public struct CollectionCover: Codable, Equatable, Sendable {
-    /// The first image in the page's text, which the shell finds; else `image`.
-    public var fromText: Bool
-    /// Shown whole; else it fills its place.
-    public var whole: Bool
-    public var height: Double
-
-    public init(fromText: Bool, whole: Bool, height: Double) {
-        self.fromText = fromText
-        self.whole = whole
-        self.height = height
-    }
-}
-
 public struct CollectionBoardColumn: Codable, Equatable, Sendable, Identifiable {
     public var id: String
     public var label: String
@@ -509,16 +493,13 @@ public struct CollectionCard: Codable, Equatable, Sendable, Identifiable {
     /// Which of the State's `menus` a hold and a swipe offer; what is chosen goes to the screen `rowActions`. Null: none, or not known yet.
     public var menu: String?
     public var lines: [CollectionLine]
-    /// An attachment's id or an address, from a property.
-    public var image: String?
 
-    public init(id: String, title: String, icon: String? = nil, menu: String? = nil, lines: [CollectionLine], image: String? = nil) {
+    public init(id: String, title: String, icon: String? = nil, menu: String? = nil, lines: [CollectionLine]) {
         self.id = id
         self.title = title
         self.icon = icon
         self.menu = menu
         self.lines = lines
-        self.image = image
     }
 }
 

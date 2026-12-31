@@ -1,14 +1,12 @@
 // The Kotlin of the design, for Compose: the phone's own names, the web's theme and the glyphs of the icon font.
 import { toP3 } from "./color.ts";
 import type { Color } from "./color.ts";
-import type { buildPageCovers } from "./page-covers.ts";
 import type { buildPageIcons } from "./page-icons.ts";
 import { phoneTokens } from "./phone-tokens.ts";
 import { identifier } from "./theme.ts";
 import type { Theme, Token } from "./theme.ts";
 
 type Glyphs = Awaited<ReturnType<typeof buildPageIcons>>["glyphs"];
-type Covers = Awaited<ReturnType<typeof buildPageCovers>>;
 
 const short = (value: number) => String(Number(value.toFixed(4)));
 const float = (value: number) => `${short(value)}f`;
@@ -24,24 +22,7 @@ const easing = (curve: readonly number[]) => `CubicBezierEasing(${curve.map(floa
 const words = (text: string) =>
   (text.match(/.{1,110}(?: |$)/g) ?? []).map((line) => `"${line}"`).join(" +\n        ");
 
-// CSS's gradients as `CoverGradient`s, the one on top first.
-const gradients = (css: string) =>
-  css
-    .split(/, (?=linear-|radial-)/)
-    .map((layer) => {
-      const [, kind, head, rest] = /^(linear|radial)-gradient\((.*?), (#.*)\)$/.exec(layer)!;
-      const stops = rest!.split(", ").map((stop) => {
-        const [color, at] = stop.split(" ");
-        return `${float(parseFloat(at!) / 100)} to ${argb(color!)}`;
-      });
-      const [a, b, c, d] = head!.match(/[\d.]+/g)!.map((value) => parseFloat(value));
-      return kind === "linear"
-        ? `CoverGradient.Linear(${float(a!)}, listOf(${stops.join(", ")}))`
-        : `CoverGradient.Radial(${[a, b, c, d].map((part) => float(part! / 100)).join(", ")}, listOf(${stops.join(", ")}))`;
-    })
-    .join(", ");
-
-export function themeKotlin(theme: Theme, glyphs: Glyphs, covers: Covers): string {
+export function themeKotlin(theme: Theme, glyphs: Glyphs): string {
   const { ink, options, icons, row } = phoneTokens(theme);
   const list = (kinds: Token["kind"][], write: (token: Token) => string, only = /./) =>
     [...theme.tokens]
@@ -111,28 +92,6 @@ object PageIcons {
     const val DOODLES = "${glyphs.doodles}"
     const val MINGCUTE = ${words(glyphs.mingcute)}
 }
-
-// Where from 0 to 1 each colour is; degrees, sizes and places as CSS has them, the last two as parts of the box.
-sealed interface CoverGradient {
-    class Linear(val degrees: Float, val stops: List<Pair<Float, Color>>) : CoverGradient
-    class Radial(val width: Float, val height: Float, val x: Float, val y: Float, val stops: List<Pair<Float, Color>>) : CoverGradient
-}
-class CoverFill(val color: Color, val layers: List<CoverGradient>)
-
-val coverColors = mapOf(
-${Object.entries(covers.colors)
-  .map(([name, color]) => `    "${name}" to ${argb(color)},`)
-  .join("\n")}
-)
-
-val coverGradients = mapOf(
-${Object.entries(covers.gradients)
-  .map(
-    ([name, { color, image }]) =>
-      `    "${name}" to CoverFill(${argb(color)}, listOf(${gradients(image)})),`,
-  )
-  .join("\n")}
-)
 
 // The web's theme (packages/ui/src/styles).
 object WebTheme {

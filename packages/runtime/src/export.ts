@@ -69,10 +69,13 @@ export async function* exportWorkspace(
   const updatedAt = new Map(snapshot.documents.map((d) => [d.id, new Date(d.updatedAt)]));
   // On first use: the planner loads `yaml`, which the runtime does not need to start.
   const { planFolder } = await import("@lydie/contract/files");
+  const folder = source.blob?.folder;
+  const attachmentsFolder = options.attachmentsFolder ?? folder?.attachmentsFolder();
   const plan = planFolder({
     workspaceId,
     ...snapshot,
-    ...(options.attachmentsFolder ? { attachmentsFolder: options.attachmentsFolder } : {}),
+    ...(attachmentsFolder ? { attachmentsFolder } : {}),
+    ...(folder ? { attachmentPath: (id: string) => folder.pathOf(id) } : {}),
     ...(options.sections ? { sections: options.sections } : {}),
   });
   const total = plan.entries.length;

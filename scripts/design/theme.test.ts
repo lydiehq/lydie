@@ -3,15 +3,14 @@ import { expect, test } from "bun:test";
 import { hex, parseColor, toP3, toSrgb } from "./color.ts";
 import { themeKotlin } from "./kotlin.ts";
 import { literalsIn } from "./literals.ts";
-import { buildPageCovers } from "./page-covers.ts";
 import { buildPageIcons } from "./page-icons.ts";
 import { notInSwift, textStyle, themeSwift } from "./swift.ts";
 import { identifier, readTheme, SKIPPED, themeFiles } from "./theme.ts";
 
 const files = await themeFiles();
 const theme = readTheme(files);
-const [{ glyphs }, covers] = await Promise.all([buildPageIcons(), buildPageCovers()]);
-const kotlin = themeKotlin(theme, glyphs, covers);
+const { glyphs } = await buildPageIcons();
+const kotlin = themeKotlin(theme, glyphs);
 const near = (have: readonly number[], want: readonly number[], digits = 3) => {
   for (const [i, value] of want.entries()) expect(have[i]).toBeCloseTo(value, digits);
 };

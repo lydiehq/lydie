@@ -255,6 +255,9 @@ export function createMemoryHost(options: MemoryHostOptions): MemoryHost {
     },
 
     documents: {
+      async trashed(ids) {
+        return new Set(ids.filter((id) => state.documents.get(id)?.deletedAt !== null));
+      },
       // Readability is checked per document after the walk, as the port says.
       async scope(publication, userId) {
         const root = state.documents.get(publication.documentId);

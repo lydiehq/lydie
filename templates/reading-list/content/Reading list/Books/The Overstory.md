@@ -1,7 +1,5 @@
 ---
 id: 01a231cd-aff8-77ea-b3a4-41f2ecd4cccd
-Cover:
-  - https://covers.openlibrary.org/b/id/8758252-L.jpg
 Author: Richard Powers
 Status: Read
 Rating: ★★★★

@@ -299,6 +299,17 @@ describe("options and types", () => {
     expect(second.name).toBe(name);
   });
 
+  it("does not take a page's icon, cover or width for a property of that name", async () => {
+    const { ops } = setup();
+    const { database } = await ops.database.create({ workspaceId: WS, title: "Books" });
+    const keys: string[] = [];
+    for (const name of ["icon", "cover", "cover-position", "full-width", "Cover"])
+      keys.push(
+        (await ops.database.addProperty({ databaseId: database.id, name, type: "text" })).key,
+      );
+    expect(keys).toEqual(["icon 2", "cover 2", "cover-position 2", "full-width 2", "Cover"]);
+  });
+
   it("renames an option in every row, adds unknown ones, converts on type change", async () => {
     const f = await fixture();
     const writing = (await f.ops.database.get({ id: f.db })).properties

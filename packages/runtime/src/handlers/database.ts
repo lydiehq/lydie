@@ -354,6 +354,14 @@ async function collectionProperties(ctx: MutationContext, id: string) {
   return dbs(ctx.tx).properties(id);
 }
 
+// What a page keeps under these is its look (`PAGE_OPTION_KEYS` in the plugin API), not a property.
+const PAGE_OPTIONS: ReadonlySet<string> = new Set([
+  "icon",
+  "cover",
+  "cover-position",
+  "full-width",
+]);
+
 // Names may be 200 characters, keys 128: room is left for the number that makes one unique.
 function uniqueKey(wanted: string, taken: ReadonlySet<string>): string {
   const base =
@@ -363,7 +371,7 @@ function uniqueKey(wanted: string, taken: ReadonlySet<string>): string {
       .slice(0, 120)
       .replace(/[\uD800-\uDBFF]$/, "")
       .trim() || "property";
-  if (!taken.has(base) && base !== NO_KEY) return base;
+  if (!taken.has(base) && base !== NO_KEY && !PAGE_OPTIONS.has(base)) return base;
   for (let n = 2; ; n++) if (!taken.has(`${base} ${n}`)) return `${base} ${n}`;
 }
 
@@ -2766,7 +2774,10 @@ async function replaceInRules(
   const store = dbs(ctx.tx);
   const rewrite = (actions: readonly AutomationAction[]) =>
     actions.flatMap((action) => replaceInAction(action, p, from, to));
-  for (const database of await store.list(p.workspaceId)) {
+  const all = await store.list(p.workspaceId);
+  const editable = await ctx.tx.docs.editable?.(all.map((d) => d.id));
+  for (const database of all) {
+    if (editable && !editable.has(database.id)) continue;
     await whereAllowed(ctx, () =>
       rewriteAutomations(ctx, database, (a) => {
         const trigger = rewriteTrigger(a.trigger, p, filter) ?? a.trigger;
@@ -2775,12 +2786,20 @@ async function replaceInRules(
       }),
     );
     for (const other of await store.properties(database.id)) {
-      const button = other.config.button;
-      if (!button) continue;
-      const actions = rewrite(button.actions);
-      if (actions.every((action, i) => action === button.actions[i])) continue;
+      const { button, relation } = other.config;
+      const actions = button && rewrite(button.actions);
+      // Without a deleted option a relation's limited choices would let more pages in.
+      const limit = relation?.filter ?? null;
+      const kept = to !== null && relation?.databaseId === p.databaseId ? filter(limit) : limit;
+      // By the button's own list: an action with nothing left to do is gone from the new one.
+      const changes = button?.actions.some((action, i) => action !== actions?.[i]) ?? false;
+      if (kept === limit && !changes) continue;
       await whereAllowed(ctx, async () => {
-        const config = { ...other.config, button: { ...button, actions } };
+        const config = {
+          ...other.config,
+          ...(button && actions ? { button: { ...button, actions } } : {}),
+          ...(relation && kept !== limit ? { relation: { ...relation, filter: kept } } : {}),
+        };
         await store.updateProperty(other.id, { config, ...stamp(ctx) });
         ctx.inverse("database.updateProperty", {
           id: other.id,
@@ -2820,9 +2839,8 @@ async function rewriteAutomations(
   changed(ctx, database.workspaceId, database.id, "database");
 }
 
-// The collection's filter and its views, after a change to a property or its options. Filters of
-// relations in other collections are left alone: changing those needs edit access there, which
-// whoever makes the change here may not have.
+// The collection's filter and its views, after a change to a property or its options. In other
+// collections only the limited choices of a relation follow a renamed option (`replaceInRules`).
 async function rewriteViewSettings(
   ctx: MutationContext,
   p: DatabaseProperty,

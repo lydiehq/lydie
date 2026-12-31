@@ -7,12 +7,16 @@ import type { FormEvent } from "react";
 
 import { authMessage, errorMessage, failureOf, providerMessage, RESET_SENT } from "./format.ts";
 import { goOn, signIn } from "./screens.ts";
+import type { SignInAim } from "./screens.ts";
 
 export type SignInProps = {
   mode?: "sign-in" | "sign-up";
   // "handoff": the caller wants this window's workspace in the cloud. Where the window goes once
   // signed in is decided in `after-sign-in.ts`.
   then?: "handoff" | null;
+  // The page to open once signed in, when it is not the focused tab's: a page of the settings, which
+  // this dialog takes the place of.
+  at?: string | null;
   email?: string;
   reason?: string;
   // A provider sign-in that came back with this error code.
@@ -27,7 +31,11 @@ export function SignInDialog({ close, props }: { close: () => void; props: unkno
   const { api } = useAccount();
   const options = (props ?? {}) as SignInProps;
   const [code, setCode] = useState("");
-  const [state, dispatch] = useScreen(signIn, options.then ?? null, (effect) => {
+  const [aim] = useState<SignInAim>(() => ({
+    then: options.then ?? null,
+    at: options.at ?? app.activeTab()?.path ?? null,
+  }));
+  const [state, dispatch] = useScreen(signIn, aim, (effect) => {
     if (effect.type === "clearCode") setCode("");
   });
   // `sent`: the reset link was asked for (the answer is the same whether or not there is an account).
@@ -82,7 +90,8 @@ export function SignInDialog({ close, props }: { close: () => void; props: unkno
     if (failed) return setProblem(authMessage(failed.error, "sign-up"));
     // It closes first, so nothing after that may fail onto it.
     close();
-    await goOn(app, api, options.then ?? null, "sign-up");
+    // A new account starts at its workspace's home.
+    await goOn(app, api, { ...aim, at: null }, "sign-up");
   };
 
   const requestReset = async (event: FormEvent) => {

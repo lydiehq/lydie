@@ -1033,6 +1033,14 @@ describe("sessions and authorship", () => {
     expect(doc.body?.markdown).toBe("v2");
   });
 
+  it("refuses to undo a session that nothing is known of", async () => {
+    const { runtime } = setup();
+    await agentSession(runtime);
+    await expect(runtime.ops.history.undoSession({ sessionId: "mcp-2" })).rejects.toMatchObject({
+      code: "not_found",
+    });
+  });
+
   it("skips changes that someone else edited later, and what depends on them", async () => {
     const { runtime } = setup();
     const a = await agentSession(runtime);

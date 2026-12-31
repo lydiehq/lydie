@@ -60,6 +60,16 @@ describe("webhook connector", () => {
     expect(verifyWebhook(secret, headers, body, 1614265330_000 + 10 * 60_000)).toBe(false);
   });
 
+  test("a person mentioned in the page goes out by name, not by id", () => {
+    const { payload } = webhookConnector.render(
+      { ...sampleDoc(), markdown: "Ask [@Maya](lydie:user/u_81), see [[Other Note]].\n" },
+      webhookConnector.configSchema.parse({}),
+      helpers,
+    );
+    expect(payload).toMatchObject({ markdown: "Ask @Maya, see [[Other Note]].\n" });
+    expect(JSON.stringify(payload)).not.toContain("u_81");
+  });
+
   test("a retried delivery carries the same id; failures are retryable", async () => {
     const ctx = testContext({
       connector: webhookConnector as never,
@@ -95,23 +105,27 @@ describe("webhook connector", () => {
     await session.close();
   });
 
-  // Known to fail: the id is made from the document alone, so a receiver that drops ids it has seen,
-  // as Standard Webhooks says to, misses every removal but the first. A run would have to hand the
-  // connector something that is new each time and the same for its retries.
-  test.failing("a page taken down a second time is told under another id", async () => {
+  test("each run's deliveries have ids of their own, which its retries repeat", async () => {
     const ctx = testContext({
       connector: webhookConnector as never,
       settings: { url: receiver.url },
       credentials: { secret },
     });
     const config = webhookConnector.configSchema.parse({});
-    const ids: string[] = [];
-    for (let run = 0; run < 2; run++) {
-      const session = await webhookConnector.open(ctx as never, config);
-      await session.unpublish([{ documentId: "d", externalId: "d" }]);
+    const rendered = webhookConnector.render(sampleDoc(), config, helpers);
+    const deliver = async (run: string, isRemoval: boolean) => {
+      const session = await webhookConnector.open(ctx as never, config, { id: run });
+      if (isRemoval) await session.unpublish([{ documentId: "d", externalId: "d" }]);
+      else await session.publish([{ documentId: "d", externalId: null, rendered, files: [] }]);
       await session.close();
-      ids.push(receiver.deliveries.at(-1)!.id);
-    }
-    expect(ids[1]).not.toBe(ids[0]!);
+      return receiver.deliveries.at(-1)!.id;
+    };
+    const published = await deliver("run-1", false);
+    const removed = await deliver("run-2", true);
+    const publishedAgain = await deliver("run-3", false);
+    const removedAgain = await deliver("run-4", true);
+    expect(new Set([published, removed, publishedAgain, removedAgain]).size).toBe(4);
+    expect(await deliver("run-3", false)).toBe(publishedAgain);
+    expect(await deliver("run-4", true)).toBe(removedAgain);
   });
 });

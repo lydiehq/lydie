@@ -1,6 +1,6 @@
 // The system-wide quick-capture shortcut (Electron `globalShortcut`). The OS API is injected so
 // this runs in unit tests without Electron.
-import { isAccelerator, PlatformError } from "@lydie/platform";
+import { DEFAULT_QUICK_CAPTURE, isAccelerator, PlatformError } from "@lydie/platform";
 
 export type ShortcutBackend = {
   // Electron's `globalShortcut.register`: false when another app holds it. May throw on syntax
@@ -23,6 +23,17 @@ export function acceleratorKey(accelerator: string): string {
   const key = parts.pop() ?? "";
   const modifiers = parts.map((p) => ALIASES[p] ?? p).sort();
   return [...modifiers, key].join("+");
+}
+
+// The shortcut to register at start (null: none); `saved` is undefined until the person chose. A
+// Wayland desktop asks before it gives an app a shortcut (`asks`), which must not be the first
+// thing someone sees of Lydie: a new profile there starts without one, to be set in Settings.
+export function quickCaptureAtStart(
+  saved: string | null | undefined,
+  { firstRun, asks }: { firstRun: boolean; asks: boolean },
+): string | null {
+  if (saved !== undefined) return saved;
+  return firstRun && asks ? null : DEFAULT_QUICK_CAPTURE;
 }
 
 export class ShortcutRegistry {

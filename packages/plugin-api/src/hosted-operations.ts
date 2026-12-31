@@ -189,6 +189,7 @@ export type Publication = {
   filter: { property: string; equals: unknown } | null;
   config: Record<string, unknown>;
   autoPublish: boolean;
+  paused: ("creator_left" | "creator_lost_access") | null;
   lastRunAt: Timestamp | null;
   items: PublicationItem[];
   createdBy: string | null;
@@ -250,6 +251,7 @@ export type ShareLink = {
   includeSubpages: boolean;
   expiresAt: Timestamp | null;
   hasPassword: boolean;
+  allowCopy: boolean;
   createdBy: string | null;
   createdAt: Timestamp;
 };
@@ -567,6 +569,7 @@ export type HostedOperations = {
       includeSubpages?: boolean;
       expiresAt?: Timestamp | null;
       password?: string | null;
+      allowCopy?: boolean;
     };
     output: { shareLink: ShareLink; token: string; url: string };
   };
@@ -580,6 +583,7 @@ export type HostedOperations = {
       includeSubpages?: boolean;
       expiresAt?: Timestamp | null;
       password?: string | null;
+      allowCopy?: boolean;
     };
     output: ShareLink;
   };

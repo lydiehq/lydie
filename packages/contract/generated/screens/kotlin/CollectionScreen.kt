@@ -117,7 +117,6 @@ sealed interface CollectionBody {
         val groupName: String,
         /** Properties a card can show, for a placeholder's height. */
         val lineCount: Int,
-        val cover: CollectionCover? = null,
         val columns: kotlin.collections.List<CollectionBoardColumn>,
     ) : CollectionBody
 
@@ -277,15 +276,6 @@ data class CollectionCell(
 )
 
 @Serializable
-data class CollectionCover(
-    /** The first image in the page's text, which the shell finds; else `image`. */
-    val fromText: Boolean,
-    /** Shown whole; else it fills its place. */
-    val whole: Boolean,
-    val height: Double,
-)
-
-@Serializable
 data class CollectionBoardColumn(
     val id: String,
     val label: String,
@@ -318,8 +308,6 @@ data class CollectionCard(
     /** Which of the State's `menus` a hold and a swipe offer; what is chosen goes to the screen `rowActions`. Null: none, or not known yet. */
     val menu: String? = null,
     val lines: kotlin.collections.List<CollectionLine>,
-    /** An attachment's id or an address, from a property. */
-    val image: String? = null,
 )
 
 @Serializable

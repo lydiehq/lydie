@@ -237,7 +237,7 @@ function Screen({
         data-testid="views-bar"
         className={
           page
-            ? "sticky top-[var(--page-bar-overlay,0px)] left-0 z-[35] w-[var(--page-width)] shrink-0 bg-surface contain-layout"
+            ? "sticky top-0 left-0 z-[35] w-[var(--page-width)] shrink-0 bg-surface contain-layout"
             : "contents"
         }
       >

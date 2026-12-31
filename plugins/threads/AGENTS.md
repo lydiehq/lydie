@@ -72,7 +72,7 @@ and people always create `comment`.
 ## Not yet
 
 - Folder workspaces: the plugin does not activate there until threads have sidecar files (LYD-400).
-- Bodies are shown as plain text, not rendered Markdown. No editing of a sent message in the UI
+- No editing of a sent message in the UI
   (`thread.edit` exists). No mentions or notifications (LYD-401).
 
 ## Tests
@@ -80,5 +80,5 @@ and people always create `comment`.
 `bun --filter=@lydie/plugin-threads run test` (`text.test.ts`, `people.test.ts`,
 `margin.test.ts`, `extension.test.ts`). In a browser: `bun run test:e2e:threads` in `apps/web` (`e2e/threads.e2e.ts`,
 local mode: the margin, focus, a second draft, the page, hiding, a narrow page) and
-`bun run test:e2e:threads:hosted` (`e2e/threads-hosted.e2e.ts`: a guest with comment access,
+`bun run test:e2e:hosted` (`e2e/threads-hosted.e2e.ts`: a guest with comment access,
 against the running core).

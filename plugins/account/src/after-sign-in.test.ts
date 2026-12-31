@@ -159,6 +159,36 @@ function harness(over: Partial<AccountApi> & { changedSince?: () => Promise<numb
 }
 
 describe("continueAfterSignIn", () => {
+  test("the page asked for opens in the workspace the window goes to, asked about notes or not", async () => {
+    const cloud = { id: "acme", name: "Acme", role: "owner" };
+    for (const changed of [0, 2]) {
+      const opened: unknown[] = [];
+      const h = harness({
+        workspaces: async () => [cloud] as HostedWorkspaceSummary[],
+        openScope: async (scope, at) => void opened.push([scope, at]),
+        changedSince: async () => changed,
+      });
+      await continueAfterSignIn(h.app, h.api, {
+        then: null,
+        at: "/settings/account",
+        how: "sign-in",
+      });
+      if (changed === 0) {
+        expect(opened).toEqual([[{ kind: "hosted", workspaceId: "acme" }, "/settings/account"]]);
+      } else {
+        expect(h.opened).toEqual([
+          {
+            id: "account.handoff",
+            props: {
+              ask: { workspaceId: "acme", workspaceName: "Acme", count: 2 },
+              at: "/settings/account",
+            },
+          },
+        ]);
+      }
+    }
+  });
+
   test("a new account moves this browser's notes at once, without listing or counting first", async () => {
     const h = harness();
     await continueAfterSignIn(h.app, h.api, { then: null, how: "sign-up" });

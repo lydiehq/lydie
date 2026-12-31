@@ -524,6 +524,8 @@ export const ChartSettings = z
   .meta({ id: "ChartSettings" });
 export type ChartSettings = z.infer<typeof ChartSettings>;
 
+// Views no longer draw images. The `cover` settings stay: without them a save would drop them from the
+// `.base` files people have, which other apps and earlier versions read.
 export const ViewLayout = z
   .object({
     rowHeight: z.enum(["short", "medium", "tall", "extra"]).optional().describe("table"),
@@ -536,13 +538,10 @@ export const ViewLayout = z
       ])
       .nullable()
       .optional()
-      .describe("board: the card image"),
-    coverFit: z.enum(["cover", "contain"]).optional(),
-    coverStyle: z
-      .enum(["flat", "book", "cassette"])
-      .optional()
-      .describe("board: the card image drawn flat (default), as a book or as a video cassette"),
-    coverAspectRatio: z.number().min(0.1).max(10).optional(),
+      .describe("An image for cards: kept, not shown"),
+    coverFit: z.enum(["cover", "contain"]).optional().describe("Kept, not shown"),
+    coverStyle: z.enum(["flat", "book", "cassette"]).optional().describe("Kept, not shown"),
+    coverAspectRatio: z.number().min(0.1).max(10).optional().describe("Kept, not shown"),
     markers: z.enum(["bullet", "number", "none"]).optional().describe("list"),
     calendarPropertyId: PropertyReference.optional().describe(
       "calendar: the date property placing rows",

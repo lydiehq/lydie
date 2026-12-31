@@ -344,6 +344,7 @@ export async function openVaultWith(setup: VaultSetup): Promise<Vault> {
   async function finishOpening(): Promise<IndexReport> {
     const done = await bridge.open({
       watch: setup.watch !== false,
+      background: setup.indexInBackground === true && !fresh,
       ...(setup.indexInBackground && setup.indexAfter ? { after: setup.indexAfter } : {}),
     });
     index = done;

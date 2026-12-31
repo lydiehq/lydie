@@ -1,8 +1,9 @@
-import { beforeAll, describe, expect, it } from "bun:test";
+import { beforeAll, describe, expect, it, spyOn } from "bun:test";
 
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
 import type { Transaction } from "@tiptap/pm/state";
+import { EditorView } from "@tiptap/pm/view";
 import type { DecorationSet } from "@tiptap/pm/view";
 
 import { getLydieSchema } from "../schema";
@@ -11,6 +12,7 @@ import {
   codeHighlightKey,
   codeHighlightPlugin,
   loadGrammars,
+  lowlight,
 } from "./code-highlight";
 
 const schema = getLydieSchema();
@@ -198,5 +200,99 @@ describe("code highlighting, incrementally", () => {
     expect(after.find(moved.pos, moved.pos + moved.node.nodeSize).map((d) => d.from - 1)).toEqual(
       secondDecos.map((d) => d.from),
     );
+  });
+
+  const LINE = "export function add(a: number, b = 2): number { return a + b; } // sum\n";
+  const long = (language: string | null, lines = 300) =>
+    EditorState.create({
+      doc: schema.nodes.doc!.create(null, [code(language, LINE.repeat(lines))]),
+      plugins: [codeHighlightPlugin("codeBlock")],
+    });
+  const colors = (state: EditorState) =>
+    render(codeHighlightKey.getState(state)!.decorations, state.doc);
+
+  it.each(["typescript", null])(
+    "a key in a block of 300 lines (%p) highlights nothing and moves the colors; a pause highlights once",
+    (language) => {
+      let state = long(language);
+      const highlights = spyOn(lowlight, "highlight");
+      const guesses = spyOn(lowlight, "highlightAuto");
+      try {
+        const before = codeHighlightKey.getState(state)!.decorations.find();
+        for (const letter of "const") state = state.apply(state.tr.insertText(letter, 1));
+        expect(highlights).toHaveBeenCalledTimes(0);
+        const after = codeHighlightKey.getState(state)!;
+        expect(after.decorations.find().map((d) => d.from - 5)).toEqual(before.map((d) => d.from));
+        expect(after.late).toBe(true);
+
+        state = state.apply(state.tr.setMeta(codeHighlightKey, "late"));
+        expect(highlights).toHaveBeenCalledTimes(1);
+        expect(guesses).toHaveBeenCalledTimes(0);
+        expect(codeHighlightKey.getState(state)!.late).toBe(false);
+        state = state.apply(state.tr.setMeta(codeHighlightKey, "guess"));
+        expect(colors(state)).toEqual(
+          render(buildCodeHighlight(state.doc, "codeBlock").decorations, state.doc),
+        );
+      } finally {
+        highlights.mockRestore();
+        guesses.mockRestore();
+      }
+    },
+  );
+
+  it("a long block given another language has its colors at once", () => {
+    let state = long("typescript");
+    state = state.apply(state.tr.setNodeAttribute(0, "language", "python"));
+    expect(codeHighlightKey.getState(state)!.late).toBe(false);
+    expect(colors(state)).toEqual(
+      render(buildCodeHighlight(state.doc, "codeBlock").decorations, state.doc),
+    );
+    state = state.apply(state.tr.setNodeAttribute(0, "language", "nonsense"));
+    expect(colors(state)).toEqual([]);
+  });
+
+  it("a long block is highlighted by itself once typing pauses", async () => {
+    const view = new EditorView(document.createElement("div"), {
+      state: long("typescript", 40),
+    });
+    view.dispatch(view.state.tr.insertText("const x = 1;\n", 1));
+    const caughtUp = () => !codeHighlightKey.getState(view.state)!.late;
+    expect(caughtUp()).toBe(false);
+    await new Promise<void>((done) => {
+      view.setProps({
+        dispatchTransaction(tr) {
+          view.updateState(view.state.apply(tr));
+          if (caughtUp()) done();
+        },
+      });
+    });
+    expect(colors(view.state)).toContain("1-6:hljs-keyword");
+    view.destroy();
+  });
+
+  it("a long block whose text is joined with others or cut short is right after the pause", () => {
+    let state = EditorState.create({
+      doc: schema.nodes.doc!.create(null, [
+        code("typescript", LINE.repeat(40)),
+        code("typescript", LINE.repeat(40)),
+        para("end"),
+      ]),
+      plugins: [codeHighlightPlugin("codeBlock")],
+    });
+    const check = () => {
+      state = state.apply(state.tr.setMeta(codeHighlightKey, "late"));
+      const full = buildCodeHighlight(state.doc, "codeBlock");
+      const now = codeHighlightKey.getState(state)!;
+      expect(colors(state)).toEqual(render(full.decorations, state.doc));
+      expect(now.blocks.find().map((d) => [d.from, d.to])).toEqual(
+        full.blocks.find().map((d) => [d.from, d.to]),
+      );
+    };
+    state = state.apply(state.tr.join(state.doc.child(0).nodeSize));
+    check();
+    state = state.apply(state.tr.split(LINE.length * 30 + 1));
+    check();
+    state = state.apply(state.tr.delete(100, LINE.length * 29));
+    check();
   });
 });

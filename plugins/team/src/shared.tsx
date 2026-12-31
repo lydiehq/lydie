@@ -91,7 +91,16 @@ export function useMembers() {
 }
 
 // Team settings exist only in a cloud workspace; elsewhere say how to get one.
-export function HostedOnly({ children, what }: { children: ReactNode; what: string }) {
+// `page`: the settings page this is.
+export function HostedOnly({
+  children,
+  what,
+  page,
+}: {
+  children: ReactNode;
+  what: string;
+  page: string;
+}) {
   const app = useApp();
   const { api, state } = useAccount();
   const signedOut = state.status === "signed-out";
@@ -107,7 +116,7 @@ export function HostedOnly({ children, what }: { children: ReactNode; what: stri
             size="sm"
             onPress={() =>
               signedOut
-                ? app.overlays.open("account.signIn", { then: "handoff" })
+                ? app.overlays.open("account.signIn", { then: "handoff", at: `/settings/${page}` })
                 : app.overlays.open("account.handoff")
             }
           >

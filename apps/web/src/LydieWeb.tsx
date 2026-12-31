@@ -10,7 +10,7 @@ import { bootReducer } from "./boot-state.ts";
 import { bootLabel, bootOnce, onBootProgress } from "./boot.ts";
 import { NoWorkspaceError } from "./desktop.ts";
 import { DesktopStart } from "./DesktopStart.tsx";
-import { EMBED, onDatabaseLost, stealDatabase } from "./early.ts";
+import { onDatabaseLost, stealDatabase } from "./early.ts";
 import { isNewerDatabaseError, reloadForNewerBuild } from "./newer-build.ts";
 import { reloadAllTabs } from "./reload-tabs.ts";
 import { OtherTabError, TabLostError } from "./single-tab.ts";
@@ -51,9 +51,6 @@ export function LydieWeb() {
         void host.firstScreen().then(() => {
           if (!cancelled) send({ type: "shown" });
         });
-        if (EMBED && window.parent !== window) {
-          window.parent.postMessage({ type: "lydie:embed-ready" }, "*");
-        }
       })
       .catch((error: unknown) => {
         if (cancelled) return;

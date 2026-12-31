@@ -1,42 +1,9 @@
 import { app, session, shell } from "electron";
 import type { DownloadItem } from "electron";
 
+import { DEVELOPMENT_CSP } from "./csp.ts";
 import { checkExternalUrl } from "./ipc-validation.ts";
 import type { OriginPolicy } from "./ipc-validation.ts";
-
-// Production policy for the bundled renderer. connect-src allows https/wss for the hosted core;
-// narrow it to the configured origins once those exist. 'wasm-unsafe-eval' is for SQLite/WASM.
-export const PRODUCTION_CSP = [
-  "default-src 'self'",
-  "script-src 'self' 'wasm-unsafe-eval'",
-  // ProseMirror and react-aria set inline style attributes.
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https:",
-  "font-src 'self' data:",
-  "media-src 'self' blob: https:",
-  "connect-src 'self' https: wss:",
-  "worker-src 'self' blob:",
-  "frame-src 'none'",
-  "object-src 'none'",
-  "base-uri 'none'",
-  "form-action 'none'",
-  "frame-ancestors 'none'",
-].join("; ");
-
-// Vite's dev server needs inline scripts (React Refresh preamble) and its HMR websocket.
-export const DEVELOPMENT_CSP = [
-  "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https:",
-  "font-src 'self' data:",
-  "connect-src 'self' ws: http://localhost:* https: wss:",
-  "worker-src 'self' blob:",
-  "frame-src 'none'",
-  "object-src 'none'",
-  "base-uri 'none'",
-  "frame-ancestors 'none'",
-].join("; ");
 
 // Only clipboard writes from our own pages; everything else (camera, mic, geolocation,
 // notifications, MIDI, HID, …) is denied until a feature needs it.

@@ -263,13 +263,6 @@ useOps() (records on the tab's / active tab's undo scope), useStatus(),
 <Portal container> (render into another element; plugins do not import react-dom),
 useTab(), useActiveTab(), useTabState(key, initial) (the tab's persisted state bag),
 useTabStateSnapshot(), useContributions(kind), <DocumentSlots slot docId tab? fallback? />
-useSetTabTint() → (TabTint { color, tone?: "light" | "dark" } | null) => void   // paints the
-//   view's tab (while active) so it runs on into the view's top (the doc view: a colour cover);
-//   `color: null`: the top is no one colour; with `fill` (TabFill { image, x, y, width, height }:
-//   a CSS background image over that box, px from the view's top-left) the tab shows it, mirrored
-//   in the card's edge (a gradient cover), without it the tab stops at that edge (an image);
-//   cheap enough to call per frame, no render; without `tone` the tab keeps its own ink; not
-//   kept, cleared on unmount; host side `HostBridge.tabs.setTint?`
 useShortcut(commandId) → key caps | null   // for the tooltip of a button that runs the command
 <ContributionBoundary pluginId label? compact? resetKey? fallback?>   // where a contribution's
 //   component renders: `useApp()` below is that plugin's app (outside any, the shell's), and a
@@ -371,7 +364,7 @@ createAndOpen(app, (id) => write, openOptions?) → id   // makes a page and ope
 //   frame it paints, not the page that was open. "New document" and the tree's "+" use it
 useHoverPreview(target, sourceId?) → { trigger, preview, open }; docPreviewTarget(id, part?)
 //   hover/focus card for links outside the editor, drawn by a `links` "preview" contribution
-DocCard({ id, entry?, section? }), DOC_CARD_CLASS   // the one document preview card (cover, emoji,
+DocCard({ id, entry?, section? }), DOC_CARD_CLASS   // the one document preview card (emoji,
 //   title, excerpt, facts): tree hover cards and link popovers; `section` { label, missing,
 //   select(content, markdown) } shows a `#heading`/`#^block` part. summarizeDoc(doc, title),
 //   countWords, editedAgo(iso), wordsLabel(n) (src/doc-summary.ts)
@@ -423,8 +416,7 @@ DocIcon({ properties, id?, hasChildren?, className? }) (page icon, an emoji, a s
   is, `mingcute:pizza:blue` as the set's icon (`SetIcon`, its drawing loaded lazily),
   `doodle:star:blue` as the doodle; show an icon with it, never as bare text),
   fillPageIcon(element, icon) (the same into a DOM element; a set's drawing fills it when it
-  arrives), PAGE_ICON_KEY "icon", PAGE_COVER_KEY "cover",
-  PAGE_COVER_POSITION_KEY "cover-position"   // page icons and covers are frontmatter
+  arrives), PAGE_ICON_KEY "icon"   // page icons are frontmatter
 pageFullWidthOf(properties, collection = false) → boolean, PAGE_FULL_WIDTH_KEY "full-width"
   // `full-width: true`; off is the key's absence (the doc view's page menu and "Toggle full
   // width" set and unset it). A collection's own page (`collection`) is full width without the
@@ -433,7 +425,7 @@ pageColumnClass(fullWidth), PAGE_WIDTH_TRANSITION, PAGE_WIDTH_TRANSITION_MS (300
   // column (`--page-text-width` of @lydie/ui's editor-content.css with 1rem of padding, so it
   // follows the text size and line width; full width: `--page-pad` of padding, 5rem unless an ancestor sets it); the class glides max-width and padding (ease-in-out) while an ancestor has
   // `data-width-transition`, which the doc view sets only while full width toggles
-PAGE_OPTION_KEYS (the four keys above), isPageOptionKey(key), userPropertyEntries(properties)
+PAGE_OPTION_KEYS (the two keys above, and `cover` and `cover-position`, which pages can still have and nothing shows), isPageOptionKey(key), userPropertyEntries(properties)
   → [key, value][]   // page options are frontmatter but not properties: whatever lists a page's
   // properties (the properties panel) leaves them out; doc.setProperties still sets them
 useAsyncAction(fn), useInlineEdit({ value, commit })   // @lydie/ui's, for guarded actions and
@@ -443,9 +435,6 @@ useImageUrl(src | null) → URL | null, loadImageUrl(backend.attachments, src, o
   // attachment (id, `attachment:<id>`, API URL) its file, data:/blob:/relative as is, a remote one
   // through the image proxy in a cloud workspace (null until signed), as is in a local one.
   // scripts/image-sources.test.ts fails on code that draws an image without them
-pageCoverOf(properties) → { cover, position } | null, useCoverUrl(cover, docId) → URL | null (an
-  http(s) URL through useImageUrl, else the attachment with that file name; null for a colour or
-  gradient)
 useAttachmentNamed(filename | null, documentId?) → { attachment | null, isLoading }   // by file
   // name (or a path ending in one), case-insensitive, as page `documentId` means it (its own file
   // first, `attachmentForPage`): one shared name map per `attachment.list` result, and a caller
@@ -458,10 +447,6 @@ useAttachmentBytes(id | null) → { bytes: Uint8Array | null | undefined, retry(
   // loadAttachmentBytes(backend.attachments, id): `read`, else a fetch of the server's signed link
 decodeEntities(text, names = HTML_ENTITIES) → string   // character references and named
   // entities without a DOM; a reference that is no character becomes U+FFFD (XML_ENTITIES for XML)
-COVER_COLORS (name → class, type CoverColor), COVER_GRADIENTS (name → { color, image }, type
-  CoverGradient; `coverGradient("dusk")` → "gradient:dusk", as kept in the file), both the same in
-  both modes; coverFillOf(cover) → { className, style? } | null
-  // a cover that is no image: a palette name (`cover: blue`), a hex or a gradient; null for an image
 app.editor.outline(markdown) → { headings, blocks }, app.editor.assignBlockId(markdown, index)
 
 // "@lydie/plugin-api/databases" (src/databases/)
@@ -545,12 +530,12 @@ AccountApi { apiUrl, scope, wanted, state: Observable<AccountState>, signIn /* r
   null: the generated avatar */, signUp, signOut, deleteAccount?({ password?, code? }) /* account.delete,
   then signs out and removes the device's copy; rejects with the reason as `code` */,
   signInWith("google", { then? }) /* web: leaves the page; desktop: system browser */,
-  cancelSignInWith(), takeProviderReturn() /* { then, error } once after the web app returns */,
+  cancelSignInWith(), takeProviderReturn() /* { then, at, error } once after the web app returns */,
   workspaces(), createWorkspace({ name, gettingStarted? /* the server adds the Getting started page */ }),
   localWorkspaces() /* this browser's, or recent folders (desktop); { id, name, kind, path?, current } */,
   openLocalWorkspace(id) /* in place of this window */, forgetLocalWorkspace?(id) /* a folder off the
   list, its files untouched; not the one open in this window; desktop only */, openFolder: (() => Promise<void>) | null
-  /* pick a folder, in place of this window; null in the browser */, openScope(scope) /* reopens */,
+  /* pick a folder, in place of this window; null in the browser */, openScope(scope, at?) /* reopens, at a page */,
   call(hostedOperationId, input) /* typed by hosted-operations.ts */,
   callContract?(operationId, input) /* a contract operation on the server, not the replica
   (workspace.export) */, handoff: { plan, run /* outcome.renamed: local → hosted ids that
@@ -675,7 +660,7 @@ the plugin that defines it). Shared code for the built-in features, not the stab
 ```ts
 defineSource(SourceDef { id /* stored in the collection's config.source.connector: never change */,
   name, description, kind: "feed" | "lookup", settings: SourceSetting[] /* not secrets: they sync */,
-  fields: SourceField[] { key, name, type, card? }, cover? /* a files field: card image */,
+  fields: SourceField[] { key, name, type, card? },
   board? { name, groupBy, options?, direction? } /* the board connecting adds */,
   defaults? /* values for pages a sync creates, e.g. { Status: "To read" } */, needsNet?,
   describe?(settings), homepage?(settings),

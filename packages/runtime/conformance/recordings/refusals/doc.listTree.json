@@ -1,4 +1,5 @@
 {"name":"doc.listTree: refused","mode":"local","seed":"workspace","steps":[
+{"do":"execute","operation":"doc.listTree","input":{"workspaceId":"ws1","cursor":"not one"},"expect":{"error":{"code":"invalid_input","message":"This is not a cursor of an earlier page"}}},
 {"do":"execute","operation":"doc.listTree","input":{"workspaceId":"ws1"},"as":{"scopes":["inbox:write"]},"expect":{"error":{"code":"forbidden","message":"doc.listTree requires docs:read"}}},
 {"do":"execute","operation":"doc.listTree","input":{},"expect":{"error":{"code":"invalid_input"}}},
 {"do":"execute","operation":"doc.listTree","input":{"workspaceId":null},"expect":{"error":{"code":"invalid_input"}}},
@@ -8,5 +9,11 @@
 {"do":"execute","operation":"doc.listTree","input":{"workspaceId":"ws1","rootId":""},"expect":{"error":{"code":"invalid_input"}}},
 {"do":"execute","operation":"doc.listTree","input":{"workspaceId":"ws1","includeDeleted":null},"expect":{"error":{"code":"invalid_input"}}},
 {"do":"execute","operation":"doc.listTree","input":{"workspaceId":"ws1","includeDeleted":7},"expect":{"error":{"code":"invalid_input"}}},
-{"do":"execute","operation":"doc.listTree","input":{"workspaceId":"ws1","includeDeleted":""},"expect":{"error":{"code":"invalid_input"}}}
+{"do":"execute","operation":"doc.listTree","input":{"workspaceId":"ws1","includeDeleted":""},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.listTree","input":{"workspaceId":"ws1","limit":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.listTree","input":{"workspaceId":"ws1","limit":""},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.listTree","input":{"workspaceId":"ws1","limit":"no id"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.listTree","input":{"workspaceId":"ws1","cursor":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.listTree","input":{"workspaceId":"ws1","cursor":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.listTree","input":{"workspaceId":"ws1","cursor":""},"expect":{"error":{"code":"invalid_input"}}}
 ]}

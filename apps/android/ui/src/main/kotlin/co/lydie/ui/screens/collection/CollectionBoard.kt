@@ -1,7 +1,6 @@
 package co.lydie.ui.screens.collection
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,7 +41,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -56,9 +54,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
@@ -85,7 +81,6 @@ import co.lydie.screens.CollectionBoardColumn
 import co.lydie.screens.CollectionBody
 import co.lydie.screens.CollectionCard
 import co.lydie.screens.CollectionColumnPhase
-import co.lydie.screens.CollectionCover
 import co.lydie.screens.CollectionPhase
 import co.lydie.screens.LydieColor
 import co.lydie.screens.LydieRowMenu
@@ -295,7 +290,7 @@ private fun CardView(board: CollectionBody.Board, column: String, card: Collecti
     ) {
         Box(Modifier.padding(bottom = CARD_GAP)) {
             CardFace(
-                card, board.cover,
+                card,
                 Modifier.testTag("card:${card.id}").semantics {
                     contentDescription = said
                     customActions = spoken
@@ -323,18 +318,9 @@ private fun CardView(board: CollectionBody.Board, column: String, card: Collecti
 }
 
 @Composable
-private fun CardFace(card: CollectionCard, cover: CollectionCover?, modifier: Modifier = Modifier) {
+private fun CardFace(card: CollectionCard, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(WebTheme.Radius.lg)
     Column(Modifier.fillMaxWidth().clip(shape).background(Ink.raised.now).border(1.dp, Ink.border.now, shape).then(modifier)) {
-        val image = card.image
-        if (cover != null && image != null) {
-            val pictures = LocalShell.current.pictures
-            val wide = with(LocalDensity.current) { 340.dp.roundToPx() }
-            val picture by produceState(pictures.kept(card.id, image), card.id, image) { value = value ?: pictures.load(card.id, image, wide) }
-            Box(Modifier.fillMaxWidth().height(cover.height.dp).background(Ink.pressed.now)) {
-                picture?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = if (cover.whole) ContentScale.Fit else ContentScale.Crop) }
-            }
-        }
         Column(Modifier.heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 10.dp).clearAndSetSemantics {}, Arrangement.spacedBy(4.dp, Alignment.CenterVertically)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 card.icon?.let { PageMark(it, false) }
@@ -353,5 +339,5 @@ private fun Carried(board: CollectionBody.Board, held: CardUnder, width: Dp, dra
     Surface(
         Modifier.offset { IntOffset((drag.finger.x - half).roundToInt(), (drag.finger.y - held.card.height / 2).roundToInt()) }.widthIn(max = width).testTag("dragging").clearAndSetSemantics {},
         RoundedCornerShape(WebTheme.Radius.lg), Ink.raised.now, shadowElevation = 8.dp,
-    ) { CardFace(card.copy(image = null), null) }
+    ) { CardFace(card) }
 }

@@ -328,8 +328,14 @@ export const accountPlugin = definePlugin({
           app.overlays.open("account.signIn", {
             error: returned.error,
             then: returned.then,
+            at: returned.at,
           } satisfies SignInProps);
-        } else void continueAfterSignIn(app, api, { then: returned.then, how: "sign-in" });
+        } else
+          void continueAfterSignIn(app, api, {
+            then: returned.then,
+            at: returned.at,
+            how: "sign-in",
+          });
       });
     }
     // Signed in on a device that never got to a cloud workspace: a sign-up whose move to the cloud

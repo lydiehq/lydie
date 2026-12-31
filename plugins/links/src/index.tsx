@@ -16,7 +16,7 @@ export const linksPlugin = definePlugin({
   permissions: ["vault"],
   activate(ctx) {
     ctx.editor.register({
-      extensions: () => [LinkInteractions, attachmentImages(ctx.app.backend.attachments)],
+      extensions: () => [LinkInteractions, attachmentImages(ctx.app.backend)],
       overlay: LinkLayer,
     });
     ctx.editor.register({ overlay: ImageToolbar });

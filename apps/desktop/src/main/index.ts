@@ -5,7 +5,7 @@ import { Worker } from "node:worker_threads";
 // electron-vite's `?modulePath`: the built file's path, a default export oxlint cannot see.
 // oxlint-disable-next-line import/default
 import extractWorkerPath from "@lydie/bridge-fs/extract-worker?modulePath";
-import { DEFAULT_QUICK_CAPTURE, openAction, QUICK_CAPTURE_ACTION } from "@lydie/platform";
+import { openAction, QUICK_CAPTURE_ACTION } from "@lydie/platform";
 import type { AppInfo, Capabilities, OperatingSystem, WorkspaceScope } from "@lydie/platform";
 import {
   app,
@@ -23,6 +23,7 @@ import { agentsFromEnv, chatHost, createAgents, registerAgentsService } from "./
 import { createAppLock } from "./app-lock-system.ts";
 import { startClipper } from "./clipper.ts";
 import type { Clipper } from "./clipper.ts";
+import { productionCsp } from "./csp.ts";
 import { registerDiagnosticsService } from "./diagnostics-service.ts";
 import { DownloadTracker } from "./downloads.ts";
 import { saveExportDialog } from "./export-dialog.ts";
@@ -41,7 +42,7 @@ import { handleAppScheme, registerAppScheme } from "./protocol.ts";
 import { SecretStore } from "./secrets.ts";
 import { hardenSessions } from "./security.ts";
 import { ServiceRegistry } from "./services.ts";
-import { ShortcutRegistry } from "./shortcuts.ts";
+import { quickCaptureAtStart, ShortcutRegistry } from "./shortcuts.ts";
 import { listenForReturn } from "./sign-in-return.ts";
 import { spellCheckerLanguages } from "./spellcheck.ts";
 import { StateStore } from "./state-store.ts";
@@ -222,17 +223,17 @@ async function start() {
   const rendererRoot = resolve(mainDir, "../renderer");
   const roots: Record<string, string> = { [WEB_HOST]: webRoot };
   if (diagnosticsAllowed) roots[DIAGNOSTICS_HOST] = rendererRoot;
-  handleAppScheme(roots);
+  // Packaged builds use the hosted service; development runs use the local core.
+  const apiUrl =
+    process.env.LYDIE_API_URL ??
+    (app.isPackaged ? "https://api.lydie.co" : "http://localhost:4100");
+  handleAppScheme(roots, productionCsp(apiUrl));
 
   const devOrigins = [devWebUrl, devRendererUrl].filter((url): url is string => !!url);
   const policy = createOriginPolicy([
     ...Object.keys(roots).map((host) => `${APP_SCHEME}://${host}`),
     ...devOrigins,
   ]);
-  // Packaged builds use the hosted service; development runs use the local core.
-  const apiUrl =
-    process.env.LYDIE_API_URL ??
-    (app.isPackaged ? "https://api.lydie.co" : "http://localhost:4100");
   // Hosted exports and backups the windows save (`downloads:save`); every other download is blocked.
   const downloads = new DownloadTracker((url) => {
     try {
@@ -528,14 +529,14 @@ async function start() {
     windows?.deliverAction(context, openAction(path));
   };
   const shortcuts = new ShortcutRegistry(globalShortcut, quickCapture);
-  const savedShortcut = store.quickCaptureShortcut();
-  if (
-    savedShortcut !== null &&
-    !shortcuts.setQuickCapture(savedShortcut ?? DEFAULT_QUICK_CAPTURE)
-  ) {
-    console.warn(
-      `[lydie] quick-capture shortcut ${savedShortcut ?? DEFAULT_QUICK_CAPTURE} is taken`,
-    );
+  const shortcut = quickCaptureAtStart(store.quickCaptureShortcut(), {
+    firstRun: store.firstRun,
+    asks: process.platform === "linux" && onWayland(),
+  });
+  // Kept, so that the next start does not ask either.
+  if (shortcut === null) store.setQuickCaptureShortcut(null);
+  else if (!shortcuts.setQuickCapture(shortcut)) {
+    console.warn(`[lydie] quick-capture shortcut ${shortcut} is taken`);
   }
 
   // Lydie started again with nothing to open, and the tray icon.
