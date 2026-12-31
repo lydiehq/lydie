@@ -117,6 +117,84 @@ export function regressions(s: SeedIds): Regression[] {
       ],
     },
     {
+      name: "workspaces: what is named by id is not taken from another one",
+      about:
+        "Someone in two workspaces: a collection of one cannot be aimed at the other, takes no page there as " +
+        "its template, and shows and copies nothing of it, also where an id of it is already in a value.",
+      steps: [
+        run("database.create", { workspaceId: "ws1", id: NEW(1), title: "Here" }),
+        run("database.createRow", { databaseId: NEW(1), id: NEW(2), title: "Row" }),
+        run("database.create", { workspaceId: "ws2", id: NEW(3), title: "There" }),
+        run("database.createRow", { databaseId: NEW(3), id: NEW(4), title: "Secret" }),
+        run("doc.updateBody", { id: NEW(4), markdown: "Secret text\n" }),
+        ...[false, true].map((twoWay) =>
+          run(
+            "database.addProperty",
+            {
+              databaseId: NEW(1),
+              name: "There",
+              type: "relation",
+              config: { relation: { databaseId: NEW(3), twoWay } },
+            },
+            { error: { code: "not_found" } },
+          ),
+        ),
+        run(
+          "database.update",
+          {
+            id: NEW(1),
+            automations: [
+              {
+                id: NEW(20),
+                name: "Push",
+                trigger: { type: "pageAdded" },
+                actions: [{ type: "addPage", databaseId: NEW(3), title: "Pushed" }],
+              },
+            ],
+          },
+          { error: { code: "invalid_input" } },
+        ),
+        // Someone else in ws1 can have set it.
+        run("database.update", { id: NEW(1), templateIds: [NEW(4)], defaultTemplateId: NEW(4) }),
+        run("database.listTemplates", { databaseId: NEW(1) }, { output: { templates: [] } }),
+        run(
+          "database.createRow",
+          { databaseId: NEW(1), title: "Copy", templateId: NEW(4) },
+          { error: { code: "not_found" } },
+        ),
+        run("database.addProperty", {
+          databaseId: NEW(1),
+          id: NEW(5),
+          name: "Rows",
+          type: "relation",
+          config: { relation: { databaseId: NEW(1) } },
+        }),
+        run("doc.setProperties", { id: NEW(2), set: { Rows: [NEW(4)] } }),
+        run(
+          "database.query",
+          {
+            databaseId: NEW(1),
+            today: "2027-01-05",
+            view: {
+              config: {
+                sorts: [{ propertyId: NEW(5) }],
+                groupBy: { propertyId: NEW(5) },
+                filter: { type: "condition", propertyId: NEW(5), op: "isEmpty" },
+                summaries: { [NEW(5)]: "Filled" },
+              },
+            },
+          },
+          { output: { total: 1, summaries: { [NEW(5)]: 0 } } },
+        ),
+        run(
+          "database.query",
+          { databaseId: NEW(1), today: "2027-01-05" },
+          { output: { total: 1 } },
+        ),
+        run("database.changePropertyType", { id: NEW(5), type: "text" }),
+      ],
+    },
+    {
       name: "search: excerpts are the words a reader sees",
       about:
         "Links by what they are called, headings, marks, tables and code without their signs, and the " +

@@ -185,7 +185,8 @@ const isTrue = (p: DatabaseProperty) => sql`(json_type(d.props, ${keyPath(p.key)
 
 // The live pages a relation lists, as `r`, with their place in it (`ri.key`).
 const pages = (p: PropertyLike) => sql`${listItems("d", p.key, "ri")}
-    JOIN doc_props r ON r.id = ri.value AND r.deleted_at IS NULL`;
+    JOIN doc_props r ON r.id = ri.value AND r.deleted_at IS NULL
+      AND r.workspace_id = d.workspace_id`;
 
 function emptiness(p: DatabaseProperty, v: Frag = value(p)): Frag {
   if (p.type === "relation") return sql`(NOT EXISTS (SELECT 1 FROM ${pages(p)}))`;
@@ -616,7 +617,8 @@ function grouping(
           WHERE x.type <> 'null' AND x.key < ${a}.key AND ${itemText("x", "d")} = ${key}))`;
     if (p.type === "relation") {
       joinFrag = sql`${joinFrag}
-        AND EXISTS (SELECT 1 FROM doc_props r WHERE r.id = ${a}.value AND r.deleted_at IS NULL)
+        AND EXISTS (SELECT 1 FROM doc_props r WHERE r.id = ${a}.value AND r.deleted_at IS NULL
+          AND r.workspace_id = d.workspace_id)
         LEFT JOIN doc_props ${a}n ON ${a}n.id = ${a}.value`;
       label = raw(`${alias}n.title`);
     }
@@ -1159,10 +1161,15 @@ function toRowDoc(r: Row): RowDoc {
 }
 
 // Live documents among `ids`, in one query (a hop of `queryRelated`).
-async function liveDocs(read: Read, ids: readonly string[]): Promise<RowDoc[]> {
+async function liveDocs(
+  read: Read,
+  { workspaceId }: ViewQuery,
+  ids: readonly string[],
+): Promise<RowDoc[]> {
   const found = await read(
-    `SELECT ${ROW_COLUMNS} FROM doc_props WHERE id IN (SELECT value FROM json_each(?)) AND deleted_at IS NULL`,
-    [JSON.stringify(ids)],
+    `SELECT ${ROW_COLUMNS} FROM doc_props
+     WHERE id IN (SELECT value FROM json_each(?)) AND deleted_at IS NULL AND workspace_id = ?`,
+    [JSON.stringify(ids), workspaceId],
   );
   return found.map(toRowDoc);
 }
@@ -1228,7 +1235,7 @@ export async function runViewQuery(
     };
     const load: Load = async (ids) => {
       await note(ids);
-      return liveDocs(read, ids);
+      return liveDocs(read, q, ids);
     };
     return { note, load };
   };
@@ -1274,6 +1281,7 @@ export async function runViewQuery(
       (
         await liveDocs(
           read,
+          q,
           window.map(({ id }) => id),
         )
       ).map((d) => [d.id, d]),

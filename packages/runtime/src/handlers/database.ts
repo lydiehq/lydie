@@ -93,12 +93,15 @@ function dbs(tx: Tx): DatabasesRead {
   return tx.databases ?? unsupported("Databases");
 }
 
+// `workspaceId`: the only one it may be in, for one that something else names by its id.
 export async function requireDatabase(
   tx: Tx,
   id: string,
+  workspaceId?: string,
 ): Promise<{ database: Database; doc: Document }> {
   const database = await dbs(tx).get(id);
-  if (!database || database.deletedAt)
+  const isElsewhere = workspaceId !== undefined && database?.workspaceId !== workspaceId;
+  if (!database || database.deletedAt || isElsewhere)
     throw new LydieError("not_found", `Database ${id} not found`);
   const doc = await requireLive(tx, id);
   return { database, doc };
@@ -300,7 +303,7 @@ async function normaliseConfig(
     const relation = out.relation;
     if (!relation)
       throw new LydieError("invalid_input", "A relation needs config.relation.databaseId");
-    await requireDatabase(ctx.tx, relation.databaseId);
+    await requireDatabase(ctx.tx, relation.databaseId, await workspaceOf(ctx, databaseId));
     // The filter limiting the choices names the other database's properties.
     if (relation.filter) {
       const targets = await dbs(ctx.tx).properties(relation.databaseId);
@@ -358,17 +361,21 @@ async function normaliseConfig(
     out.button = {
       ...(button.label ? { label: button.label } : {}),
       actions: await resolveActions(button.actions, properties, (id) =>
-        collectionProperties(ctx, id),
+        collectionProperties(ctx, id, databaseId),
       ),
     };
   } else delete out.button;
   return out;
 }
 
+const workspaceOf = async (ctx: MutationContext, databaseId: string) =>
+  (await dbs(ctx.tx).get(databaseId))?.workspaceId;
+
 // A live collection's properties, for rules that name another collection's (null: none such).
-async function collectionProperties(ctx: MutationContext, id: string) {
+async function collectionProperties(ctx: MutationContext, id: string, forDatabase: string) {
   const database = await dbs(ctx.tx).get(id);
   if (!database || database.deletedAt) return null;
+  if (database.workspaceId !== (await workspaceOf(ctx, forDatabase))) return null;
   return dbs(ctx.tx).properties(id);
 }
 
@@ -460,6 +467,12 @@ type Pending = Map<
 async function loadDocs(tx: Tx, ids: readonly string[]): Promise<Map<string, Document>> {
   const unique = [...new Set(ids)];
   return new Map((await tx.docs.getMany(unique)).map((d) => [d.id, d]));
+}
+
+// Pages a value or a setting names by id, which may be of any workspace the caller is in: those of this one.
+async function namedDocs(tx: Tx, workspaceId: string, ids: readonly string[]) {
+  const docs = await loadDocs(tx, ids);
+  return new Map([...docs].filter(([, d]) => d.workspaceId === workspaceId));
 }
 
 async function writeRows(ctx: MutationContext, pending: Pending): Promise<string[]> {
@@ -1218,7 +1231,8 @@ async function changePropertyType(
       : new Map<string, string>();
     if (p.type === "relation") {
       const ids = rows.flatMap((r) => listOf(ownValue(r.properties, p.key)));
-      for (const d of (await loadDocs(ctx.tx, ids)).values()) titles.set(d.id, d.title);
+      for (const d of (await namedDocs(ctx.tx, p.workspaceId, ids)).values())
+        titles.set(d.id, d.title);
     }
     // Record the exact values first so undo restores them after the type is back.
     converted = await rewriteRows(ctx, p, "type", (value) => {
@@ -1424,7 +1438,7 @@ export const databaseHandlers: Handlers<Operations> = {
       ? input.automations
       : input.automations &&
         (await resolveAutomations(input.automations, properties, (id) =>
-          collectionProperties(ctx, id),
+          collectionProperties(ctx, id, database.id),
         ));
     if (automations) ctx.pin({ automations });
     // A field can only go to a property this collection has, of a kind that holds a value.
@@ -1819,7 +1833,7 @@ export const databaseHandlers: Handlers<Operations> = {
       const reverseId = relation.reversePropertyId ?? ctx.ids.uuid();
       await requireFreeProperty(ctx, reverseId);
       config = { ...config, relation: { ...relation, reversePropertyId: reverseId } };
-      const target = await requireDatabase(ctx.tx, relation.databaseId);
+      const target = await requireDatabase(ctx.tx, relation.databaseId, database.workspaceId);
       // A self-relation's other side lives in this database, after the new property.
       const targetProps =
         target.database.id === database.id
@@ -1928,7 +1942,7 @@ export const databaseHandlers: Handlers<Operations> = {
         : null;
       if (!existing) {
         const reverseId = relation.reversePropertyId ?? ctx.ids.uuid();
-        const target = await requireDatabase(ctx.tx, relation.databaseId);
+        const target = await requireDatabase(ctx.tx, relation.databaseId, p.workspaceId);
         const { doc } = await requireDatabase(ctx.tx, p.databaseId);
         const targetProps = await store.properties(relation.databaseId);
         await store.insertProperty({
@@ -2316,6 +2330,9 @@ export const databaseHandlers: Handlers<Operations> = {
     let markdown: string | undefined;
     if (input.templateId) {
       const template = await requireLive(ctx.tx, input.templateId);
+      // Someone else can have set it, to have this person copy a page of theirs from elsewhere.
+      if (template.workspaceId !== database.workspaceId)
+        throw new LydieError("not_found", `Document ${template.id} not found`);
       base = { ...template.properties };
       markdown = (await ctx.tx.bodies.get(template.id))?.markdown;
     }
@@ -2365,7 +2382,7 @@ export const databaseHandlers: Handlers<Operations> = {
 
   async "database.listTemplates"(ctx, input) {
     const { database } = await requireDatabase(ctx.tx, input.databaseId);
-    const docs = await loadDocs(ctx.tx, templatesOf(database.config));
+    const docs = await namedDocs(ctx.tx, database.workspaceId, templatesOf(database.config));
     const templates = templatesOf(database.config).flatMap((id) => {
       const d = docs.get(id);
       return d && !d.deletedAt ? [d] : [];
@@ -2937,7 +2954,7 @@ export async function queryView(
   if (port.query) return port.query(query);
   const rows = await ctx.tx.docs.children(database.workspaceId, database.id);
   const related = await queryRelated(query, rows, async (ids) =>
-    [...(await loadDocs(ctx.tx, ids)).values()].filter((d) => !d.deletedAt),
+    [...(await namedDocs(ctx.tx, database.workspaceId, ids)).values()].filter((d) => !d.deletedAt),
   );
   const vctx: ViewContext = { ...queryContext(query, related), now };
   return runView(rows, { config, database: database.config, aggregates: true }, window, vctx);
