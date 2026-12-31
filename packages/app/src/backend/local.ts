@@ -239,9 +239,8 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
   const offEvents = options.events?.subscribe(signalChange);
   const blobCollection = collectReleasedBlobs(options, info.mode);
 
-  // Optimistic paint: renames and moves patch the cached results of the live queries that show
-  // them before the database round trip (a worker hop and a re-query on the web); the store's
-  // emission then replaces the patch. On failure the last real state comes back.
+  // Optimistic paint (see optimistic.ts): the live queries show a change before the database round
+  // trip (a worker hop and a re-query on the web).
   const overlays = createOverlays({ inProcess: true });
   // Operations not yet committed. Undo waits for them: the UI already shows their result, so a
   // quick Cmd+Z means "undo that", not the step before it.

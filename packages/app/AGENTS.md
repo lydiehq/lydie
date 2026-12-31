@@ -123,10 +123,11 @@ belowBase(base, pathname)
   `liveDefinition`; `database.view` wraps `store.liveView` and patches `database.setValues`
   (and row renames) into the window before the write commits; one-shot `query` runs `queryView`.
   View windows linger 1 s: every live window re-runs on each change, and a scrolled table leaves many.
-- **Optimistic paint**: `doc.rename` and `doc.move` patch the cached results of the live queries
-  that show them before the write commits (`overlaySource` in `optimistic.ts`, both backends). A
-  created, renamed or deleted page keeps its patch until a result shows it, since a result can be of
-  an older read; other patches end with the next result, and a failure restores the real rows. Undo/redo wait for in-flight operations, so Cmd+Z
+- **Optimistic paint**: `OPTIMISTIC_OPS` patch the cached results of the live queries that show
+  them before the write commits (`overlaySource` in `optimistic.ts`, both backends). A result can be
+  of a read older than the write, so a patch ends when the cells it changes (`Patcher.cells`: a
+  title, a place, a value) no longer hold what they held before it; one without `cells` ends with
+  the next result. A failure restores the real rows. Undo/redo wait for in-flight operations, so Cmd+Z
   right after an action undoes that action.
 - **First screen** (`Host.firstScreen(limitMs = 600)`): resolves once the window as it starts has
   what it reads: a navigation still held has landed, the focused page's `ViewDef.preload` has
