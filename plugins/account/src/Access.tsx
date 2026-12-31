@@ -13,6 +13,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
 import { errorMessage, failureOf } from "./format.ts";
+import { keepFocus } from "./keep-focus.ts";
 
 type Of<T> = T & { workspace: string };
 type Token = Of<HostedOutput<"apiToken.list">["tokens"][number]>;
@@ -66,6 +67,7 @@ export function AccessSections({ api }: { api: AccountApi }) {
   useEffect(() => void reload(), [reload]);
 
   const revoke = async (
+    button: Element,
     question: { message: string; detail: string },
     end: () => Promise<unknown>,
   ) => {
@@ -75,16 +77,19 @@ export function AccessSections({ api }: { api: AccountApi }) {
       destructive: true,
     });
     if (!sure) return;
+    const moveFocus = keepFocus(button);
     setError(null);
     const failed = await failureOf(end());
     if (failed) setError(errorMessage(failed.error));
     await reload();
+    moveFocus();
   };
 
   const card = (rows: ReactNode[], none: string) => (
     <SettingsCard>
       {access ? (
-        rows.length > 0 ? (
+        // Nothing where not all of it loaded is not "none".
+        rows.length > 0 || access.missing.length > 0 ? (
           rows
         ) : (
           <SettingsCardEmpty>{none}</SettingsCardEmpty>
@@ -122,6 +127,7 @@ export function AccessSections({ api }: { api: AccountApi }) {
             <SettingsListItem
               key={t.id}
               data-testid="access-token"
+              wrap
               title={t.name}
               meta={[
                 t.workspace,
@@ -135,8 +141,9 @@ export function AccessSections({ api }: { api: AccountApi }) {
                   size="xs"
                   variant="ghost"
                   aria-label={`Revoke access of ${t.name} in ${t.workspace}`}
-                  onPress={() =>
+                  onPress={({ target }) =>
                     void revoke(
+                      target,
                       { message: `Revoke ${t.name}?`, detail: "Anything using it stops working." },
                       () => api.call("apiToken.revoke", { tokenId: t.id }),
                     )
@@ -159,6 +166,7 @@ export function AccessSections({ api }: { api: AccountApi }) {
             <SettingsListItem
               key={g.id}
               data-testid="access-app"
+              wrap
               title={g.client.name}
               meta={[
                 g.workspace,
@@ -171,8 +179,9 @@ export function AccessSections({ api }: { api: AccountApi }) {
                   size="xs"
                   variant="ghost"
                   aria-label={`Revoke access of ${g.client.name} in ${g.workspace}`}
-                  onPress={() =>
+                  onPress={({ target }) =>
                     void revoke(
+                      target,
                       { message: `Disconnect ${g.client.name}?`, detail: lostAccess(g.scopes) },
                       () => api.call("oauthGrant.revoke", { grantId: g.id }),
                     )

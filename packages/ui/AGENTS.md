@@ -246,7 +246,7 @@ pen, shape?)` make a picture as an SVG `data:` URL (to save as someone's or a wo
   `data-drawn` once drawn).
 - **Settings** (`src/layout/Settings.tsx`): SettingsSections, SettingsSection, SettingsCard,
   SettingsRow, SettingsCardHeader, SettingsCardBlock, SettingsCardEmpty, SettingsListItem (whole
-  item is one button with `onPress`; `meta` facts on one line, a `note` under them that wraps), SettingsDetailsPanel (non-modal, right of the settings
+  item is one button with `onPress`; `meta` facts on one line (more with `wrap`), a `note` under them that wraps), SettingsDetailsPanel (non-modal, right of the settings
   content; registers with `SettingsEscapeContext`/`createEscapeStack` so Escape closes it first),
   SettingsDetailsList, useSettingsSave + SettingsSaveStatus, SettingsTextInput (saves on blur or
   Enter, Escape reverts). `Modal` has a `size="screen"` for the settings window, which stays

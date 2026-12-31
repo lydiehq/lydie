@@ -16,6 +16,7 @@ import { useEffect, useState } from "react";
 import { AccessSections } from "./Access.tsx";
 import { ChangePasswordDialog } from "./ChangePasswordDialog.tsx";
 import { errorMessage, providerNames } from "./format.ts";
+import { keepFocus } from "./keep-focus.ts";
 import { TwoFactorDialog } from "./TwoFactorDialog.tsx";
 import type { TwoFactorAction } from "./TwoFactorDialog.tsx";
 
@@ -142,7 +143,8 @@ function DevicesSection() {
   );
   const others = list.filter((s) => !s.current);
 
-  const signOut = async (ids: string[], all: boolean) => {
+  const signOut = async (button: Element, ids: string[], all: boolean) => {
+    const moveFocus = keepFocus(button);
     setError(null);
     sessions.setData((d) => d && { sessions: d.sessions.filter((s) => !ids.includes(s.id)) });
     try {
@@ -152,6 +154,7 @@ function DevicesSection() {
       setError(errorMessage(e));
     }
     await sessions.reload();
+    moveFocus();
   };
 
   return (
@@ -169,6 +172,7 @@ function DevicesSection() {
             <SettingsListItem
               key={s.id}
               data-testid="signed-in-device"
+              wrap
               title={s.device}
               meta={[
                 s.current ? "This device" : `Active ${formatRelativeTime(s.lastActiveAt)}`,
@@ -180,8 +184,9 @@ function DevicesSection() {
                   <Button
                     size="xs"
                     variant="ghost"
-                    aria-label={`Sign out ${s.device}`}
-                    onPress={async () => {
+                    // Two of a kind have one name.
+                    aria-label={`Sign out ${s.device}, signed in ${new Date(s.createdAt).toLocaleString()}`}
+                    onPress={async ({ target }) => {
                       if (
                         !(await app.confirm({
                           message: `Sign out ${s.device}?`,
@@ -192,7 +197,7 @@ function DevicesSection() {
                         }))
                       )
                         return;
-                      await signOut([s.id], false);
+                      await signOut(target, [s.id], false);
                     }}
                   >
                     Sign out
@@ -215,7 +220,7 @@ function DevicesSection() {
               <Button
                 size="sm"
                 variant="secondary"
-                onPress={async () => {
+                onPress={async ({ target }) => {
                   if (
                     !(await app.confirm({
                       message: "Sign out every other device?",
@@ -226,6 +231,7 @@ function DevicesSection() {
                   )
                     return;
                   await signOut(
+                    target,
                     others.map((s) => s.id),
                     true,
                   );

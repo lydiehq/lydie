@@ -147,3 +147,23 @@ test("names a workspace whose list did not load, and keeps what was not ended", 
   expect((await screen.findAllByText("The server said no")).length).toBeGreaterThan(0);
   expect(screen.getAllByTestId("access-token")).toHaveLength(1);
 });
+
+test("the keyboard goes on from the row that took the place of an ended one", async () => {
+  show();
+  const buttons = () => screen.getAllByRole("button", { name: /^Revoke access of Script/ });
+  await screen.findAllByTestId("access-token");
+  buttons()[0]!.focus();
+  fireEvent.click(buttons()[0]!);
+  await waitFor(() => expect(screen.getAllByTestId("access-token")).toHaveLength(1));
+  await waitFor(() => expect(document.activeElement).toBe(buttons()[0]!));
+  fireEvent.click(buttons()[0]!);
+  await screen.findByText("No API tokens.");
+  const section = screen.getByRole("region", { name: "API tokens" });
+  await waitFor(() => expect(document.activeElement).toBe(section));
+});
+
+test("a list that did not load is not said to be empty", async () => {
+  show({ offline: "w2" });
+  await screen.findAllByText(/Studio did not answer/);
+  expect(screen.queryByText("No apps connected.")).toBeNull();
+});

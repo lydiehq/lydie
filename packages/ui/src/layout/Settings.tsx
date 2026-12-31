@@ -148,7 +148,8 @@ export function SettingsCardEmpty({ className, ...props }: HTMLAttributes<HTMLDi
 
 // One item of a card list: an icon, a name and facts joined by "·", and a `note` under them that
 // may wrap. With `onPress` the whole item is one button (it opens the details panel); buttons in
-// `trailing` keep their own clicks.
+// `trailing` keep their own clicks. `wrap`: the name and facts take more lines instead of being cut,
+// where all of them count.
 export function SettingsListItem({
   icon,
   title,
@@ -157,6 +158,7 @@ export function SettingsListItem({
   onPress,
   selected,
   trailing,
+  wrap = false,
   className,
   ...props
 }: Omit<HTMLAttributes<HTMLDivElement>, "title"> & {
@@ -167,7 +169,9 @@ export function SettingsListItem({
   onPress?: () => void;
   selected?: boolean;
   trailing?: ReactNode;
+  wrap?: boolean;
 }) {
+  const fit = wrap ? "[overflow-wrap:anywhere]" : "truncate";
   const facts = (Array.isArray(meta) ? meta : [meta]).filter(
     (fact) => fact !== null && fact !== undefined && fact !== false && fact !== "",
   );
@@ -196,22 +200,33 @@ export function SettingsListItem({
             {title}
           </button>
         ) : (
-          <span className="block max-w-full truncate text-sm font-medium text-gray-900">
+          <span className={`block max-w-full ${fit} text-sm font-medium text-gray-900`}>
             {title}
           </span>
         )}
         {facts.length > 0 && (
-          <p className="mt-0.5 truncate text-xs leading-5 text-gray-500">
-            {facts.map((fact, index) => (
-              <Fragment key={index}>
-                {index > 0 && (
-                  <span aria-hidden="true" className="mx-1.5">
-                    ·
-                  </span>
-                )}
-                {fact}
-              </Fragment>
-            ))}
+          <p className={`mt-0.5 ${fit} text-xs leading-5 text-gray-500`}>
+            {facts.map((fact, index) => {
+              const dot = (
+                <span aria-hidden="true" className={wrap ? "mx-1" : "mx-1.5"}>
+                  ·
+                </span>
+              );
+              // A line ends after a whole fact where it can.
+              return wrap ? (
+                <Fragment key={index}>
+                  <span className="inline-block max-w-full">
+                    {fact}
+                    {index < facts.length - 1 && dot}
+                  </span>{" "}
+                </Fragment>
+              ) : (
+                <Fragment key={index}>
+                  {index > 0 && dot}
+                  {fact}
+                </Fragment>
+              );
+            })}
           </p>
         )}
         {note && <div className="mt-0.5 text-xs leading-5 text-gray-500">{note}</div>}
