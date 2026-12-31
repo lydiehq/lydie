@@ -34,14 +34,13 @@ import {
   wrap,
 } from "./seal.ts";
 import type { Seal } from "./seal.ts";
-import { RETRY_MS, rowId, Saver } from "./storage.ts";
+import { RESEND, RETRY_MS, rowId, Saver } from "./storage.ts";
 import type { Edit, StoredItem, SyncStorage } from "./storage.ts";
 import type { Link, Transport } from "./transport.ts";
 
 export const REMOTE = Symbol("remote");
 
 // Kept beside the documents (`keep`).
-const HISTORY = "relay:history";
 const UNREADABLE = "relay:unreadable:";
 
 // Browsers have no setImmediate.
@@ -148,6 +147,33 @@ const newId = () =>
 // words off as another's.
 const recordContext = (doc: string, d: LogDraft) => [doc, d.op, d.id, d.target].join("\n");
 
+// Someone's own records that a relay has lost, to be sent again: not of a comment that was deleted, nor
+// what is about one that the relay does not know and they cannot give back.
+function ownAfter(log: LogRecord[], from: number, me: string): LogDraft[] {
+  const known = log.filter((r) => r.seq <= from);
+  const created = new Map(log.filter((r) => r.op === "create").map((r) => [r.id, r]));
+  const deleted = new Set<string>();
+  for (const r of log) {
+    const comment = r.op === "delete" && created.get(r.target);
+    if (comment && mayChange("delete", r, comment)) deleted.add(comment.id);
+  }
+  const comments = new Set(known.flatMap((r) => (r.op === "create" ? [r.id] : [])));
+  const threads = new Set(known.flatMap((r) => (r.op === "create" ? [r.target] : [])));
+  return log
+    .filter((r) => {
+      if (r.seq <= from || r.author !== me) return false;
+      if (r.op === "resolve" || r.op === "reopen") return threads.has(r.target);
+      if (r.op !== "create") {
+        return comments.has(r.target) && (r.op === "delete" || !deleted.has(r.target));
+      }
+      if (deleted.has(r.id)) return false;
+      comments.add(r.id);
+      threads.add(r.target);
+      return true;
+    })
+    .map(({ op, id, target, payload }) => ({ op, id, target, payload }));
+}
+
 // A doc this device holds but has not opened: its parts as they arrived. They are looked into only
 // when something reads the doc, so what is wrong with one is found then.
 type Closed = { parts: Uint8Array[] };
@@ -193,6 +219,9 @@ export class SyncClient {
   // Documents with a part that cannot be read. "stored": found by an earlier run, whose app may have
   // known less than this one, so the relay is asked for the document once.
   private unreadable = new Map<string, "stored" | "found">();
+  // What a relay that lost its log is given again. "due": it has to be, once connected; the storage
+  // knows. Otherwise what of it has not been answered.
+  private resending: "no" | "due" | Set<Edit> = "no";
   private listeners = new Set<(event: ClientEvent) => void>();
   private saver: Saver | null = null;
   private link: Link | null = null;
@@ -255,11 +284,12 @@ export class SyncClient {
       if (level !== "none") client.levels.set(page, level);
     }
     for (const { key, value } of stored.kept) if (value !== null) client.kept.set(key, value);
-    client.history = client.kept.get(HISTORY) ?? "";
+    client.history = stored.history;
+    if (client.takeKept(RESEND).size) client.resending = "due";
     for (const key of client.takeKept(UNREADABLE).keys()) {
       client.unreadable.set(key.slice(UNREADABLE.length), "stored");
     }
-    client.saver = new Saver(storage, () => client.seen);
+    client.saver = new Saver(storage, () => ({ history: client.history, seen: client.seen }));
     return client;
   }
 
@@ -662,8 +692,9 @@ export class SyncClient {
     for (const [doc, waiting] of batch.edits) {
       let count = waiting.length;
       for (;;) {
+        const [first] = waiting;
         const plain = bytesOf(waiting.slice(0, count));
-        const update = this.out(doc, squeeze(plain));
+        const update = this.out(doc, (count === 1 && first?.packed) || squeeze(plain));
         const more = update.byteLength + PART_OVERHEAD + nameBytes(doc);
         const isReadable = plain.byteLength <= MAX_UPDATE_BYTES;
         if (isReadable && fits(more) && parts.items.length < MAX_PUSH_PARTS) {
@@ -779,7 +810,14 @@ export class SyncClient {
   // `sync` names only the pages whose level is not the one most of them have.
   private allLevels({ items, records, level, levels }: Extract<RelayMessage, { type: "sync" }>) {
     const all = new Map<string, Level>();
-    for (const page of this.levels.keys()) all.set(page, level);
+    if (level === "none") {
+      const named = new Set(levels.map(({ page }) => page));
+      for (const page of this.levels.keys()) {
+        if (named.has(page)) continue;
+        this.levels.delete(page);
+        this.saver?.leveled({ page, level });
+      }
+    } else for (const page of this.levels.keys()) all.set(page, level);
     for (const { doc } of [...items, ...records]) all.set(kindOf(doc)?.page ?? doc, level);
     for (const exception of levels) all.set(exception.page, exception.level);
     return [...all].map(([page, its]) => ({ page, level: its }));
@@ -868,6 +906,7 @@ export class SyncClient {
         : (readParts(this.closed.get(doc)?.parts ?? []).update ?? update);
       refusals.push({ kind: "document", doc, reason: reasons.get(doc)!, lost: update, state });
       this.saver?.settled(doc, edits, "lost");
+      this.sentAgain(edits);
     }
     for (const doc of reasons.keys()) this.forget(doc);
     return refusals;
@@ -908,6 +947,7 @@ export class SyncClient {
     }
     this.giveBack(reasons, refusals);
     this.inflight.delete(ref);
+    this.sentAgain([...batch.edits.values()].flat());
     for (const [doc, edits] of batch.edits) this.saver?.settled(doc, edits, "taken");
     for (const item of [...batch.records, ...batch.models]) this.saver?.unqueued(item);
     const docs = new Set([...documentsOf(batch), ...batch.records.map((q) => q.doc)]);
@@ -966,6 +1006,78 @@ export class SyncClient {
     return true;
   }
 
+  // The relay goes on in another history, and has nothing of what this device was told or sent after
+  // `from`: whatever of that the device still has, it gives back. Of a comment it can only give its own.
+  private restart(history: string, from: number, me: string) {
+    const isLoss = from < this.seen;
+    this.history = history;
+    this.seen = from;
+    const lost: { doc: string; drafts: LogDraft[] }[] = [];
+    for (const [doc, log] of isLoss ? this.logs : []) {
+      const drafts = this.mayWrite(doc) ? ownAfter(log, from, me) : [];
+      this.logs.set(
+        doc,
+        log.filter((r) => r.seq <= from),
+      );
+      lost.push({ doc, drafts });
+    }
+    const records = [...this.logs].flatMap(([doc, log]) => log.map((record) => ({ doc, record })));
+    this.saver?.restarted(records);
+    if (!isLoss) return;
+    this.keep(RESEND, "1");
+    this.resending = "due";
+    // They go before what was written on top of them.
+    const batch = newBatch(null);
+    for (const { doc, drafts } of lost) {
+      for (const draft of drafts) {
+        const item: QueuedRecord = { id: rowId(), doc, group: null, kind: "record", draft };
+        batch.records.push(item);
+        this.saver?.queued(item);
+      }
+    }
+    if (batch.records.length) this.queue.unshift(batch);
+  }
+
+  // Every page this device may write, as it has it. The relay has most of it, but only a device could
+  // tell what is missing, and in Yjs a second time changes nothing.
+  private sendAgain() {
+    const batch = newBatch(null);
+    const again = new Set<Edit>();
+    for (const doc of this.ids()) {
+      if (!this.mayWrite(doc)) continue;
+      const ydoc = this.open.get(doc);
+      const part = ydoc
+        ? wrap(Y.encodeStateAsUpdate(ydoc))
+        : joinParts(this.closed.get(doc)?.parts ?? []);
+      if (!part) continue;
+      const edit: Edit = {
+        id: rowId(),
+        packed: ydoc ? undefined : part,
+        get update() {
+          return unsqueeze(part).update;
+        },
+        group: null,
+        state: "waiting",
+        row: null,
+      };
+      batch.edits.set(doc, [edit]);
+      again.add(edit);
+    }
+    this.resending = again;
+    if (again.size) this.queue.unshift(batch);
+    this.sentAgain([]);
+    this.tell({ type: "unsent", docs: new Set(batch.edits.keys()) });
+  }
+
+  // The relay took these, or will not have them.
+  private sentAgain(edits: Iterable<Edit>) {
+    if (typeof this.resending === "string") return;
+    for (const edit of edits) this.resending.delete(edit);
+    if (this.resending.size) return;
+    this.resending = "no";
+    this.keep(RESEND, null);
+  }
+
   private reached(head: number) {
     if (head === this.seen) return;
     this.seen = head;
@@ -975,16 +1087,16 @@ export class SyncClient {
   private receive(m: RelayMessage) {
     switch (m.type) {
       case "sync":
+        if (m.history !== this.history || m.from < this.seen) {
+          this.restart(m.history, m.from, m.user);
+        }
         this.drop(m.gone);
         this.apply(m.items, m.records, this.allLevels(m));
-        // Stored only the first time. A device whose relay lost its log keeps the old history with the
-        // numbers it stored in it: the relay still finds from them what that copy lacks.
-        if (!this.history && !this.seen) this.keep(HISTORY, m.history);
-        this.history = m.history;
         this.reached(m.head);
         this.enter("online");
         for (const [doc, from] of this.unreadable) if (from === "stored") this.wanted.add(doc);
         this.want(this.wanted);
+        if (this.resending === "due") this.sendAgain();
         this.flush();
         break;
       case "updates":

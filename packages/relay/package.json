@@ -9,7 +9,8 @@
     ".": "./src/index.ts",
     "./browser": "./src/browser.ts",
     "./node": "./src/node.ts",
-    "./testing": "./test/index.ts"
+    "./testing": "./test/index.ts",
+    "./testing/storage": "./test/storage-scenarios.ts"
   },
   "scripts": {
     "test": "bun test --timeout 30000 ./src",

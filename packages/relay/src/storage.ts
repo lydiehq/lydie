@@ -26,8 +26,14 @@ export type StoredRecord = { doc: string; record: LogRecord };
 export type Kept = { key: string; value: string | null };
 
 export type StoredChange = {
+  // The relay's history that `seen` and the records' numbers belong to.
+  history: string;
+  // The device goes on in another history than before: `seen` counts although it may be lower, and
+  // `records` has all of them, whatever the storage holds of an earlier history.
+  restarts: boolean;
   seen: number;
-  // Documents to forget, before anything is added.
+  // Documents to forget, before anything is added: but for updates that are not sent yet and not in
+  // `sent`. Those of this client are in `drop`; the rest are another's, which nobody was told are lost.
   gone: string[];
   // Ids of unsent updates and items to forget, also before anything is added.
   drop: string[];
@@ -45,6 +51,7 @@ export type StoredChange = {
 
 // Ids of unsent updates and items sort in the order they were made.
 export type Stored = {
+  history: string;
   seen: number;
   updates: StoredUpdate[];
   items: StoredItem[];
@@ -53,15 +60,22 @@ export type Stored = {
   kept: Kept[];
 };
 
+// Set by a storage when a client wrote numbers of a history that is over: the relay may lack what
+// came with them.
+export const RESEND = "relay:resend";
+
 // Where a device keeps its documents between runs. `save` stores all of a change or nothing: `seen`
-// may never be ahead of the updates. Several clients (tabs) may share one, so a change only adds:
-// the highest `seen` stays, and `gone` from behind it forgets nothing.
+// may never be ahead of the updates. Several clients (tabs) may share one, each with what it has to
+// send, so a change only adds: the highest `seen` of the current history stays, `gone` from behind it
+// forgets nothing, and of a client in an earlier history only the updates count, since every
+// other number in its change means something else now.
 export type SyncStorage = {
   load(): Promise<Stored>;
   save(change: StoredChange): Promise<void>;
 };
 
 export function memoryStorage(): SyncStorage {
+  let history = "";
   let seen = 0;
   const updates = new Map<string, StoredUpdate>();
   const items = new Map<string, StoredItem>();
@@ -71,6 +85,7 @@ export function memoryStorage(): SyncStorage {
   return {
     async load() {
       return {
+        history,
         seen,
         updates: [...updates.values()],
         items: [...items.values()],
@@ -80,9 +95,16 @@ export function memoryStorage(): SyncStorage {
       };
     },
     async save(change) {
-      if (change.seen >= seen) {
-        const gone = new Set(change.gone);
-        for (const [id, { doc }] of updates) if (gone.has(doc)) updates.delete(id);
+      if (change.restarts && change.history !== history) {
+        ({ history, seen } = change);
+        records.clear();
+      }
+      const isCurrent = change.history === history;
+      if (isCurrent && change.seen >= seen) {
+        const [gone, sent] = [new Set(change.gone), new Set(change.sent)];
+        for (const [id, { doc, unsent }] of updates) {
+          if (gone.has(doc) && (!unsent || sent.has(id))) updates.delete(id);
+        }
         for (const [key, { doc }] of records) if (gone.has(doc)) records.delete(key);
       }
       for (const id of change.drop) {
@@ -95,12 +117,13 @@ export function memoryStorage(): SyncStorage {
         if (row) updates.set(id, { ...row, unsent: false });
       }
       for (const item of change.items) items.set(item.id, item);
-      for (const row of change.records) records.set(`${row.doc}\n${row.record.seq}`, row);
       for (const { page, level } of change.levels) levels.set(page, level);
       for (const { key, value } of change.kept) {
         if (value === null) kept.delete(key);
         else kept.set(key, value);
       }
+      if (!isCurrent) return void kept.set(RESEND, "1");
+      for (const row of change.records) records.set(`${row.doc}\n${row.record.seq}`, row);
       seen = Math.max(seen, change.seen);
     },
   };
@@ -120,7 +143,9 @@ type Row = { id: string; edits: Edit[] };
 // A change to a document made here. `lost`: the relay will not have it.
 export type Edit = {
   id: string;
-  update: Uint8Array;
+  readonly update: Uint8Array;
+  // The same as `squeeze` makes it, when it is there already.
+  packed?: Uint8Array | undefined;
   group: string | null;
   state: "waiting" | "taken" | "lost";
   row: Row | null;
@@ -141,6 +166,7 @@ export class Saver {
   private sentRows: string[] = [];
   private dropped = new Set<string>();
   private goneDocs = new Set<string>();
+  private restarts = false;
   private isDirty = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
   // Changes taken from the client and not stored yet, in order.
@@ -149,7 +175,7 @@ export class Saver {
 
   constructor(
     private readonly storage: SyncStorage,
-    private readonly seen: () => number,
+    private readonly at: () => { history: string; seen: number },
   ) {}
 
   private unsaved(doc: string): Unsaved {
@@ -216,6 +242,14 @@ export class Saver {
     this.moved();
   }
 
+  // The relay goes on in another history, of which the device has these records.
+  restarted(records: Iterable<StoredRecord>) {
+    this.restarts = true;
+    this.records.clear();
+    for (const { doc, record } of records) this.recorded(doc, record);
+    this.moved();
+  }
+
   gone(doc: string) {
     this.docs.delete(doc);
     for (const [key, row] of this.records) if (row.doc === doc) this.records.delete(key);
@@ -266,7 +300,8 @@ export class Saver {
       }
     }
     const change: StoredChange = {
-      seen: this.seen(),
+      ...this.at(),
+      restarts: this.restarts,
       gone: [...this.goneDocs],
       drop: [...this.dropped],
       add,
@@ -287,6 +322,7 @@ export class Saver {
     this.sentRows = [];
     this.dropped = new Set();
     this.goneDocs = new Set();
+    this.restarts = false;
     this.isDirty = false;
     return change;
   }

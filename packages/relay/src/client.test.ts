@@ -12,6 +12,7 @@ import { aesSeal } from "./node.ts";
 import { fileText, fromFile } from "./page.ts";
 import { decodeClient, encode, MAX_PUSH_RECORDS } from "./protocol.ts";
 import type { ClientMessage, RelayMessage } from "./protocol.ts";
+import { squeezeSnapshot, wrap } from "./seal.ts";
 import { memoryStorage } from "./storage.ts";
 import type { SyncStorage } from "./storage.ts";
 import type { Transport } from "./transport.ts";
@@ -411,7 +412,7 @@ function scripted(options: ClientOptions = {}) {
 }
 const nothing = { items: [], records: [], gone: [], levels: [] };
 const greeting = (head: number, from = 0) =>
-  ({ type: "sync", history: "h", from, head, level: "edit", ...nothing }) as const;
+  ({ type: "sync", user: "me", history: "h", from, head, level: "edit", ...nothing }) as const;
 
 describe("a relay's numbers", () => {
   test("that do not follow on from the last make the device start over, whichever message has them", () => {
@@ -460,24 +461,21 @@ test("a comment whose words do not open is shown without them, and the rest arri
 });
 
 describe("a device's storage", () => {
-  const none = { gone: [], drop: [], add: [], sent: [], items: [], records: [], levels: [] };
-  const row = (id: string, text: string, note: Uint8Array | null = null) => {
+  const stateOf = (text: string) => {
     const ydoc = new Y.Doc();
     fromFile(ydoc, "A", `${text}\n`);
-    return { id, doc: PAGE, update: Y.encodeStateAsUpdate(ydoc), unsent: false, group: null, note };
+    return Y.encodeStateAsUpdate(ydoc);
   };
-
-  test("a tab that is behind does not forget what a newer one stored", async () => {
-    const storage = memoryStorage();
-    await storage.save({ ...none, kept: [], seen: 5, add: [row("1", "One.")] });
-    await storage.save({ ...none, kept: [], seen: 3, gone: [PAGE] });
-    expect((await storage.load()).updates.map((u) => u.id)).toEqual(["1"]);
-  });
 
   test("a file's text that came with a snapshot is not used once an update follows it", async () => {
     const storage = memoryStorage();
-    const add = [row("1", "One.", utf8.encode("stale")), row("2", "Two.")];
-    await storage.save({ ...none, kept: [], seen: 2, add });
+    const row = (id: string, update: Uint8Array) => ({ id, doc: PAGE, update, unsent: false });
+    const add = [row("1", squeezeSnapshot(stateOf("One."), utf8.encode("stale")))];
+    const none = { gone: [], drop: [], sent: [], items: [], records: [], levels: [], kept: [] };
+    const change = { ...none, history: "h", restarts: true, seen: 1 };
+    await storage.save({ ...change, add });
+    expect((await SyncClient.open(storage)).note(PAGE)).toEqual(utf8.encode("stale"));
+    await storage.save({ ...change, seen: 2, add: [row("2", wrap(stateOf("Two.")))] });
     expect((await SyncClient.open(storage)).note(PAGE)).toBeNull();
   });
 

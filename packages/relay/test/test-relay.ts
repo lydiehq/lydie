@@ -38,7 +38,9 @@ type Push = Extract<ClientMessage, { type: "push" }>;
 // connects is taken at their word.
 export class TestRelay {
   head = 0;
-  readonly history = "test";
+  // Numbers are given out in a history; `lose` starts another.
+  history = "test-1";
+  private forks = new Map<string, number>();
   // How many pushes were not taken whole.
   refusals = 0;
   private log: Entry[] = [];
@@ -80,6 +82,18 @@ export class TestRelay {
 
   restore(user: string) {
     this.cutOff.delete(user);
+  }
+
+  // Forgets everything after number `through`, as a relay does that lost the disk its log was on, and
+  // hangs up on everyone.
+  lose(through: number) {
+    this.log = this.log.filter((e) => e.seq <= through);
+    this.records = this.records.filter((r) => r.seq <= through);
+    for (const [history, until] of this.forks) this.forks.set(history, Math.min(until, through));
+    this.forks.set(this.history, through);
+    this.history = `test-${this.forks.size + 1}`;
+    this.head = through;
+    for (const peer of [...this.peers]) peer.link.close(CLOSE.restart);
   }
 
   // Takes someone's updates out of a document, as an operator does with one that devices cannot read.
@@ -230,8 +244,12 @@ export class TestRelay {
     this.sayTooOld(peer, [doc]);
   }
 
-  private greet(peer: Peer, { since, model }: Extract<ClientMessage, { type: "hello" }>) {
+  private greet(peer: Peer, hello: Extract<ClientMessage, { type: "hello" }>) {
     const { user } = peer;
+    const { history, model } = hello;
+    const known = history === this.history ? this.head : (this.forks.get(history) ?? 0);
+    const since =
+      history === this.history && hello.since > known ? 0 : Math.min(hello.since, known);
     const reset = (doc: string) => since > 0 && (this.resets.get(doc) ?? 0) > since;
     const isNew = ({ seq, doc }: { seq: number; doc: string }) =>
       this.reads(peer, doc) &&
@@ -246,18 +264,20 @@ export class TestRelay {
     const mine = docs.filter((doc) => this.reads(peer, doc));
     peer.model = model;
     peer.levels.clear();
-    const levels = this.news(peer, mine).filter(({ level }) => level !== "full");
+    const isLoss = since < hello.since;
+    const levels = this.news(peer, mine).filter(({ level }) => isLoss || level !== "full");
     peer.isGreeted = true;
     peer.told = this.head;
     this.send(peer, {
       type: "sync",
+      user,
       history: this.history,
       from: since,
       head: this.head,
       items: this.log.filter(isNew),
       records: this.records.filter(isNew),
       gone,
-      level: "full",
+      level: isLoss ? "none" : "full",
       levels,
     });
     for (const doc of mine.filter(reset)) this.sendWhole(peer, doc);

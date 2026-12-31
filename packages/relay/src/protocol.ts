@@ -62,16 +62,18 @@ export type ClientMessage =
 
 // `from` is the head this connection was last told, `head` the one it has now: a connection is
 // only sent the documents it may read, so the numbers in between are not all its to see.
-// In `sync`, `from` is how much of `since` the relay knows: a relay that lost its log goes on in
+// In `sync`, `user` is who this device is, as `author` names people, and `from` is how much of `since` the relay knows: a relay that lost its log goes on in
 // another `history`, and has nothing of what this device was told or acknowledged after `from`.
 // `whole` replaces the device's copy of one document. `models` lists documents this device is too
 // old to write. `refused` answers a snapshot, or with no document says why the relay hangs up.
 // `levels` names the pages whose level this connection was not told yet; in `sync` it is the
-// exceptions, and `level` holds for every other page the device has.
+// exceptions, and `level` holds for every other page the device has. "none": there are no others, the
+// relay named every page it has. It does after a loss, when it may not have some that the device has.
 // `peer` is a number for a connection, so that `left` can say whose presence ended with it.
 export type RelayMessage =
   | {
       type: "sync";
+      user: string;
       history: string;
       from: number;
       head: number;
@@ -107,7 +109,7 @@ export type RelayMessage =
   | { type: "left"; doc: string; peer: number }
   | { type: "pong" };
 
-// 1, 2, 5, 10-12, 14, 15, 17, 18 and 21 were earlier shapes of messages that have another code now.
+// 1, 2, 5, 10-12, 14, 15, 17, 18, 21 and 28 were earlier shapes of messages that have another code now.
 const CODES = {
   snapshot: 3,
   presence: 4,
@@ -124,7 +126,7 @@ const CODES = {
   left: 25,
   pong: 26,
   hello: 27,
-  sync: 28,
+  sync: 29,
 };
 
 const ATOMIC = 1;
@@ -333,7 +335,7 @@ export function encode(m: ClientMessage | RelayMessage): Uint8Array {
       } else w.uint(CODES.presence).string(m.doc).bytes(m.state);
       break;
     case "sync":
-      w.uint(CODES.sync).string(m.history).uint(m.from).uint(m.head);
+      w.uint(CODES.sync).string(m.user).string(m.history).uint(m.from).uint(m.head);
       writeItems(w, m.items);
       writeRecords(w, m.records);
       writeLevels(w.strings(m.gone).uint(LEVELS.indexOf(m.level)), m.levels);
@@ -443,6 +445,7 @@ export function decodeRelay(bytes: Uint8Array): RelayMessage {
     case CODES.sync:
       return {
         type: "sync",
+        user: r.string(),
         history: r.string(),
         from: r.uint(),
         head: r.uint(),

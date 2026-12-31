@@ -1,5 +1,6 @@
 import { joinParts } from "./parts.ts";
 import type { PageLevel } from "./protocol.ts";
+import { RESEND } from "./storage.ts";
 import type {
   Kept,
   Stored,
@@ -9,11 +10,26 @@ import type {
   SyncStorage,
 } from "./storage.ts";
 
-const TABLES = ["updates", "sent", "seen", "items", "records", "levels", "kept"] as const;
+const TABLES = [
+  "updates",
+  "sent",
+  "heads",
+  "current",
+  "items",
+  "records",
+  "levels",
+  "kept",
+] as const;
+
+// Where a connection was, and in which history.
+type At = { history: string; seen: number };
+type RecordRow = StoredRecord & { history: string };
+const HISTORY = "history";
 
 // A page that is closing loses a transaction that still waits for an answer, so a save only writes
-// and commits at once: `sent` lists ids instead of changing their rows, and each connection has its
-// own `seen`. `load` puts them together.
+// and commits at once: `sent` lists ids instead of changing their rows, each connection has its own
+// `heads`, and records are kept by history. `load` puts them together. A save that forgets a page, or
+// goes on in another history, has to look first, and is lost whole when the page closes meanwhile.
 export function indexedDbStorage(name: string): SyncStorage {
   const connection = crypto.randomUUID();
   let opening: Promise<IDBDatabase> | null = null;
@@ -21,16 +37,20 @@ export function indexedDbStorage(name: string): SyncStorage {
 
   const open = () =>
     (opening ??= new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open(`${name}-relay`, 4);
+      const request = indexedDB.open(`${name}-relay`, 5);
       request.onupgradeneeded = () => {
         const db = request.result;
         // Earlier versions were never in a build for people.
         for (const table of [...db.objectStoreNames]) db.deleteObjectStore(table);
         db.createObjectStore("updates", { keyPath: "id" }).createIndex("doc", "doc");
         db.createObjectStore("sent");
-        db.createObjectStore("seen");
+        db.createObjectStore("heads");
+        // The history that counts.
+        db.createObjectStore("current");
         db.createObjectStore("items", { keyPath: "id" });
-        const records = db.createObjectStore("records", { keyPath: ["doc", "record.seq"] });
+        const records = db.createObjectStore("records", {
+          keyPath: ["history", "doc", "record.seq"],
+        });
         records.createIndex("doc", "doc");
         db.createObjectStore("levels", { keyPath: "page" });
         db.createObjectStore("kept", { keyPath: "key" });
@@ -75,15 +95,32 @@ export function indexedDbStorage(name: string): SyncStorage {
 
   return {
     async load() {
-      const { done, updates, sent, seen, ...others } = begin(current ?? (await open()));
-      const heads = seen.getAll();
+      const {
+        done,
+        updates,
+        sent,
+        heads,
+        current: now,
+        records,
+        ...others
+      } = begin(current ?? (await open()));
+      const positions = heads.getAll();
+      const history = now.get(HISTORY);
       const taken = sent.getAllKeys();
       const items = others.items.getAll();
-      const records = others.records.getAll();
+      const said = records.getAll();
       const levels = others.levels.getAll();
       const kept = others.kept.getAll();
       const rows = updates.getAll();
-      const result: Stored = { seen: 0, updates: [], items: [], records: [], levels: [], kept: [] };
+      const result: Stored = {
+        history: "",
+        seen: 0,
+        updates: [],
+        items: [],
+        records: [],
+        levels: [],
+        kept: [],
+      };
       rows.onsuccess = () => {
         const isSent = new Set(taken.result);
         const byDoc = new Map<string, StoredUpdate[]>();
@@ -109,19 +146,32 @@ export function indexedDbStorage(name: string): SyncStorage {
           result.updates.push(whole, ...list.filter(({ unsent }) => unsent));
         }
         result.items = items.result as StoredItem[];
-        result.records = records.result as StoredRecord[];
         result.levels = levels.result as PageLevel[];
         result.kept = kept.result as Kept[];
-        result.seen = Math.max(0, ...(heads.result as number[]));
-        seen.clear();
-        seen.put(result.seen, connection);
+        result.history = (history.result as string | undefined) ?? "";
+        for (const row of said.result as RecordRow[]) {
+          const { doc, record } = row;
+          if (row.history === result.history) result.records.push({ doc, record });
+          else records.delete([row.history, doc, record.seq]);
+        }
+        for (const at of positions.result as At[]) {
+          if (at.history === result.history) result.seen = Math.max(result.seen, at.seen);
+          else if (!result.kept.some(({ key }) => key === RESEND)) {
+            const resend = { key: RESEND, value: "1" };
+            result.kept.push(resend);
+            others.kept.put(resend);
+          }
+        }
+        heads.clear();
+        heads.put({ history: result.history, seen: result.seen } satisfies At, connection);
       };
       await done;
       return result;
     },
     async save(change) {
       const begun = begin(current ?? (await open()));
-      const { tx, done, updates, sent, seen, items, records, levels, kept } = begun;
+      const { tx, done, updates, sent, heads, current: now, items, records, levels, kept } = begun;
+      const { history, seen } = change;
       const write = () => {
         for (const id of change.drop) {
           updates.delete(id);
@@ -130,27 +180,41 @@ export function indexedDbStorage(name: string): SyncStorage {
         for (const row of change.add) updates.put(row);
         for (const id of change.sent) sent.put(true, id);
         for (const item of change.items) items.put(item);
-        for (const row of change.records) records.put(row);
+        for (const row of change.records) records.put({ ...row, history } satisfies RecordRow);
         for (const row of change.levels) levels.put(row);
         for (const row of change.kept) {
           if (row.value === null) kept.delete(row.key);
           else kept.put(row);
         }
-        seen.put(change.seen, connection);
+        heads.put({ history, seen } satisfies At, connection);
         tx.commit();
       };
-      if (!change.gone.length) {
+      if (!change.gone.length && !change.restarts) {
         write();
         return done;
       }
-      const heads = seen.getAll();
-      const found = change.gone.flatMap((doc) =>
-        [updates, records].map((table) => ({ table, keys: table.index("doc").getAllKeys(doc) })),
-      );
-      found.at(-1)!.keys.onsuccess = () => {
-        const isCurrent = (heads.result as number[]).every((head) => head <= change.seen);
-        if (isCurrent) {
-          for (const { table, keys } of found) for (const key of keys.result) table.delete(key);
+      const positions = heads.getAll();
+      const taken = sent.getAllKeys();
+      const found = change.gone.map((doc) => ({
+        updates: updates.index("doc").getAll(doc),
+        records: records.index("doc").getAllKeys(doc),
+      }));
+      const last = now.get(HISTORY);
+      last.onsuccess = () => {
+        const isAnother = last.result !== history;
+        if (change.restarts && isAnother) {
+          now.put(history, HISTORY);
+          records.clear();
+        }
+        const isCurrent =
+          (change.restarts || !isAnother) &&
+          (positions.result as At[]).every((at) => at.history !== history || at.seen <= seen);
+        const isSent = new Set([...taken.result, ...change.sent]);
+        for (const { updates: rows, records: keys } of isCurrent ? found : []) {
+          for (const row of rows.result as StoredUpdate[]) {
+            if (!row.unsent || isSent.has(row.id)) updates.delete(row.id);
+          }
+          for (const key of keys.result) records.delete(key);
         }
         write();
       };
