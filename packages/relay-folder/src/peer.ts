@@ -4,7 +4,7 @@ import {
   applyFile,
   fromFile,
   kindOf,
-  pageFile,
+  pageFileOf,
   setFolder,
   setTitle,
   stableJson,
@@ -64,6 +64,8 @@ export class FolderPeer {
   // Documents the folder could not take as they are, with what was asked: not asked again until
   // that, or something in the folder, changes.
   private readonly refused = new Map<string, string>();
+  // What the files of pages that cannot be read say: a change in one waits until its page can be.
+  private readonly held = new Map<string, string | null>();
   // Documents another program deleted, as they were: it may only have been moving them.
   private readonly removed = new Map<string, PeerDocument>();
   private readonly folder: AttachedPeer;
@@ -74,9 +76,9 @@ export class FolderPeer {
     this.vault = options.vault;
     this.client = options.client;
     this.placement = options.placement ?? treePlacement(options.client);
-    this.workspace = new Workspace(this.client, this.placement);
     this.onError = options.onError ?? ((error) => console.error("[relay-folder]", error));
     this.rows = new Rows(this.client, options.agreed);
+    this.workspace = new Workspace(this.client, this.placement, (id) => this.rows.agreedOn(id));
     for (const id of this.client.ids()) if (this.client.level(id) !== null) this.stored.add(id);
     this.client.storesFirst = true;
     this.isFresh = options.agreed !== undefined;
@@ -196,10 +198,7 @@ export class FolderPeer {
     this.workspace.changed(id);
     if (!this.rows.has(id)) return;
     if (this.stored.has(id)) {
-      const { text, folder } = pageFile(
-        { bytes: () => refusal.state, note: () => null, doc: (page) => this.client.doc(page) },
-        id,
-      );
+      const { text, folder } = pageFileOf(refusal.state);
       if (folder) return;
       this.rows.owe({ id, text, conflicts: [] });
       return;
@@ -237,7 +236,9 @@ export class FolderPeer {
       // Started again without a change that is in its folder, this device would take it for its own.
       for (const d of wanted) if (!leaving.has(d.id)) this.rows.coming(d);
       await this.client.save();
-      const result = await folder.apply(wanted);
+      const result = await folder.apply(
+        wanted.map((d) => (this.held.has(d.id) ? { ...d, text: this.held.get(d.id)! } : d)),
+      );
       for (const d of wanted) {
         const landed = result.landed.get(d.id);
         const title = landed?.title ?? d.title;
@@ -322,7 +323,10 @@ export class FolderPeer {
       // A page the relay has is never made anew from its file: the two would add up.
       const isAwaited =
         this.client.awaits(id) ||
+        this.client.isUnreadable(id) ||
         (row?.kind === "shared" && !this.client.has(id) && this.client.seen === 0);
+      this.held.delete(id);
+      if (this.client.isUnreadable(id) && now && row) this.held.set(id, now.text);
       if (stuck.has(id) || isAwaited) this.touched.add(id);
       else if (row?.kind === "taken") this.captureTaken(row, now);
       else if (row?.kind === "local") {

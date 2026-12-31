@@ -5,7 +5,8 @@ import type { PageFile, Place, Placement, Projected, SyncClient } from "@lydie/r
 // The workspace as every device computes it from what it holds: which document sits where, and
 // what its file says.
 export class Workspace {
-  private readonly files = new Map<string, PageFile>();
+  // null: the page cannot be read, and nothing says what its file was.
+  private readonly files = new Map<string, PageFile | null>();
   private projected: {
     places: ReadonlyMap<string, Place>;
     at: ReadonlyMap<string, Projected>;
@@ -14,6 +15,8 @@ export class Workspace {
   constructor(
     private readonly client: SyncClient,
     private readonly placement: Placement,
+    // What a page's file last was, for one that cannot be read.
+    private readonly agreedOn: (id: string) => PeerDocument | null = () => null,
   ) {}
 
   // The page's document changed.
@@ -22,7 +25,7 @@ export class Workspace {
     this.files.delete(id);
     // Asking for a page's file would make the page.
     if (!this.client.has(id)) this.projected = null;
-    else if (!before || before.title !== this.file(id).title) this.projected = null;
+    else if (!before || before.title !== this.read(id)?.title) this.projected = null;
   }
 
   // Places changed.
@@ -35,9 +38,26 @@ export class Workspace {
   }
 
   file(id: string): PageFile {
+    return this.read(id) ?? { title: "", text: "", folder: false, database: null };
+  }
+
+  private read(id: string): PageFile | null {
     let file = this.files.get(id);
-    if (!file) this.files.set(id, (file = pageFile(this.client, id)));
+    if (file === undefined) this.files.set(id, (file = this.fileOf(id)));
     return file;
+  }
+
+  private fileOf(id: string): PageFile | null {
+    const file = pageFile(this.client, id);
+    if (!this.client.isUnreadable(id)) return file;
+    const last = this.agreedOn(id);
+    if (!last) return null;
+    return {
+      title: file.title || last.title,
+      text: last.text ?? "",
+      folder: last.text === null,
+      database: last.database ?? null,
+    };
   }
 
   // Whether places or titles changed since they were last asked for.
@@ -45,15 +65,17 @@ export class Workspace {
     return this.projected === null;
   }
 
-  // Every page that has both a place and a document here: one arrives without the other when it
-  // is shared or moved in, and waits.
+  // Every page that has both a place and a document here that can be read: one arrives without the other
+  // when it is shared or moved in, and waits.
   places(): ReadonlyMap<string, Place> {
     return this.projection().places;
   }
 
   private projection() {
     if (this.projected) return this.projected;
-    const places = new Map([...this.placement.all()].filter(([id]) => this.client.has(id)));
+    const places = new Map(
+      [...this.placement.all()].filter(([id]) => this.client.has(id) && this.read(id)),
+    );
     const titles = new Map([...places.keys()].map((id) => [id, this.file(id).title]));
     return (this.projected = { places, at: project(places, titles) });
   }

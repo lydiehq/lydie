@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { memoryVaultFiles } from "@lydie/bridge-fs/memory";
-import { decodeClient, SyncClient, TREE, treePlacement } from "@lydie/relay";
+import { decodeClient, place, SyncClient, TREE, treePlacement } from "@lydie/relay";
 import type { Place, Placement } from "@lydie/relay";
-import { TestRelay } from "@lydie/relay/testing";
+import { pushRaw, TestRelay } from "@lydie/relay/testing";
 
 import { materialise } from "../src/index.ts";
 import { landedOf } from "../src/rows.ts";
@@ -195,6 +195,69 @@ test("a file that cannot be written is left alone, and written once it can be", 
   await settle();
   expect(await b.folder()).toEqual(await a.folder());
   expect(body((await b.folder())["Note.md"])).toBe("note\n\nmore\n");
+});
+
+test("a page that cannot be read keeps its file as it was, and the rest goes on, also after a restart", async () => {
+  const { relay, a, b, settle } = await devices({ "Note.md": "note\n", "Other.md": "other\n" });
+  const id = idAt(a, "Note");
+  const before = (await b.folder())["Note.md"];
+  await pushRaw(relay, "eve", id, new Uint8Array([1, 0xff]));
+  await a.edit("Other.md", (text) => `${text}\nmore\n`);
+  await settle();
+  for (const d of [a, b]) {
+    expect(d.client.isUnreadable(id)).toBe(true);
+    expect((await d.folder())["Note.md"]).toBe(before);
+    expect(body((await d.folder())["Other.md"])).toBe("other\n\nmore\n");
+  }
+  // What someone writes in the file waits for the page.
+  await b.edit("Note.md", (text) => `${text}\nmine\n`);
+  await settle();
+  await b.stop();
+  await b.start();
+  b.online();
+  await settle();
+  expect(body((await b.folder())["Note.md"])).toBe("note\n\nmine\n");
+  expect(Object.keys(await b.folder()).sort()).toEqual(["Note.md", "Other.md"]);
+  expect((await a.folder())["Note.md"]).toBe(before);
+
+  relay.takeOut(id, "eve");
+  await settle();
+  for (const d of [a, b]) {
+    expect(d.errors).toEqual([]);
+    expect(body((await d.folder())["Note.md"])).toBe("note\n\nmine\n");
+    expect(Object.keys(await d.folder()).sort()).toEqual(["Note.md", "Other.md"]);
+  }
+});
+
+test("a page that cannot be read is moved with its file, and one that came so has none until it can", async () => {
+  const { relay, a, b, settle } = await devices({ "Note.md": "note\n", "Folder/In.md": "in\n" });
+  const id = idAt(a, "Note");
+  const before = (await b.folder())["Note.md"];
+  await pushRaw(relay, "eve", id, new Uint8Array([1, 0xff]));
+  await settle();
+  await b.edit("Note.md", (text) => `${text}\nmine\n`);
+  await settle();
+  const mover = new SyncClient();
+  mover.connect(relay.transport("mover"));
+  await mover.whenIdle();
+  place(mover.doc(TREE), id, { parent: idAt(a, "Folder") });
+  await mover.whenIdle();
+  mover.disconnect();
+  await settle();
+  expect(await a.folder()).toMatchObject({ "Folder/Note.md": before });
+  expect(await b.folder()).toMatchObject({ "Folder/Note.md": `${before}\nmine\n` });
+  for (const d of [a, b]) expect(Object.keys(await d.folder())).not.toContain("Note.md");
+  const c = await joinDevice("c", relay);
+  open.push(c);
+  await quiesce(relay, [a, b, c]);
+  expect(Object.keys(await c.folder())).toEqual(["Folder/In.md"]);
+  relay.takeOut(id, "eve");
+  await quiesce(relay, [a, b, c]);
+  for (const d of [a, b, c]) {
+    expect(await d.folder()).toMatchObject({ "Folder/Note.md": `${before}\nmine\n` });
+    expect(await d.folder()).toEqual(await a.folder());
+    expect(d.errors).toEqual([]);
+  }
 });
 
 describe("a page this device may only view or comment on", () => {
