@@ -355,8 +355,8 @@ belowBase(base, pathname)
   sidebar for good ends the peek at once. Test: "collapsed, the left edge…" in `shell.test.tsx`.
 - **Narrow windows** (phones, under 768 px, `NARROW` in `LydieApp.tsx`): the sidebar is a drawer
   over the content (`sidebar-drawer`, `min(300px, 85vw)`, a backdrop that closes it), never a
-  column beside it, and the window starts with it closed whatever was saved (a layout effect,
-  before the first paint; `apps/web/public/boot-shell.js` paints the same). It closes when the
+  column beside it, and a window that starts or becomes narrow has it closed whatever was open (a layout effect,
+  before the paint; `apps/web/public/boot-shell.js` paints the same); widened, it has it back. It closes when the
   focused tab goes to another page, on Escape, or on a tap on the backdrop. Without a hovering
   pointer (`(hover: none)`) there is no peek ledge, and the sidebar's rows hide
   their shortcuts (`pointer-coarse:hidden`). Test: "on a phone the sidebar…" in `shell.test.tsx`.
