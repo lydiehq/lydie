@@ -6,6 +6,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -627,6 +628,62 @@ describe("external changes (watcher)", () => {
     );
     expect(seen).toEqual(["Edited"]);
   });
+
+  for (const how of ["is moved away", "is emptied, as a mount point without its disk"] as const) {
+    test(`pages and their history stay when the whole folder ${how}`, async () => {
+      const folder = fixtureVault({
+        "Note.md": "first\n",
+        "Folder/Other.md": "other\n",
+        "Old.md": "old\n",
+      });
+      const errors: unknown[] = [];
+      const vault = await openTestVault(folder, {
+        watch: { debounceMs: 5, renameWindowMs: 20 },
+        onError: (error) => errors.push(error),
+      });
+      const id = (await idOf(vault, "Note"))!;
+      const old = (await idOf(vault, "Old"))!;
+      await vault.runtime.ops.doc.delete({ id: old });
+      await vault.runtime.ops.doc.updateBody({ id, markdown: "second\n" });
+      const { versions } = await vault.runtime.ops.doc.listVersions({ id });
+      expect(versions.length).toBeGreaterThan(0);
+
+      const away = `${folder}.away`;
+      renameSync(folder, away);
+      if (how !== "is moved away") mkdirSync(folder);
+      await vault.bridge.rescan();
+      expect(errors.map(String)).toContain(
+        "Error: The folder cannot be reached. Is its disk connected?",
+      );
+      expect(await titles(vault)).toEqual(["Folder", "  Other", "Note"]);
+      await vault.bridge.rescan([".trash/Old.md"]);
+      expect((await vault.store.getDoc(old))?.document.deletedAt).toBeString();
+
+      // What is written meanwhile does not make the folder again around it.
+      await vault.runtime.ops.doc.updateBody({ id, markdown: "written meanwhile\n" });
+      await vault.runtime.ops.doc.create({ workspaceId: vault.workspaceId, title: "Made" });
+      const added = await vault.blob.put("0".repeat(64), new Uint8Array(1)).then(
+        () => "added",
+        () => "refused",
+      );
+      expect(added).toBe("refused");
+      expect(existsSync(folder) ? readdirSync(folder) : []).toEqual([]);
+      await vault.bridge.rescan();
+      expect(await titles(vault)).toEqual(["Folder", "  Other", "Note", "Made"]);
+
+      if (how !== "is moved away") rmSync(folder, { recursive: true });
+      renameSync(away, folder);
+      await vault.bridge.rescan();
+      expect((await vault.store.getDoc(id))?.body?.markdown).toBe("written meanwhile\n");
+      // The next write brings what waited.
+      const other = (await idOf(vault, "Other"))!;
+      await vault.runtime.ops.doc.updateBody({ id: other, markdown: "other, too\n" });
+      expect(readFileSync(join(folder, "Note.md"), "utf8")).toBe("written meanwhile\n");
+      expect(existsSync(join(folder, "Made.md"))).toBe(true);
+      const now = (await vault.runtime.ops.doc.listVersions({ id })).versions;
+      expect(now.map((v) => v.id)).toEqual(expect.arrayContaining(versions.map((v) => v.id)));
+    });
+  }
 
   test("picks up creates, edits, renames and deletes from another program", async () => {
     const folder = fixtureVault({ "Keep.md": "keep\n", "Note.md": "first\n" });

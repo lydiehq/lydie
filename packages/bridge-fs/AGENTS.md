@@ -358,6 +358,9 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
 - **Writes no operation asked for** (rows after a two-way relation or a move, `Placed.tidies`) never
   make a file that is gone (`VaultFiles.replace`): another program deleted or moved it since the batch read it. They wait
   for the flush after the rescan that sees it (`missing`).
+- **A folder that is gone** (its disk taken out, moved as a whole) is not one whose notes were
+  deleted: nothing is purged when the folder cannot be listed or holds nothing, not even `.lydie/`
+  (`isHere`).
 - **Own writes** are recognised by hash (the index is updated before the watcher reports them).
 - **Writing over an external change** the bridge has not processed yet: three-way merge with the last
   agreed text (`merge3`); a true conflict keeps the disk version in the file, writes the other one to

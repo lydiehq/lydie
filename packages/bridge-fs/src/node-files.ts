@@ -29,7 +29,8 @@ type PlatformPath = typeof path.posix;
 // simulate a crash at the worst moment. Paths are absolute.
 export type WriteHooks = { beforeRename?(temp: string, target: string): void | Promise<void> };
 
-export type NodeVaultFilesOptions = { hooks?: WriteHooks };
+// `makeRoot`: a folder of our own, made with its first file. A person's is not (see `rootIsThere`).
+export type NodeVaultFilesOptions = { hooks?: WriteHooks; makeRoot?: boolean };
 
 // `root`: the folder's absolute (real) path.
 export function nodeVaultFiles(root: string, options: NodeVaultFilesOptions = {}): VaultFiles {
@@ -45,6 +46,11 @@ export function nodeVaultFiles(root: string, options: NodeVaultFilesOptions = {}
       if (isMissing(error)) return root;
       throw error;
     }
+  };
+  // Missing parents are made, but never the folder itself: gone with its disk, or moved, it would
+  // come back holding one file, and every other note would read as deleted.
+  const rootIsThere = async () => {
+    if (!options.makeRoot) await stat(root);
   };
   return {
     platform: process.platform,
@@ -91,12 +97,16 @@ export function nodeVaultFiles(root: string, options: NodeVaultFilesOptions = {}
         throw error;
       }
     },
-    write: (path, data) => atomicWrite(abs(path), data, options.hooks),
+    async write(path, data) {
+      await rootIsThere();
+      return atomicWrite(abs(path), data, options.hooks);
+    },
     replace: (path, data) => atomicReplace(abs(path), data, options.hooks),
     move: (from, to) => move(abs(from), abs(to)),
     remove: (path, removeOptions) => remove(abs(path), removeOptions),
     removeIfEmpty: (dir) => removeIfEmpty(abs(dir)),
     async mkdir(path) {
+      await rootIsThere();
       await mkdir(abs(path), { recursive: true });
     },
     contains: async (path, containsOptions) =>

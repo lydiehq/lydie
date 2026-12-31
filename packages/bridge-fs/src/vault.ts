@@ -154,7 +154,7 @@ export async function openVault(options: OpenVaultOptions): Promise<Vault> {
       await mkdir(dirname(databasePath), { recursive: true });
       return openNodeStore({ path: databasePath, ...options.store });
     },
-    versionFiles: nodeVaultFiles(`${kept}.versions`),
+    versionFiles: nodeVaultFiles(`${kept}.versions`, { makeRoot: true }),
     device: deviceFile(`${kept}.device.json`),
     git: options.files
       ? null
