@@ -122,7 +122,7 @@ describe("status model", () => {
   });
 
   test("maps onto the plugin API's BackendStatus", () => {
-    expect(toBackendStatus(deriveStatus({ ...facts, session: "expired" }))).toEqual({
+    expect(toBackendStatus(deriveStatus({ ...facts, session: "expired" }), [])).toEqual({
       sync: "error",
       pendingOperations: 0,
       pendingUploads: 0,
@@ -130,8 +130,9 @@ describe("status model", () => {
       lastSyncedAt: "2026-11-13T00:00:00.000Z",
       error: "auth-expired",
       awaitingFirstSync: false,
+      rejected: [],
     });
-    expect(toBackendStatus(deriveStatus(facts)).sync).toBe("synced");
+    expect(toBackendStatus(deriveStatus(facts), []).sync).toBe("synced");
   });
 
   test("awaits the first sync until PowerSync completes one after the engine opened", () => {

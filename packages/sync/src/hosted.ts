@@ -291,7 +291,8 @@ export async function createHostedBackendParts<R>(
     }
   });
 
-  let backend = toBackendStatus(sync.status.get());
+  const readBackend = () => toBackendStatus(sync.status.get(), sync.rejected.get());
+  let backend = readBackend();
   return {
     scope: options.scope,
     workspaceId: options.scope.workspaceId,
@@ -306,11 +307,17 @@ export async function createHostedBackendParts<R>(
     status: sync.status,
     backendStatus: {
       get() {
-        const next = toBackendStatus(sync.status.get());
+        const next = readBackend();
         if (JSON.stringify(next) !== JSON.stringify(backend)) backend = next;
         return backend;
       },
-      subscribe: (listener) => sync.status.subscribe(() => listener()),
+      subscribe(listener) {
+        const offs = [
+          sync.status.subscribe(() => listener()),
+          sync.rejected.subscribe(() => listener()),
+        ];
+        return () => offs.forEach((off) => off());
+      },
     },
     needsReopen,
     async start() {

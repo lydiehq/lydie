@@ -84,9 +84,13 @@ export type BackendStatusShape = {
   lastSyncedAt: string | null;
   error: string | null;
   awaitingFirstSync: boolean;
+  rejected: Pick<RejectedChange, "operationId" | "operation" | "reason" | "rejectedAt">[];
 };
 
-export function toBackendStatus(status: SyncStatus): BackendStatusShape {
+export function toBackendStatus(
+  status: SyncStatus,
+  rejected: readonly RejectedChange[],
+): BackendStatusShape {
   const sync =
     status.state === "signed-out" || status.state === "auth-expired" ? "error" : status.state;
   return {
@@ -97,6 +101,13 @@ export function toBackendStatus(status: SyncStatus): BackendStatusShape {
     lastSyncedAt: status.lastSyncedAt,
     error: sync === "error" && status.state !== "error" ? status.state : status.error,
     awaitingFirstSync: status.awaitingFirstSync,
+    // Without what was written, which can be a whole page.
+    rejected: rejected.map(({ operationId, operation, reason, rejectedAt }) => ({
+      operationId,
+      operation,
+      reason,
+      rejectedAt,
+    })),
   };
 }
 
