@@ -156,6 +156,28 @@ async function openInNewTab(page: Page, title: string) {
   await page.getByRole("menuitem", { name: "Open in new tab" }).click();
 }
 
+test("a tab can still undo after nine others were shown", async () => {
+  for (let n = 1; n <= 9; n++) await createDoc(page, `Other ${n}`);
+  await createDoc(page, "Draft", "first");
+  await untilSaved(page, "Draft", "first");
+  // What is typed half a second later is undone by itself.
+  await page.waitForTimeout(600);
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("second");
+  await untilSaved(page, "Draft", "first\n\nsecond");
+  // Eight stay mounted.
+  for (let n = 1; n <= 9; n++) {
+    await openInNewTab(page, `Other ${n}`);
+    await until(async () => (await tabs(page).count()) === n + 1, 5000, "its tab");
+  }
+  await tabs(page).nth(0).click();
+  const second = activeEditor(page).getByText("second");
+  await second.click();
+  await page.keyboard.press(`${MOD}+z`);
+  await until(async () => (await second.count()) === 0, 5000, "undone");
+  expect(await activeEditor(page).textContent()).toContain("first");
+});
+
 describe("code blocks", () => {
   test("the language is picked from a searchable list, by keyboard", async () => {
     await createDoc(page, "Snippets", "```js ");
