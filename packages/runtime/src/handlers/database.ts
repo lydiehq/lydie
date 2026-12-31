@@ -2791,7 +2791,9 @@ async function replaceInRules(
       // Without a deleted option a relation's limited choices would let more pages in.
       const limit = relation?.filter ?? null;
       const kept = to !== null && relation?.databaseId === p.databaseId ? filter(limit) : limit;
-      if (kept === limit && !actions?.some((action, i) => action !== button?.actions[i])) continue;
+      // By the button's own list: an action with nothing left to do is gone from the new one.
+      const changes = button?.actions.some((action, i) => action !== actions?.[i]) ?? false;
+      if (kept === limit && !changes) continue;
       await whereAllowed(ctx, async () => {
         const config = {
           ...other.config,

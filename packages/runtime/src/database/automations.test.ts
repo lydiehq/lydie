@@ -343,6 +343,32 @@ describe("automations", () => {
     expect(stored()).toEqual(before);
   });
 
+  it("does not make a deleted option again with the last thing a button does", async () => {
+    const ctx = setup();
+    const w = await workspace(ctx);
+    const button = await ctx.ops.database.addProperty({
+      databaseId: w.db,
+      name: "Finish",
+      type: "button",
+      config: {
+        button: {
+          actions: [
+            { type: "setValues", values: { Points: 1 } },
+            { type: "setValues", values: { Status: "Done" } },
+          ],
+        },
+      },
+    });
+    const status = () => ctx.ports.state.properties.get(w.status.id)!.config.options!;
+    const option = status().find((o) => o.name === "Done")!;
+    await ctx.ops.database.deleteOption({ propertyId: w.status.id, optionId: option.id });
+    expect(ctx.ports.state.properties.get(button.id)!.config.button!.actions).toEqual([
+      { type: "setValues", values: { [w.points.id]: 1 } },
+    ]);
+    await ctx.ops.database.pressButton({ rowId: w.write.id, propertyId: button.id });
+    expect(status().map((o) => o.name)).not.toContain("Done");
+  });
+
   it("follows an option renamed or deleted wherever a rule sets it, and undoes that", async () => {
     const ctx = setup();
     const w = await workspace(ctx);
