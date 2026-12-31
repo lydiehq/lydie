@@ -150,8 +150,14 @@ async function closePopover() {
   const dialogs = page.getByRole("dialog");
   const count = await dialogs.count();
   if (count === 0) return;
-  await dialogs.last().focus();
-  await page.keyboard.press("Escape");
+  // In one go: half a second after it opens, react-aria blurs a dialog that has the focus itself and
+  // focuses it again (for VoiceOver), and a key pressed in between goes to the page.
+  await dialogs.last().evaluate((dialog: HTMLElement) => {
+    dialog.focus();
+    const escape = { key: "Escape", code: "Escape", bubbles: true, cancelable: true };
+    dialog.dispatchEvent(new KeyboardEvent("keydown", escape));
+    dialog.dispatchEvent(new KeyboardEvent("keyup", escape));
+  });
   await until(async () => (await dialogs.count()) < count, 3000, "popover closed");
 }
 
@@ -1611,7 +1617,17 @@ describe("options of a select", () => {
     );
     await page.keyboard.press("Enter");
     await inOrder(id, "Priority", ["Low", "High", "Medium"]);
-    await closePopover();
+    // First now, it cannot go further up: its name has the focus, and Escape closes the menu.
+    await until(
+      () =>
+        row("Low")
+          .getByRole("textbox")
+          .evaluate((el) => el === document.activeElement),
+      3000,
+      "the name of Low has the focus",
+    );
+    await page.keyboard.press("Escape");
+    await until(async () => (await menu.count()) === 0, 3000, "menu closed by Escape");
     await undo();
     await undo();
     await inOrder(id, "Priority", ["High", "Medium", "Low"]);
