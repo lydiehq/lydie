@@ -134,7 +134,8 @@ function push(runs: Run[], run: Run) {
   else runs.push(run);
 }
 
-// `tr.addMark` or `tr.removeMark` over the ranges, which are in order.
+// `tr.addMark` or `tr.removeMark` over the ranges, which are in order. A formula, which holds text to edit, takes no
+// mark, as in ProseMirror; one it has (it was put in bold text) goes with the text's.
 export function setMark(
   tr: Transaction,
   ranges: readonly { from: number; to: number }[],
@@ -145,8 +146,7 @@ export function setMark(
   const runs: Run[] = [];
   for (const { from, to } of ranges)
     tr.doc.nodesBetween(from, to, (node, pos, parent) => {
-      // As ProseMirror: a formula, which holds text to edit, keeps its own.
-      if (!node.isInline || !node.isAtom) return;
+      if (!node.isInline || (isOn && !node.isAtom)) return;
       const { marks } = node;
       let after: readonly Mark[] = marks;
       if (!isOn) after = marks.filter((held) => held.type !== type);

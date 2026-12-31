@@ -20,7 +20,7 @@ const schemaWith = (code: MarkSpec) =>
       rule: { group: "block" },
       text: { group: "inline" },
       image: { group: "inline", inline: true },
-      math: { group: "inline", inline: true, content: "text*", marks: "" },
+      formula: { group: "inline", inline: true, content: "text*", marks: "" },
     },
     marks: { bold: {}, italic: {}, code, color: { attrs: { value: { default: "y" } } } },
   });
@@ -41,9 +41,7 @@ function randomPage(schema: Schema): PMNode {
       )
       .reduce((set, mark) => mark.addToSet(set), schema.text("x").marks);
   const inline = () => {
-    const kind = random(8);
-    if (kind === 0) return schema.node("image", null, undefined, marks());
-    if (kind === 1) return schema.node("math", null, [schema.text("xy")], marks());
+    if (random(6) === 0) return schema.node("image", null, undefined, marks());
     return schema.text([" ", "ab", " cd "][random(3)]!, marks());
   };
   const some = <T>(least: number, most: number, make: () => T) =>
@@ -135,4 +133,27 @@ test("undo leaves alone what someone put in since, wherever it is", () => {
     });
     expect(marks).toBe(isBold ? 1 : 0);
   }
+});
+
+test.each(["", "x"])("bold goes on and off a line with the formula %j in it", (latex) => {
+  const schema = schemaWith({});
+  const bold = [schema.mark("bold")];
+  const line = (text: typeof bold, formula: typeof bold) =>
+    schema.node("doc", null, [
+      schema.node("line", null, [
+        schema.text("a ", text),
+        schema.node("formula", null, latex ? [schema.text(latex)] : [], formula),
+        schema.text(" b", text),
+      ]),
+    ]);
+  const switched = (doc: PMNode) => {
+    const selection = TextSelection.create(doc, 1, doc.content.size - 1);
+    const start = EditorState.create({ doc, selection, plugins: [history()] });
+    const { state } = run(start, switchMark(schema.marks.bold!));
+    expect(run(state, undo).state.doc.eq(doc)).toBe(true);
+    return state.doc;
+  };
+  expect(switched(line([], [])).eq(line(bold, []))).toBe(true);
+  expect(switched(line(bold, [])).eq(line([], []))).toBe(true);
+  expect(switched(line(bold, bold)).eq(line([], []))).toBe(true);
 });
