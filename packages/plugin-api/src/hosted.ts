@@ -273,6 +273,8 @@ export type CollabDocState = {
   level: string | null;
   // Local changes the server has not acknowledged.
   unsyncedChanges: number;
+  // This device has changes the server never took, also from before a restart.
+  unsent: boolean;
   // Why the document is unavailable (e.g. "forbidden" after access was removed, "not_found").
   reason: string | null;
   lastSyncedAt: string | null;
@@ -293,6 +295,8 @@ export type CollabSession = {
   readonly body: Promise<void>;
   // Whether the page says anything (words, an image, an embed), as it is written.
   readonly hasText: Observable<boolean>;
+  // Its words, one paragraph per block.
+  text(): string;
   release(): void;
 };
 

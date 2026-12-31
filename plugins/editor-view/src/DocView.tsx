@@ -667,12 +667,24 @@ function DocEditor({
   };
 
   if (binding?.unavailable) {
+    const { session, isCutOff } = binding;
     return (
       <EmptyState
         className="h-full"
         title="You no longer have access to this page"
         illustration={<NoAccessIllustration />}
-        description="Someone removed your access, or the page was deleted."
+        description={
+          isCutOff
+            ? "Someone removed your access, or the page was deleted. What you wrote last was not sent: it is only on this device."
+            : "Someone removed your access, or the page was deleted."
+        }
+        action={
+          isCutOff ? (
+            <Button onPress={() => void navigator.clipboard.writeText(session.text())}>
+              Copy the text
+            </Button>
+          ) : undefined
+        }
       />
     );
   }
@@ -709,7 +721,11 @@ function DocEditor({
       <div className={collection ? "flex w-max min-w-full shrink-0 grow flex-col" : "contents"}>
         <div className={collection ? `${DOCUMENT_PINNED_X} shrink-0` : "contents"}>
           {binding?.readOnly && (
-            <StatusBanner kind="info">You can view this page but not edit it.</StatusBanner>
+            <StatusBanner kind="info">
+              You can view this page but not edit it.
+              {binding.isCutOff &&
+                " What you wrote last was not sent: only you see it, on this device."}
+            </StatusBanner>
           )}
           {isUnsent && (
             <StatusBanner kind="info">

@@ -303,3 +303,32 @@ test("a collection's first rows are fetched before its page opens, as its view t
   // All of them: the page is fetched ahead once more as it opens, before the table asks.
   for (const params of asked) expect(ahead).toContainEqual(params);
 }, 30_000);
+
+test("text that was not sent when access to its page went is offered, not passed over", async () => {
+  // Happy DOM reports an animation that ends early (the page's drawing) as an unhandled error.
+  const { animate } = Element.prototype;
+  Reflect.deleteProperty(Element.prototype, "animate");
+  cleanup.push(async () => void Object.assign(Element.prototype, { animate }));
+  const page = await openWindow();
+  const { markdownToYjs } = await import("./to-yjs.ts");
+  const doc = await page.backend.ops.doc.create({ workspaceId: WS, title: "Theirs" });
+  await page.persistence.append(doc.id, markdownToYjs("What I wrote on the train"));
+  await page.persistence.setDirty(doc.id, true);
+  await page.act(async () => page.host.app.openDoc(doc.id));
+  await page.until(() => page.container.textContent!.includes("on the train"));
+
+  const server = await startTestCollabServer();
+  cleanup.unshift(() => server.stop());
+  server.setAccess("ada", doc.id, "none");
+  page.connect(server.url);
+  await page.until(() => page.container.textContent!.includes("You no longer have access"));
+  expect(page.container.textContent).toContain("What you wrote last was not sent");
+  const copied: string[] = [];
+  const { clipboard } = navigator;
+  clipboard.writeText = async (text) => void copied.push(text);
+  const button = [...page.container.querySelectorAll("button")].find(
+    (b) => b.textContent === "Copy the text",
+  )!;
+  await page.act(async () => button.click());
+  expect(copied).toEqual(["What I wrote on the train"]);
+}, 30_000);

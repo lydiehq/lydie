@@ -7,6 +7,7 @@ import type { BackoffOptions } from "../backoff.ts";
 import { requireSecure } from "../connector.ts";
 import { isApiError, messageOf } from "../http.ts";
 import type { ApiClient } from "../http.ts";
+import { wordsOf } from "../pages/text.ts";
 import { createObservable, jsonEqual } from "../types.ts";
 import type { AppLifecycle, Observable } from "../types.ts";
 import { yjsListener } from "../yjs-listener.ts";
@@ -71,6 +72,8 @@ export type CollabDocument = {
   readonly body: Promise<void>;
   // Whether the page says anything (words, an image, an embed), as it is written.
   readonly hasText: Observable<boolean>;
+  // Its words, one paragraph per block.
+  text(): string;
   // Resolves when the server has every local change (status "synced"); rejects when the document
   // becomes unavailable or the timeout passes.
   whenSynced(timeoutMs?: number): Promise<void>;
@@ -855,6 +858,7 @@ export function createCollab(options: CollabOptions): Collab {
       hasBody: () => entry.hasBody,
       body: entry.body,
       hasText: textIn(entry.ydoc),
+      text: () => wordsOf(entry.ydoc),
       whenSynced: (timeoutMs) => whenSynced(entry, timeoutMs),
       release() {
         if (released) return;
