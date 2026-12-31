@@ -37,6 +37,8 @@ export type CollabBinding = {
   hasBody: boolean;
   // The page takes no changes, and has some of this person's that were never sent.
   isCutOff: boolean;
+  // `CollabDocState.isUnsafe`.
+  isUnsafe: boolean;
 };
 
 // The collaborative body of a document in a hosted window: `null` where bodies are not collaborative
@@ -82,10 +84,11 @@ export function useCollabDocument(documentId: string | null): CollabBinding | "l
     (s) => s.unsent && (s.readOnly || s.status === "unavailable"),
     false,
   );
+  const isUnsafe = useSelected(state, (s) => s.isUnsafe, false);
   if (!collab || !documentId) return null;
   if (!session || !session.loaded || session.session.id !== documentId) return "loading";
   const { hasBody } = session;
-  return { session: session.session, readOnly, unavailable, level, hasBody, isCutOff };
+  return { session: session.session, readOnly, unavailable, level, hasBody, isCutOff, isUnsafe };
 }
 
 // One value read from an observable, re-rendering only when it changes (keep it a primitive).

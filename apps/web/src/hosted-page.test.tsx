@@ -332,3 +332,26 @@ test("text that was not sent when access to its page went is offered, not passed
   await page.act(async () => button.click());
   expect(copied).toEqual(["What I wrote on the train"]);
 }, 30_000);
+
+test("a page being written in says when neither the device nor the server has the text", async () => {
+  const page = await openWindow();
+  const doc = await page.backend.ops.doc.create({ workspaceId: WS, title: "Diary" });
+  await page.act(async () => page.host.app.openDoc(doc.id));
+  const editable = '[data-doc-content][contenteditable="true"]';
+  await page.until(() => page.container.querySelector(editable) !== null);
+  expect(page.container.textContent).not.toContain("cannot be saved on this device");
+
+  const { append, replace, setDirty } = page.persistence;
+  const refuse = async () => {
+    throw new Error("database or disk is full");
+  };
+  Object.assign(page.persistence, { append: refuse, replace: refuse, setDirty: refuse });
+  const session = page.host.app.services!.collab!.open(doc.id);
+  cleanup.push(async () => session.release());
+  const { applyUpdate } = await import("yjs");
+  const { markdownToYjs } = await import("./to-yjs.ts");
+  applyUpdate(session.ydoc as Parameters<typeof applyUpdate>[0], markdownToYjs("Dear diary"));
+  await page.until(() => page.container.textContent!.includes("cannot be saved on this device"));
+  Object.assign(page.persistence, { append, replace, setDirty });
+  await page.until(() => !page.container.textContent!.includes("cannot be saved on this device"));
+}, 30_000);

@@ -51,6 +51,9 @@ export type CollabDocState = {
   // Unavailable while it had local changes the server never took. The copy on this device is kept
   // for them, and tried again when the document is next opened or pushed, until `discard`.
   keptUnsent: boolean;
+  // This device cannot store what was typed, and the server does not have it: it is only in memory.
+  // It is tried again until it succeeds.
+  isUnsafe: boolean;
 };
 
 export type CollabUser = { name: string; color: string };
@@ -192,6 +195,9 @@ type Token = { url: string; token: string; expiresAt: number };
 
 // Taking the mark "unsent" off waits for this long without typing: it was put back at the next letter.
 const SENT_MARK_MS = 2_000;
+
+// Writes in a row that fail before it is said: one may fail for reasons that pass at once.
+const UNSAFE_AFTER = 3;
 
 // How long `close` keeps trying to write text that is nowhere else.
 const CLOSE_GRACE_MS = 5_000;
@@ -448,6 +454,7 @@ export function createCollab(options: CollabOptions): Collab {
       ...patch,
       status: displayStatus(entry),
       unsent: entry.dirty,
+      isUnsafe: entry.dirty && entry.behind && entry.failedWrites >= UNSAFE_AFTER,
     };
     if (entry.lifecycle === "open") {
       current.unsyncedChanges = entry.provider?.unsyncedChanges ?? current.unsyncedChanges;
@@ -502,6 +509,7 @@ export function createCollab(options: CollabOptions): Collab {
           await mark(entry);
         }
         entry.failedWrites = 0;
+        refresh(entry);
       } catch {
         writeFailed(entry);
       }
@@ -547,6 +555,7 @@ export function createCollab(options: CollabOptions): Collab {
     entry.behind ||= isText;
     if (entry.lifecycle === "closing") return;
     const delay = backoffDelay(entry.failedWrites++, { baseMs: flushMs, maxMs: 10_000 });
+    refresh(entry);
     entry.flushTimer ??= setTimeout(() => flush(entry, true), delay);
   }
 
@@ -697,6 +706,7 @@ export function createCollab(options: CollabOptions): Collab {
         reason: null,
         lastSyncedAt: null,
         keptUnsent: false,
+        isUnsafe: false,
         unsent: false,
       },
       jsonEqual,

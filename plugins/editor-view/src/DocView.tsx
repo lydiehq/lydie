@@ -727,6 +727,12 @@ function DocEditor({
                 " What you wrote last was not sent: only you see it, on this device."}
             </StatusBanner>
           )}
+          {binding?.isUnsafe && (
+            <StatusBanner kind="error">
+              What you write here cannot be saved on this device, which may be out of storage space.
+              Keep this page open until you are online.
+            </StatusBanner>
+          )}
           {isUnsent && (
             <StatusBanner kind="info">
               This page is still on its way to Lydie Cloud. You can edit it once it is there.

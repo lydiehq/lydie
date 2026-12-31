@@ -275,6 +275,8 @@ export type CollabDocState = {
   unsyncedChanges: number;
   // This device has changes the server never took, also from before a restart.
   unsent: boolean;
+  // This device cannot store what was typed, and the server does not have it.
+  isUnsafe: boolean;
   // Why the document is unavailable (e.g. "forbidden" after access was removed, "not_found").
   reason: string | null;
   lastSyncedAt: string | null;

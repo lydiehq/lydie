@@ -416,6 +416,34 @@ describe("collab provider", () => {
     return { persistence, full, disk, stored };
   }
 
+  test("typing that the disk does not take is said to be unsafe, until the disk takes it", async () => {
+    const { full, disk, stored } = fullDisk();
+    const collab = createCollab({
+      token: () => new Promise(() => {}),
+      persistence: full,
+      flushMs: 5,
+    });
+    cleanups.push(() => collab.close());
+    const doc = collab.open("page");
+    await doc.loaded;
+    expect(doc.state.get().isUnsafe).toBe(false);
+    doc.ydoc.getText("body").insert(0, "typed");
+    await waitFor(() => doc.state.get().isUnsafe, { what: "it to be said" });
+    disk.isFull = false;
+    await waitFor(() => !doc.state.get().isUnsafe, { what: "it to be over" });
+    expect(await stored("page")).toBe("typed");
+  });
+
+  test("typing that the server has is not unsafe, whatever the disk does", async () => {
+    const s = await server();
+    const { full, disk } = fullDisk();
+    const doc = client(s, "alice", full).open("page");
+    await waitFor(() => status(doc) === "synced");
+    doc.ydoc.getText("body").insert(0, "typed");
+    await waitFor(() => disk.refused >= 6 && !doc.state.get().unsent, { what: "refused writes" });
+    expect(doc.state.get().isUnsafe).toBe(false);
+  });
+
   // simulation/found/text-lost-when-the-last-write-fails.json
   test("text whose last write failed as its page closed is stored once the disk takes it", async () => {
     const { persistence, full, disk, stored } = fullDisk();
