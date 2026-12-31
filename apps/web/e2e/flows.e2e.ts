@@ -956,6 +956,37 @@ describe("settings", () => {
 });
 
 describe("storage", () => {
+  test("the tree with nothing expanded is the top level, asked once and watched", async () => {
+    await createDoc(page, "Garden");
+    const read = await page.evaluate(async () => {
+      const { backend } = (window as any).__lydie.host;
+      const { workspaceId } = backend.info;
+      const all: any[] = await backend.query("doc.tree", { workspaceId });
+      const garden = all.find((entry) => entry.title === "Garden");
+      await backend.ops.doc.create({ workspaceId, parentId: garden.id, title: "Shed" });
+      const input = { workspaceId, expanded: [] };
+      const handle = backend.live("doc.tree", input);
+      const watched = await new Promise<any[]>((resolve) => {
+        const look = () => {
+          const { data, isLoading } = handle.getSnapshot();
+          if (!isLoading) resolve(data);
+        };
+        handle.subscribe(look);
+        look();
+      });
+      const titles = (entries: any[]) => entries.map((entry) => entry.title);
+      return {
+        asked: titles(await backend.query("doc.tree", input)),
+        watched: titles(watched),
+        open: titles(await backend.query("doc.tree", { workspaceId, expanded: [garden.id] })),
+      };
+    });
+    expect(read.asked).toContain("Garden");
+    expect(read.asked).not.toContain("Shed");
+    expect(read.watched).toEqual(read.asked);
+    expect(read.open).toContain("Shed");
+  });
+
   test("two pages of the app at once share one database, or hand it over cleanly", async () => {
     const second = await context.newPage();
     const secondErrors = watchErrors(second);
