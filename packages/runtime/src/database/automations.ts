@@ -215,10 +215,15 @@ export async function resolveActions(
   return out;
 }
 
-function resolveTrigger(trigger: AutomationTrigger, properties: readonly Prop[]) {
+function resolveTrigger(
+  { trigger, enabled }: AutomationInput,
+  properties: readonly Prop[],
+): AutomationTrigger {
   if (trigger.type === "pageAdded") return trigger;
   const p = propertyFinder(properties)(trigger.propertyId);
   if (typeof p === "string") return { ...trigger, propertyId: p };
+  // One that is off may wait for what its property can no longer be (its type changed).
+  if (enabled === false) return { ...trigger, propertyId: p.id };
   if (!isStoredType(p.type))
     fail(`${p.name} (${p.type}) is computed: it does not change by itself`);
   if (trigger.to && !operatorsFor(p.type).includes(trigger.to.op)) {
@@ -244,7 +249,7 @@ export async function resolveAutomations(
         id: a.id,
         name: a.name,
         enabled: a.enabled ?? true,
-        trigger: resolveTrigger(a.trigger, properties),
+        trigger: resolveTrigger(a, properties),
         actions: await resolveActions(a.actions, properties, load),
       });
     } catch (error) {

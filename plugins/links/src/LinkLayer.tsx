@@ -9,6 +9,7 @@ import {
   prefetchDoc,
   PREVIEW_CLOSE_DELAY,
   PREVIEW_OPEN_DELAY,
+  targetKey,
   useApp,
   useBackend,
   useQuery,
@@ -42,7 +43,7 @@ import {
 import { LinkEditor } from "./LinkEditor.tsx";
 import { createNoteFor, follow } from "./open.ts";
 import type { FollowTarget } from "./open.ts";
-import { headingMatches, hrefToTarget, isExternalHref, linkKey, pageOfAppUrl } from "./targets.ts";
+import { headingMatches, hrefToTarget, isExternalHref, pageOfAppUrl } from "./targets.ts";
 
 export function followTargetOf(hit: LinkHit): FollowTarget {
   if (hit.kind === "wiki") return hit.attrs;
@@ -111,12 +112,12 @@ function LinkTargets({ editor, docId }: EditorOverlayProps) {
     for (const { target, sourceProperty, syntax, targetRef } of links.data) {
       if (sourceProperty != null) continue;
       if (target === null) {
-        unresolved.add(linkKey(targetRef));
+        unresolved.add(targetKey(targetRef));
         continue;
       }
       if (syntax !== "wikilink") continue;
       const icon = pageIconOf({ [PAGE_ICON_KEY]: target.icon });
-      if (icon) icons.set(linkKey(targetRef), icon);
+      if (icon) icons.set(targetKey(targetRef), icon);
     }
     store.setTargets({ unresolved, icons });
   }, [links.data, store]);

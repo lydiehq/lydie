@@ -7,6 +7,7 @@ import {
   isPersonsOwn,
   isStoredType,
   isUuid,
+  linkKey,
   localTime,
   LydieError,
   NO_KEY,
@@ -23,6 +24,7 @@ import {
   ViewConfig,
 } from "@lydie/contract";
 import type {
+  Automation,
   AutomationAction,
   AutomationTrigger,
   Color,
@@ -80,7 +82,6 @@ import { placeKey } from "../position.ts";
 import { relationKeysIn } from "../property-links.ts";
 import { relinkRelations, renameLinkProperty } from "../relation-links.ts";
 import type { Handlers, MutationContext, QueryContext } from "../runtime.ts";
-import { linkKey } from "../text.ts";
 import { relinkProperties, requireDoc, requireLive, unsupported, withTargets } from "./doc.ts";
 
 type Tx = DbRead | DbTx;
@@ -1221,10 +1222,17 @@ async function changePropertyType(
     },
     { rewrite: info },
   );
-  // An undo puts the filters back itself.
+  // An undo puts the filters and automations back itself.
   if (!input.exact && !restoring) {
     const filter = (node: FilterNode | null) =>
       retypeInFilter(node, { id: p.id, from: p.type, to: input.type });
+    // One whose trigger no longer fits is off, not without its condition: that would run on every change.
+    await rewriteAutomations(ctx, await store.get(p.databaseId), (a) => {
+      const waits = a.trigger.type === "valueChanged" && a.trigger.propertyId === p.id;
+      const trigger =
+        waits && !isStoredType(input.type) ? null : rewriteTrigger(a.trigger, p, filter);
+      return trigger ? { ...a, trigger } : { ...a, enabled: false };
+    });
     await rewriteViewSettings(ctx, p, {
       filter,
       view: (config) => {
@@ -2674,7 +2682,7 @@ async function replaceOption(
   const filter = (node: FilterNode | null) =>
     to === null ? removeOptionInFilter(node, p, from) : renameOptionInFilter(node, p.id, from, to);
   await replaceInLayouts(ctx, p, from, to);
-  await replaceInAutomations(ctx, p, from, to, filter);
+  await replaceInRules(ctx, p, from, to, filter);
   await rewriteViewSettings(ctx, p, {
     filter,
     view: (config) =>
@@ -2713,42 +2721,96 @@ async function replaceInLayouts(
   changed(ctx, database.workspaceId, database.id, "database");
 }
 
-// Automations name options too ("when Status changes to Done", "set Status to Done"): triggers on the
-// property, and values the actions set on the collection's own pages. A trigger that waits for a
-// deleted option stays as it is, as without its value it would run on every change. Setting one
-// would make the option again: that is taken out, and an automation left with nothing to do is off.
-async function replaceInAutomations(
+// A trigger on a property, with what it waits for rewritten as a filter would be; null when nothing
+// of that is left.
+function rewriteTrigger(
+  trigger: AutomationTrigger,
+  p: DatabaseProperty,
+  filter: (node: FilterNode | null) => FilterNode | null,
+): AutomationTrigger | null {
+  if (trigger.type !== "valueChanged" || trigger.propertyId !== p.id || !trigger.to) return trigger;
+  const condition: FilterNode = { type: "condition", propertyId: p.id, ...trigger.to };
+  const next = filter(condition);
+  if (next === condition) return trigger;
+  return next?.type === "condition" ? { ...trigger, to: { op: next.op, value: next.value } } : null;
+}
+
+// An action after a property's option was renamed or deleted; none when it has nothing left to do.
+function replaceInAction(
+  action: AutomationAction,
+  p: DatabaseProperty,
+  from: string,
+  to: string | null,
+): AutomationAction | [] {
+  const { [p.id]: value, ...others } = action.values ?? {};
+  if (value === undefined) return action;
+  const next = withoutOption(value, from, to);
+  if (next === value) return action;
+  if (next !== null) return { ...action, values: { ...action.values, [p.id]: next } };
+  return action.type === "addPage" || Object.keys(others).length > 0
+    ? { ...action, values: others }
+    : [];
+}
+
+// Automations and buttons name options too ("when Status changes to Done", "set Status to Done"), also
+// those of other collections, whose actions reach these pages. A trigger that waits for a deleted
+// option stays as it is, as without its value it would run on every change. Setting one would make
+// the option again: that is taken out, and an automation left with nothing to do is off.
+async function replaceInRules(
   ctx: MutationContext,
   p: DatabaseProperty,
   from: string,
   to: string | null,
   filter: (node: FilterNode | null) => FilterNode | null,
 ) {
-  const database = await dbs(ctx.tx).get(p.databaseId);
+  const store = dbs(ctx.tx);
+  const rewrite = (actions: readonly AutomationAction[]) =>
+    actions.flatMap((action) => replaceInAction(action, p, from, to));
+  for (const database of await store.list(p.workspaceId)) {
+    await whereAllowed(ctx, () =>
+      rewriteAutomations(ctx, database, (a) => {
+        const trigger = rewriteTrigger(a.trigger, p, filter) ?? a.trigger;
+        const actions = rewrite(a.actions);
+        return actions.length > 0 ? { ...a, trigger, actions } : { ...a, trigger, enabled: false };
+      }),
+    );
+    for (const other of await store.properties(database.id)) {
+      const button = other.config.button;
+      if (!button) continue;
+      const actions = rewrite(button.actions);
+      if (actions.every((action, i) => action === button.actions[i])) continue;
+      await whereAllowed(ctx, async () => {
+        const config = { ...other.config, button: { ...button, actions } };
+        await store.updateProperty(other.id, { config, ...stamp(ctx) });
+        ctx.inverse("database.updateProperty", {
+          id: other.id,
+          config: other.config,
+          exact: true,
+        });
+        changed(ctx, other.workspaceId, other.databaseId, "properties");
+      });
+    }
+  }
+}
+
+// Whoever changes an option may not be allowed to change another collection that names it: that one
+// keeps the old name, and the change is made.
+async function whereAllowed(ctx: MutationContext, write: () => Promise<void>) {
+  try {
+    await (ctx.tx.savepoint ? ctx.tx.savepoint(write) : write());
+  } catch (error) {
+    if (!(error instanceof LydieError) || error.code !== "forbidden") throw error;
+  }
+}
+
+async function rewriteAutomations(
+  ctx: MutationContext,
+  database: Database | null,
+  rewrite: (automation: Automation) => Automation,
+) {
   const automations = database?.config.automations;
   if (!database || !automations?.length) return;
-  const triggerOf = (trigger: AutomationTrigger): AutomationTrigger => {
-    if (trigger.type !== "valueChanged" || trigger.propertyId !== p.id || !trigger.to)
-      return trigger;
-    const condition: FilterNode = { type: "condition", propertyId: p.id, ...trigger.to };
-    const next = filter(condition);
-    if (next === condition || next?.type !== "condition") return trigger;
-    return { ...trigger, to: { op: next.op, value: next.value } };
-  };
-  const actionOf = (action: AutomationAction): AutomationAction | [] => {
-    if (action.type !== "setValues" || (action.on && action.on !== "page")) return action;
-    const { [p.id]: value, ...others } = action.values;
-    if (value === undefined) return action;
-    const next = withoutOption(value, from, to);
-    if (next === value) return action;
-    if (next !== null) return { ...action, values: { ...action.values, [p.id]: next } };
-    return Object.keys(others).length > 0 ? { ...action, values: others } : [];
-  };
-  const next = automations.map((a) => {
-    const trigger = triggerOf(a.trigger);
-    const actions = a.actions.flatMap(actionOf);
-    return actions.length > 0 ? { ...a, trigger, actions } : { ...a, trigger, enabled: false };
-  });
+  const next = automations.map(rewrite);
   if (JSON.stringify(next) === JSON.stringify(automations)) return;
   await dbs(ctx.tx).update(database.id, {
     config: { ...database.config, automations: next },

@@ -8,12 +8,12 @@ import type { OpenMode } from "@lydie/plugin-api";
 import {
   activeSorts,
   canGroupBy,
-  groupLabel,
   moveGroup,
   OPTION_COLORS,
   optionFor,
   showGroup,
   useDatabaseView,
+  useGroupLabel,
   visibleColumns,
   withOrder,
 } from "@lydie/plugin-api/databases";
@@ -119,6 +119,7 @@ export function BoardView({ maxHeight }: { maxHeight?: number | undefined }) {
   const { definition, view, params, updateView } = useViewContext();
   const page = usePageScroll();
   const rowMenu = useRowMenu();
+  const groupLabel = useGroupLabel();
   const groupBy = view.config.groupBy;
   const shape = useDatabaseView(groupBy ? { ...params, window: { offset: 0, limit: 0 } } : null);
   // Every column in order: hidden for being empty, one still belongs in a manual order made from

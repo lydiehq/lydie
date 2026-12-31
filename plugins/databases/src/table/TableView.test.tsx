@@ -81,6 +81,7 @@ afterEach(() => {
 function setup(
   write: () => Promise<void>,
   loaded: (window?: { offset: number; limit: number }) => DatabaseViewItem[] = windowOf,
+  read: typeof loaded = windowOf,
 ) {
   const executed: string[] = [];
   const inputs: unknown[] = [];
@@ -96,7 +97,7 @@ function setup(
       inputs.push(input);
     },
     query: async (_: string, params: { window: { offset: number; limit: number } }) =>
-      windowOf(params.window),
+      read(params.window),
     live: (name: string, params: { window?: { offset: number; limit: number } }) => {
       const key = JSON.stringify([name, params]);
       if (handles.has(key)) return handles.get(key);
@@ -181,6 +182,30 @@ test("cutting more cells than are loaded clears them only once they are on the c
   cleanup();
   const { executed } = await cutAll(() => Promise.resolve());
   await waitFor(() => expect(executed).toEqual(["database.setValues"]));
+});
+
+test("a cut clears the pages it copied, also when others took their places meanwhile", async () => {
+  let reordered = false;
+  const { inputs } = setup(
+    async () => {
+      reordered = true;
+    },
+    windowOf,
+    (window) => windowOf(window).map((item, i) => (reordered && i === 0 ? other : item)),
+  );
+  const added = { ...row(0), id: "added" };
+  const other: DatabaseViewItem = { kind: "row", key: added.id, row: added };
+  await act(async () => {});
+  const grid = screen.getByRole("grid");
+  grid.focus();
+  await act(async () => fireEvent.keyDown(grid, { key: "ArrowDown" }));
+  await act(async () => fireEvent.keyDown(grid, { key: "a", metaKey: true, shiftKey: true }));
+  await act(async () => fireEvent.cut(grid));
+  await waitFor(() => expect(inputs).toHaveLength(1));
+  const { updates } = inputs[0] as { updates: { rowId: string }[] };
+  expect(updates.map(({ rowId }) => rowId)).toEqual(
+    Array.from({ length: COUNT }, (_, i) => `r${i}`),
+  );
 });
 
 test("a cell edited while the rows reorder is saved on the page it was opened on", async () => {

@@ -1,6 +1,6 @@
 // In-memory implementations of every port, for tests and for code that needs a runtime without a
 // database. Not optimised; fine for a few thousand documents.
-import { actorRef, ownValue, splitUniqueId } from "@lydie/contract";
+import { actorRef, linkKey, ownValue, splitUniqueId } from "@lydie/contract";
 import type {
   Activity,
   AppliedOperation,
@@ -34,7 +34,6 @@ import type {
   Versions,
   WorkspaceRecord,
 } from "../ports.ts";
-import { linkKey } from "../text.ts";
 import { isShortSearch, queryTrigrams, SIMILAR_TITLE, titleSimilarity } from "../trigrams.ts";
 import { createSnapshotVersions } from "../versions.ts";
 import type { VersionRecord, VersionStore } from "../versions.ts";

@@ -5,8 +5,11 @@ import { docPath, ownValue, PageLink, useApp, useBackend, useOps, useTab } from 
 import {
   addDays,
   calendarColumns,
+  dateText,
+  deviceTimeZone,
   gridDays,
   isEmptyValue,
+  isStoredType,
   monthLabel,
   moveDate,
   PropertyValueView,
@@ -88,9 +91,12 @@ export function CalendarView() {
     );
   }
 
+  // A created or updated time is the page's own: nothing on the calendar can set it.
+  const canSetDate = isStoredType(property.type);
+  const timeZone = deviceTimeZone();
   const byDay = new Map<string, { row: ViewRow; start: string; end: string }[]>();
   for (const row of result.rows) {
-    const s = span(ownValue(row.properties, property.key));
+    const s = span(dateText(property.type, rowValue(property, row), timeZone));
     if (!s) continue;
     for (
       let d = s.start < days[0]! ? days[0]! : s.start;
@@ -232,7 +238,7 @@ export function CalendarView() {
               aria-label={day}
               data-day={day}
               onClick={(event) => {
-                if ((event.target as HTMLElement).closest("[data-event]")) return;
+                if (!canSetDate || (event.target as HTMLElement).closest("[data-event]")) return;
                 void ctx
                   .createRow({ values: { [property.id]: day } })
                   .then((id) => ctx.peekRow(id));
@@ -252,19 +258,21 @@ export function CalendarView() {
                 >
                   {Number(day.slice(8))}
                 </span>
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={`New on ${day}`}
-                  onPress={() =>
-                    void ctx
-                      .createRow({ values: { [property.id]: day } })
-                      .then((id) => ctx.peekRow(id))
-                  }
-                  className="text-gray-400 opacity-0 group-hover/day:opacity-100 focus-visible:opacity-100"
-                >
-                  <AddRegular aria-hidden />
-                </Button>
+                {canSetDate && (
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={`New on ${day}`}
+                    onPress={() =>
+                      void ctx
+                        .createRow({ values: { [property.id]: day } })
+                        .then((id) => ctx.peekRow(id))
+                    }
+                    className="text-gray-400 opacity-0 group-hover/day:opacity-100 focus-visible:opacity-100"
+                  >
+                    <AddRegular aria-hidden />
+                  </Button>
+                )}
               </div>
               {events.length > MONTH_LIMIT && mode === "month" && (
                 <Button
@@ -289,7 +297,7 @@ export function CalendarView() {
                     data-event={row.id}
                     data-menu-row={row.id}
                     data-menu-title={row.title}
-                    draggable
+                    draggable={canSetDate}
                     onDragStart={(event) => startDrag(event, row, "move", day)}
                     className={`group/event relative flex flex-col rounded px-1 ${rowMenu.openId === row.id ? "bg-blue-200" : "bg-blue-100"} text-xs text-blue-950 ${start !== end ? (day === start ? "rounded-r-none" : day === end ? "rounded-l-none" : "rounded-none") : ""}`}
                   >

@@ -7,7 +7,6 @@ import {
   formatWikiLink,
   hrefToTarget,
   isExternalHref,
-  linkKey,
   looksLikeUrl,
   openableUrl,
   pageOfAppUrl,
@@ -61,7 +60,6 @@ describe("Markdown hrefs", () => {
     expect(isExternalHref("C:\\notes\\a.md")).toBeFalse();
     expect(looksLikeUrl("example.com/docs")).toBeTrue();
     expect(looksLikeUrl("Meeting notes")).toBeFalse();
-    expect(linkKey("Folder/Ünïcode Note.md")).toBe("ünïcode note");
   });
 
   test("web app links name a page by the id at the end of the URL", () => {

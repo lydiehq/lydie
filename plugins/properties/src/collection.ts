@@ -1,7 +1,7 @@
 // Pure helpers for the collection side of the panel: which frontmatter keys a collection does not
 // list, how one becomes a collection property (same key, inferred type, values untouched), and the
 // catalogue of properties other collections already have.
-import { cutText, isPageOptionKey, userPropertyEntries } from "@lydie/plugin-api";
+import { compareNames, cutText, isPageOptionKey, userPropertyEntries } from "@lydie/plugin-api";
 import type { BackendOps } from "@lydie/plugin-api";
 import { ADDABLE_TYPES, isStoredType, TYPE_LABELS } from "@lydie/plugin-api/databases";
 import type {
@@ -106,7 +106,7 @@ export function suggest(
   if (!q) return [];
   return entries
     .filter((e) => e.name.toLowerCase().startsWith(q))
-    .sort((a, b) => a.name.length - b.name.length || a.collection.localeCompare(b.collection))
+    .sort((a, b) => a.name.length - b.name.length || compareNames(a.collection, b.collection))
     .slice(0, limit);
 }
 

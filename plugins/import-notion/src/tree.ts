@@ -2,6 +2,7 @@
 // the tree they make. The same page, row or database shows up in several places (its own file, a
 // folder of what is inside it, a table that lists it, a CSV), and which of them an export has
 // depends on when and how it was made, so each becomes one node, by Notion's id where there is one.
+import { compareNames } from "@lydie/plugin-api";
 import { newImportId } from "@lydie/plugin-api/import";
 import type { ImportEntry, ImportProgress } from "@lydie/plugin-api/import";
 
@@ -62,8 +63,7 @@ export function stop(signal: AbortSignal) {
 export const isPage = (e: ImportEntry) =>
   extensionOf(e.path) === "html" && notionIdOf(basename(e.path)) !== null;
 
-const byTitle = (a: Node, b: Node) =>
-  a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: "base" });
+const byTitle = (a: Node, b: Node) => compareNames(a.title, b.title);
 
 const push = <K, V>(map: Map<K, V[]>, key: K, value: V) => {
   const list = map.get(key);

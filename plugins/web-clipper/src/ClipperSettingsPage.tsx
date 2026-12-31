@@ -1,4 +1,4 @@
-import { useApp, useBackend, useQuery, useWorkspace } from "@lydie/plugin-api";
+import { compareNames, useApp, useBackend, useQuery, useWorkspace } from "@lydie/plugin-api";
 import type { TransactionOps } from "@lydie/plugin-api";
 import { CAPTURE_FIELDS, TypeIcon, useDatabase } from "@lydie/plugin-api/databases";
 import type { CaptureType, ClipRule, DatabaseProperty } from "@lydie/plugin-api/databases";
@@ -50,7 +50,7 @@ export function ClipperSettingsPage() {
   const { data, isLoading, error } = useQuery("database.list", { workspaceId });
   const collections = data
     .filter((collection) => !isInbox(collection))
-    .sort((a, b) => a.title.localeCompare(b.title));
+    .sort((a, b) => compareNames(a.title, b.title));
   return (
     <SettingsSections>
       <SettingsSection

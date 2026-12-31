@@ -1,6 +1,5 @@
-import { isUuid } from "@lydie/contract";
+import { isUuid, linkKey } from "@lydie/contract";
 
-import { linkKey } from "../../src/text.ts";
 import type { Host, OpenHost } from "../host.ts";
 import { load } from "../host.ts";
 import { createPlayer } from "../play.ts";

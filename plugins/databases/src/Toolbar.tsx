@@ -11,7 +11,6 @@ import {
   chartMeasure,
   COLORS,
   groupChoices,
-  groupLabel,
   heatmapDateProperty,
   MAX_WEEKS,
   measureCandidates,
@@ -22,6 +21,7 @@ import {
   sortable,
   TypeIcon,
   useDatabaseView,
+  useGroupLabel,
   withBucket,
   withColumn,
   withOrder,
@@ -510,6 +510,7 @@ function GroupOrderList({
   listed: readonly ViewGroup[];
   onChange: (value: GroupBy) => void;
 }) {
+  const groupLabel = useGroupLabel();
   const entries = groupChoices(value, property, automatic, listed);
   const order = entries.flatMap(({ key, shown }) => (shown ? [key] : []));
   const [over, setOver] = useDragState<string>();

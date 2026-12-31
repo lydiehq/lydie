@@ -1,6 +1,8 @@
 // Settings navigation without React: grouping and ordering the contributed pages, search, and the
 // `settings/<page>/<path>` URLs that deep-link into them.
 
+import { compareNames } from "@lydie/plugin-api";
+
 export type SectionEntry = { title: string; keywords?: readonly string[] };
 
 export type PageEntry = {
@@ -39,11 +41,11 @@ export function groupPages<P extends Placed>(pages: readonly P[]): PageGroup<P>[
     return index === -1 ? GROUP_ORDER.length : index;
   };
   return [...groups.entries()]
-    .sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
+    .sort(([a], [b]) => rank(a) - rank(b) || compareNames(a, b))
     .map(([title, list]) => ({
       title,
       pages: list.sort(
-        (a, b) => (a.order ?? 100) - (b.order ?? 100) || a.title.localeCompare(b.title),
+        (a, b) => (a.order ?? 100) - (b.order ?? 100) || compareNames(a.title, b.title),
       ),
     }));
 }

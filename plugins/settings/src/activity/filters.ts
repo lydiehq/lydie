@@ -1,4 +1,4 @@
-import { actorRef, cutText, parseActorRef } from "@lydie/plugin-api";
+import { actorRef, compareNames, cutText, parseActorRef } from "@lydie/plugin-api";
 import type { Activity, Actor, Person } from "@lydie/plugin-api";
 
 type ActivityType = Activity["type"];
@@ -158,7 +158,7 @@ export function personOptions(
   for (const actor of seen) add(describeActor(actor, members, local), actorRef(actor));
   const rank = { user: 0, agent: 1, system: 2 } as const;
   return [...options.values()].sort(
-    (a, b) => rank[a.kind] - rank[b.kind] || a.label.localeCompare(b.label),
+    (a, b) => rank[a.kind] - rank[b.kind] || compareNames(a.label, b.label),
   );
 }
 
