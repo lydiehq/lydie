@@ -25,6 +25,7 @@ const change = (own: Partial<StoredChange>): StoredChange => ({
   history: "h1",
   restarts: false,
   seen: 0,
+  partly: null,
   gone: [],
   drop: [],
   add: [],
@@ -160,9 +161,29 @@ export const storageScenarios: Scenario[] = [
     },
   },
   {
+    name: "a first copy that is still coming: how far it is, until the number moves on",
+    async run(connect) {
+      const at = (upTo: string, head = 9) => ({ upTo, head });
+      const at_ = async () => {
+        const { seen, partly } = await connect().load();
+        return [seen, partly];
+      };
+      const [one, other] = [connect(), connect()];
+      await one.save(change({ restarts: true, partly: at("b"), add: [row("u1", "One.")] }));
+      same(await at_(), [0, at("b")], "the first part");
+      await other.save(change({ partly: at("a") }));
+      await other.save(change({}));
+      same(await at_(), [0, at("b")], "with a tab that is behind");
+      await one.save(change({ partly: at("c") }));
+      same(await at_(), [0, at("c")], "the next part");
+      await one.save(change({ seen: 9 }));
+      same(await at_(), [9, null], "all of it");
+    },
+  },
+  {
     name: "an update that cannot be read does not stop the others from loading",
     async run(connect) {
-      const bad = { ...row("bad", ""), update: new Uint8Array([1, 0xff]) };
+      const bad = { ...row("bad", ""), update: new Uint8Array([3, 0xff]) };
       const other = { ...row("u2", "Other."), doc: "page-2" };
       const add = [row("u1", "One."), bad, other];
       await connect().save(change({ restarts: true, seen: 3, add }));

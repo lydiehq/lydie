@@ -19,6 +19,7 @@ import type {
   Item,
   Model,
   PageLevel,
+  Partly,
   Push,
   Reason,
   RecordItem,
@@ -199,6 +200,12 @@ const MAX_PARTS = 64;
 // acknowledged when the connection drops is sent again, which Yjs makes harmless.
 export class SyncClient {
   seen = 0;
+  // While what the device lacks is still coming in parts: of which documents it has more than `seen`.
+  private partly: Partly | null = null;
+  // And the level of pages in a part that the first one did not name.
+  private common: Level = "none";
+  // And the number it will have when all of it is here.
+  private coming = 0;
   // The relay's history that `seen` is a number of.
   history = "";
   // Sends a change only once it is stored. For a device that keeps its changes elsewhere too, as a
@@ -262,6 +269,7 @@ export class SyncClient {
     const client = new SyncClient(options);
     const stored = await storage.load();
     client.seen = stored.seen;
+    client.partly = stored.partly;
     const waiting: { id: string; group: string | null; add(batch: Batch): void }[] = [];
     for (const { id, doc, update: part, unsent, group = null } of stored.updates) {
       const closed = client.closed.get(doc);
@@ -304,7 +312,10 @@ export class SyncClient {
     for (const key of client.takeKept(UNREADABLE).keys()) {
       client.unreadable.set(key.slice(UNREADABLE.length), "stored");
     }
-    client.saver = new Saver(storage, () => ({ history: client.history, seen: client.seen }));
+    client.saver = new Saver(storage, () => {
+      const { history, seen, partly } = client;
+      return { history, seen, partly };
+    });
     return client;
   }
 
@@ -594,8 +605,8 @@ export class SyncClient {
       },
     });
     this.link = link;
-    const { history, seen: since, model } = this;
-    link.send(encode({ type: "hello", history, since, model }));
+    const { history, seen: since, model, partly } = this;
+    link.send(encode({ type: "hello", history, since, model, partly }));
   }
 
   disconnect(): void {
@@ -827,7 +838,7 @@ export class SyncClient {
   }
 
   // `sync` names only the pages whose level is not the one most of them have.
-  private allLevels({ items, records, level, levels }: Extract<RelayMessage, { type: "sync" }>) {
+  private allLevels({ level, levels }: Extract<RelayMessage, { type: "sync" }>) {
     const all = new Map<string, Level>();
     if (level === "none") {
       const named = new Set(levels.map(({ page }) => page));
@@ -837,9 +848,24 @@ export class SyncClient {
         this.saver?.leveled({ page, level });
       }
     } else for (const page of this.levels.keys()) all.set(page, level);
-    for (const { doc } of [...items, ...records]) all.set(kindOf(doc)?.page ?? doc, level);
     for (const exception of levels) all.set(exception.page, exception.level);
     return [...all].map(([page, its]) => ({ page, level: its }));
+  }
+
+  private arrive(m: Extract<RelayMessage, { type: "sync" | "more" }>, head: number) {
+    const pages = new Set([...m.items, ...m.records].map(({ doc }) => kindOf(doc)?.page ?? doc));
+    const levels: PageLevel[] = [];
+    for (const page of pages) {
+      if (!this.levels.has(page)) levels.push({ page, level: this.common });
+    }
+    this.apply(m.items, m.records, levels);
+    if (m.isLast) {
+      this.reached(head);
+      return this.greeted();
+    }
+    if (!m.upTo) return;
+    this.partly = { upTo: m.upTo, head };
+    this.saver?.moved();
   }
 
   private store({ doc, ...record }: RecordItem) {
@@ -1062,9 +1088,11 @@ export class SyncClient {
   // The relay goes on in another history, and has nothing of what this device was told or sent after
   // `from`: whatever of that the device still has, it gives back. Of a comment it can only give its own.
   private restart(history: string, from: number, me: string) {
-    const isLoss = from < this.seen;
+    // In another history nobody can say what came with the parts of a copy that was cut off.
+    const isLoss = from < this.seen || (this.partly !== null && this.history !== history);
     this.history = history;
     this.seen = from;
+    this.partly = null;
     const lost: { doc: string; drafts: LogDraft[] }[] = [];
     for (const [doc, log] of isLoss ? this.logs : []) {
       const drafts = this.mayWrite(doc) ? ownAfter(log, from, me) : [];
@@ -1132,9 +1160,19 @@ export class SyncClient {
   }
 
   private reached(head: number) {
-    if (head === this.seen) return;
+    if (head === this.seen && !this.partly) return;
     this.seen = head;
+    this.partly = null;
     this.saver?.moved();
+  }
+
+  // The device has all it lacked.
+  private greeted() {
+    this.enter("online");
+    for (const [doc, from] of this.unreadable) if (from === "stored") this.wanted.add(doc);
+    this.want(this.wanted);
+    if (this.resending === "due") this.sendAgain();
+    this.flush();
   }
 
   private receive(m: RelayMessage) {
@@ -1144,13 +1182,13 @@ export class SyncClient {
           this.restart(m.history, m.from, m.user);
         }
         this.drop(m.gone);
-        this.apply(m.items, m.records, this.allLevels(m));
-        this.reached(m.head);
-        this.enter("online");
-        for (const [doc, from] of this.unreadable) if (from === "stored") this.wanted.add(doc);
-        this.want(this.wanted);
-        if (this.resending === "due") this.sendAgain();
-        this.flush();
+        this.common = m.level;
+        this.setLevels(this.allLevels(m));
+        this.coming = m.head;
+        this.arrive(m, m.head);
+        break;
+      case "more":
+        this.arrive(m, this.coming);
         break;
       case "updates":
         if (m.from !== this.seen) return this.resync();

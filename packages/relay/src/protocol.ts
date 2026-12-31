@@ -44,9 +44,11 @@ export type Refused = { doc: string; reason: Reason; record: string };
 // the number of documents it is about to write in a newer one. `fetch` asks for one document whole.
 // `ping` is answered with `pong` at once: a connection can be dead without either end being told.
 // `history` names the giving out of numbers that `since` is one of, as the last `sync` did ("" when
-// the device was never told).
+// the device was never told). `partly`: the last `sync` was cut off, and of the documents up to and
+// with `upTo` (by id) the device has everything up to `head` instead.
+export type Partly = { upTo: string; head: number };
 export type ClientMessage =
-  | { type: "hello"; history: string; since: number; model: number }
+  | { type: "hello"; history: string; since: number; model: number; partly: Partly | null }
   | {
       type: "push";
       ref: number;
@@ -64,6 +66,8 @@ export type ClientMessage =
 // only sent the documents it may read, so the numbers in between are not all its to see.
 // In `sync`, `user` is who this device is, as `author` names people, and `from` is how much of `since` the relay knows: a relay that lost its log goes on in
 // another `history`, and has nothing of what this device was told or acknowledged after `from`.
+// What a device lacks comes in parts, documents in the order of their ids: `sync`, and as long as one
+// was not `isLast`, `more`. `upTo` is the last document that is complete by now, "" when none is.
 // `whole` replaces the device's copy of one document. `models` lists documents this device is too
 // old to write. `refused` answers a snapshot, or with no document says why the relay hangs up.
 // `levels` names the pages whose level this connection was not told yet; in `sync` it is the
@@ -83,7 +87,10 @@ export type RelayMessage =
       gone: string[];
       level: Level;
       levels: PageLevel[];
+      upTo: string;
+      isLast: boolean;
     }
+  | { type: "more"; upTo: string; isLast: boolean; items: Item[]; records: RecordItem[] }
   | { type: "ack"; ref: number; from: number; head: number; refused: Refused[] }
   | {
       type: "updates";
@@ -110,24 +117,25 @@ export type RelayMessage =
   | { type: "left"; doc: string; peer: number }
   | { type: "pong" };
 
-// 1, 2, 5, 10-12, 14, 15, 17, 18, 21, 24 and 28 were earlier shapes of messages that have another code now.
+// The others below 31 were earlier shapes of these.
 const CODES = {
-  snapshot: 3,
-  presence: 4,
-  push: 6,
-  fetch: 7,
   ping: 8,
-  compact: 13,
-  ack: 16,
-  models: 19,
-  refused: 20,
-  updates: 22,
-  whole: 23,
-  seen: 30,
-  left: 25,
   pong: 26,
-  hello: 27,
-  sync: 29,
+  hello: 31,
+  push: 32,
+  snapshot: 33,
+  presence: 34,
+  fetch: 35,
+  compact: 36,
+  ack: 37,
+  models: 38,
+  refused: 39,
+  updates: 40,
+  whole: 41,
+  seen: 42,
+  left: 43,
+  sync: 44,
+  more: 45,
 };
 
 const ATOMIC = 1;
@@ -137,9 +145,22 @@ const MODELS = 4;
 const utf8 = new TextEncoder();
 const fromUtf8 = new TextDecoder();
 
+// A document's id is written once in a message or an object, and is a number after that. The first
+// number says how it is spelled out: a page or its comments with a UUID, or any other.
+const PAGE = 0;
+const THREADS = 1;
+const OTHER = 2;
+const NEW_IDS = 3;
+const UUID = /^(threads:)?([0-9a-f]{8})-([0-9a-f]{4})-([0-9a-f]{4})-([0-9a-f]{4})-([0-9a-f]{12})$/;
+const HEX = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0"));
+// "threads:" and a page's id; a history and a record's id are shorter.
+const MAX_NAME_BYTES = 136;
+
 export class Writer {
   private buf = new Uint8Array(256);
   private pos = 0;
+  private readonly ids = new Map<string, number>();
+  private readonly names = new Map<string, number>();
 
   private room(n: number) {
     if (this.pos + n <= this.buf.length) return;
@@ -179,14 +200,42 @@ export class Writer {
     return this;
   }
 
+  id(id: string): this {
+    const known = this.ids.get(id);
+    if (known !== undefined) return this.uint(known + NEW_IDS);
+    this.ids.set(id, this.ids.size);
+    const parts = UUID.exec(id);
+    if (!parts) return this.uint(OTHER).string(id);
+    this.uint(parts[1] ? THREADS : PAGE).room(16);
+    const hex = parts.slice(2).join("");
+    for (let i = 0; i < 32; i += 2) this.buf[this.pos++] = parseInt(hex.slice(i, i + 2), 16);
+    return this;
+  }
+
+  // Of a person, or whatever else is there more than once.
+  name(name: string): this {
+    const known = this.names.get(name);
+    if (known !== undefined) return this.uint(known + 1);
+    this.names.set(name, this.names.size);
+    return this.uint(0).string(name);
+  }
+
   done(): Uint8Array {
     return this.buf.slice(0, this.pos);
   }
 }
 
+function known(list: string[], index: number): string {
+  const name = list[index];
+  if (name === undefined) throw new Error("a name that was not said");
+  return name;
+}
+
 // Throws on anything that is not whole and within bounds. What comes from the other end is decided on
 // by comparing numbers, and every comparison with NaN is false.
 export class Reader {
+  private readonly ids: string[] = [];
+  private readonly names: string[] = [];
   private pos = 0;
   constructor(private readonly buf: Uint8Array) {}
 
@@ -222,6 +271,35 @@ export class Reader {
 
   string(): string {
     return fromUtf8.decode(this.bytes());
+  }
+
+  id(): string {
+    const how = this.uint();
+    if (how >= NEW_IDS) return known(this.ids, how - NEW_IDS);
+    const id = how === OTHER ? this.string() : (how === THREADS ? "threads:" : "") + this.uuid();
+    if (id.length > MAX_NAME_BYTES) throw new Error("longer than an id can be");
+    this.ids.push(id);
+    return id;
+  }
+
+  private uuid(): string {
+    if (this.left < 16) throw new Error("truncated message");
+    const { buf, pos } = this;
+    const hex = (from: number, to: number) => {
+      let out = "";
+      for (let i = from; i < to; i++) out += HEX[buf[pos + i]!];
+      return out;
+    };
+    this.pos += 16;
+    return `${hex(0, 4)}-${hex(4, 6)}-${hex(6, 8)}-${hex(8, 10)}-${hex(10, 16)}`;
+  }
+
+  name(): string {
+    const index = this.uint();
+    if (index) return known(this.names, index - 1);
+    const name = this.string();
+    this.names.push(name);
+    return name;
   }
 
   // The number that comes next, left where it is.
@@ -266,109 +344,126 @@ function named<T>(names: readonly T[], code: number): T {
 }
 
 const writeItems = (w: Writer, items: Item[]) =>
-  writeList(w, items, (i) => w.string(i.doc).string(i.author).bytes(i.update));
+  writeList(w, items, (i) => w.id(i.doc).name(i.author).bytes(i.update));
 const readItems = (r: Reader): Item[] =>
-  readList(r, () => ({ doc: r.string(), author: r.string(), update: r.bytes() }));
+  readList(r, () => ({ doc: r.id(), author: r.name(), update: r.bytes() }));
 
 const writeModels = (w: Writer, models: Model[]) =>
-  writeList(w, models, (m) => w.string(m.doc).uint(m.model));
-const readModels = (r: Reader): Model[] =>
-  readList(r, () => ({ doc: r.string(), model: r.uint() }));
+  writeList(w, models, (m) => w.id(m.doc).uint(m.model));
+const readModels = (r: Reader): Model[] => readList(r, () => ({ doc: r.id(), model: r.uint() }));
 
 const writeLevels = (w: Writer, levels: PageLevel[]) =>
-  writeList(w, levels, (l) => w.string(l.page).uint(LEVELS.indexOf(l.level)));
+  writeList(w, levels, (l) => w.id(l.page).uint(LEVELS.indexOf(l.level)));
 const readLevel = (r: Reader): Level => named(LEVELS, r.uint());
 const readLevels = (r: Reader): PageLevel[] =>
-  readList(r, () => ({ page: r.string(), level: readLevel(r) }));
+  readList(r, () => ({ page: r.id(), level: readLevel(r) }));
 
 export function writeDraft(w: Writer, d: LogDraft) {
-  w.uint(LOG_OPS.indexOf(d.op)).string(d.id).string(d.target).bytes(d.payload);
+  w.uint(LOG_OPS.indexOf(d.op)).string(d.id).name(d.target).bytes(d.payload);
 }
 
 export function readDraft(r: Reader): LogDraft {
-  return { op: named(LOG_OPS, r.uint()), id: r.string(), target: r.string(), payload: r.bytes() };
+  return { op: named(LOG_OPS, r.uint()), id: r.string(), target: r.name(), payload: r.bytes() };
 }
 
 export function writeRecord(w: Writer, rec: LogRecord) {
-  w.uint(rec.seq).string(rec.author).uint(LEVELS.indexOf(rec.level)).uint(rec.time);
+  w.uint(rec.seq).name(rec.author).uint(LEVELS.indexOf(rec.level)).uint(rec.time);
   writeDraft(w, rec);
 }
 
 export function readRecord(r: Reader): LogRecord {
   const stamp = {
     seq: r.uint(),
-    author: r.string(),
+    author: r.name(),
     level: readLevel(r),
     time: r.uint(),
   };
   return { ...stamp, ...readDraft(r) };
 }
 
+const writeIds = (w: Writer, ids: string[]) => writeList(w, ids, (id) => w.id(id));
+const readIds = (r: Reader): string[] => readList(r, () => r.id());
+
 const writeRecords = (w: Writer, records: RecordItem[]) =>
-  writeList(w, records, (rec) => writeRecord(w.string(rec.doc), rec));
+  writeList(w, records, (rec) => writeRecord(w.id(rec.doc), rec));
 const readRecords = (r: Reader): RecordItem[] =>
-  readList(r, () => ({ doc: r.string(), ...readRecord(r) }));
+  readList(r, () => ({ doc: r.id(), ...readRecord(r) }));
+
+type Part = Pick<Extract<RelayMessage, { type: "more" }>, "upTo" | "isLast" | "items" | "records">;
+
+function writePart(w: Writer, { upTo, isLast, items, records }: Part) {
+  writeItems(w.id(upTo).uint(isLast ? 1 : 0), items);
+  writeRecords(w, records);
+}
+
+function readPart(r: Reader): Part {
+  const [upTo, isLast] = [r.id(), r.uint() === 1];
+  return { upTo, isLast, items: readItems(r), records: readRecords(r) };
+}
 
 export function encode(m: ClientMessage | RelayMessage): Uint8Array {
   const w = new Writer();
   switch (m.type) {
     case "hello":
       w.uint(CODES.hello).string(m.history).uint(m.since).uint(m.model);
+      writeList(w, m.partly ? [m.partly] : [], (p) => w.id(p.upTo).uint(p.head));
       break;
     case "push":
       w.uint(CODES.push).uint(m.ref);
       w.uint(
         (m.atomic ? ATOMIC : 0) | (m.records.length ? RECORDS : 0) | (m.models.length ? MODELS : 0),
       );
-      writeList(w, m.items, (i) => w.string(i.doc).bytes(i.update));
-      if (m.records.length) writeList(w, m.records, (d) => writeDraft(w.string(d.doc), d));
+      writeList(w, m.items, (i) => w.id(i.doc).bytes(i.update));
+      if (m.records.length) writeList(w, m.records, (d) => writeDraft(w.id(d.doc), d));
       if (m.models.length) writeModels(w, m.models);
       break;
     case "snapshot":
-      w.uint(CODES.snapshot).string(m.doc).uint(m.covers).bytes(m.state);
+      w.uint(CODES.snapshot).id(m.doc).uint(m.covers).bytes(m.state);
       break;
     case "fetch":
-      w.uint(CODES.fetch).string(m.doc);
+      w.uint(CODES.fetch).id(m.doc);
       break;
     case "presence":
       if ("author" in m) {
-        w.uint(CODES.seen).string(m.doc).string(m.author).uint(m.peer).bytes(m.state);
-      } else w.uint(CODES.presence).string(m.doc).bytes(m.state);
+        w.uint(CODES.seen).id(m.doc).string(m.author).uint(m.peer).bytes(m.state);
+      } else w.uint(CODES.presence).id(m.doc).bytes(m.state);
       break;
     case "sync":
       w.uint(CODES.sync).string(m.user).string(m.history).uint(m.from).uint(m.head);
-      writeItems(w, m.items);
-      writeRecords(w, m.records);
-      writeLevels(w.strings(m.gone).uint(LEVELS.indexOf(m.level)), m.levels);
+      writeIds(w.uint(LEVELS.indexOf(m.level)), m.gone);
+      writeLevels(w, m.levels);
+      writePart(w, m);
+      break;
+    case "more":
+      writePart(w.uint(CODES.more), m);
       break;
     case "ack":
       w.uint(CODES.ack).uint(m.ref).uint(m.from).uint(m.head);
-      writeList(w, m.refused, (x) =>
-        w.string(x.doc).uint(REASONS.indexOf(x.reason)).string(x.record),
-      );
+      writeList(w, m.refused, (x) => w.id(x.doc).uint(REASONS.indexOf(x.reason)).string(x.record));
       break;
     case "updates":
       w.uint(CODES.updates).uint(m.from).uint(m.head);
       writeItems(w, m.items);
       writeRecords(w, m.records);
-      writeLevels(w.strings(m.gone), m.levels);
+      writeIds(w, m.gone);
+      writeLevels(w, m.levels);
       break;
     case "whole":
-      w.uint(CODES.whole).string(m.doc).uint(LEVELS.indexOf(m.level)).uint(m.from).uint(m.head);
+      w.uint(CODES.whole).id(m.doc).uint(LEVELS.indexOf(m.level)).uint(m.from).uint(m.head);
       writeItems(w, m.items);
       writeRecords(w, m.records);
       break;
     case "compact":
-      w.uint(CODES.compact).strings(m.docs);
+      writeIds(w.uint(CODES.compact), m.docs);
       break;
     case "models":
       writeModels(w.uint(CODES.models), m.docs);
       break;
     case "refused":
-      w.uint(CODES.refused).string(m.doc).uint(REASONS.indexOf(m.reason));
+      w.uint(CODES.refused).id(m.doc).uint(REASONS.indexOf(m.reason));
       break;
     case "left":
-      w.uint(CODES.left).string(m.doc).uint(m.peer);
+      w.uint(CODES.left).id(m.doc).uint(m.peer);
       break;
     case "ping":
     case "pong":
@@ -378,9 +473,6 @@ export function encode(m: ClientMessage | RelayMessage): Uint8Array {
   return w.done();
 }
 
-// "threads:" and a page's id; a history and a record's id are shorter.
-const MAX_NAME_BYTES = 136;
-
 function readName(r: Reader): string {
   const name = r.string();
   if (name.length > MAX_NAME_BYTES) throw new Error("a name longer than an id can be");
@@ -388,7 +480,7 @@ function readName(r: Reader): string {
 }
 
 function atMost<T>(limit: number, list: () => T[], r: Reader): T[] {
-  if (r.peek() > limit) throw new Error("more parts than a push may have");
+  if (r.peek() > limit) throw new Error("more than a message may have");
   return list();
 }
 
@@ -403,13 +495,20 @@ function readClient(r: Reader): ClientMessage {
   const code = r.uint();
   switch (code) {
     case CODES.hello:
-      return { type: "hello", history: readName(r), since: r.uint(), model: r.uint() };
+      return {
+        type: "hello",
+        history: readName(r),
+        since: r.uint(),
+        model: r.uint(),
+        partly:
+          atMost(1, () => readList(r, () => ({ upTo: r.id(), head: r.uint() })), r)[0] ?? null,
+      };
     case CODES.push: {
       const ref = r.uint();
       const flags = r.uint();
-      const items = () => readList(r, () => ({ doc: readName(r), update: r.bytes() }));
-      const records = () => readList(r, () => ({ doc: readName(r), ...readPushed(r) }));
-      const models = () => readList(r, () => ({ doc: readName(r), model: r.uint() }));
+      const items = () => readList(r, () => ({ doc: r.id(), update: r.bytes() }));
+      const records = () => readList(r, () => ({ doc: r.id(), ...readPushed(r) }));
+      const models = () => readList(r, () => ({ doc: r.id(), model: r.uint() }));
       return {
         type: "push",
         ref,
@@ -420,11 +519,11 @@ function readClient(r: Reader): ClientMessage {
       };
     }
     case CODES.snapshot:
-      return { type: "snapshot", doc: readName(r), covers: r.uint(), state: r.bytes() };
+      return { type: "snapshot", doc: r.id(), covers: r.uint(), state: r.bytes() };
     case CODES.presence:
-      return { type: "presence", doc: readName(r), state: r.bytes() };
+      return { type: "presence", doc: r.id(), state: r.bytes() };
     case CODES.fetch:
-      return { type: "fetch", doc: readName(r) };
+      return { type: "fetch", doc: r.id() };
     case CODES.ping:
       return { type: "ping" };
   }
@@ -450,12 +549,13 @@ export function decodeRelay(bytes: Uint8Array): RelayMessage {
         history: r.string(),
         from: r.uint(),
         head: r.uint(),
-        items: readItems(r),
-        records: readRecords(r),
-        gone: r.strings(),
         level: readLevel(r),
+        gone: readIds(r),
         levels: readLevels(r),
+        ...readPart(r),
       };
+    case CODES.more:
+      return { type: "more", ...readPart(r) };
     case CODES.ack:
       return {
         type: "ack",
@@ -463,7 +563,7 @@ export function decodeRelay(bytes: Uint8Array): RelayMessage {
         from: r.uint(),
         head: r.uint(),
         refused: readList(r, () => ({
-          doc: r.string(),
+          doc: r.id(),
           reason: named(REASONS, r.uint()),
           record: r.string(),
         })),
@@ -475,13 +575,13 @@ export function decodeRelay(bytes: Uint8Array): RelayMessage {
         head: r.uint(),
         items: readItems(r),
         records: readRecords(r),
-        gone: r.strings(),
+        gone: readIds(r),
         levels: readLevels(r),
       };
     case CODES.whole:
       return {
         type: "whole",
-        doc: r.string(),
+        doc: r.id(),
         level: readLevel(r),
         from: r.uint(),
         head: r.uint(),
@@ -489,21 +589,21 @@ export function decodeRelay(bytes: Uint8Array): RelayMessage {
         records: readRecords(r),
       };
     case CODES.compact:
-      return { type: "compact", docs: r.strings() };
+      return { type: "compact", docs: readIds(r) };
     case CODES.models:
       return { type: "models", docs: readModels(r) };
     case CODES.refused:
-      return { type: "refused", doc: r.string(), reason: named(REASONS, r.uint()) };
+      return { type: "refused", doc: r.id(), reason: named(REASONS, r.uint()) };
     case CODES.seen:
       return {
         type: "presence",
-        doc: r.string(),
+        doc: r.id(),
         author: r.string(),
         peer: r.uint(),
         state: r.bytes(),
       };
     case CODES.left:
-      return { type: "left", doc: r.string(), peer: r.uint() };
+      return { type: "left", doc: r.id(), peer: r.uint() };
     case CODES.pong:
       return { type: "pong" };
   }

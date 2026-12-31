@@ -1,6 +1,6 @@
 import { joinParts } from "./parts.ts";
 import type { PageLevel } from "./protocol.ts";
-import { RESEND } from "./storage.ts";
+import { further, RESEND } from "./storage.ts";
 import type {
   Kept,
   Stored,
@@ -22,7 +22,7 @@ const TABLES = [
 ] as const;
 
 // Where a connection was, and in which history.
-type At = { history: string; seen: number };
+type At = Pick<Stored, "history" | "seen" | "partly">;
 type RecordRow = StoredRecord & { history: string };
 const HISTORY = "history";
 
@@ -115,6 +115,7 @@ export function indexedDbStorage(name: string): SyncStorage {
       const result: Stored = {
         history: "",
         seen: 0,
+        partly: null,
         updates: [],
         items: [],
         records: [],
@@ -155,15 +156,18 @@ export function indexedDbStorage(name: string): SyncStorage {
           else records.delete([row.history, doc, record.seq]);
         }
         for (const at of positions.result as At[]) {
-          if (at.history === result.history) result.seen = Math.max(result.seen, at.seen);
-          else if (!result.kept.some(({ key }) => key === RESEND)) {
+          if (at.history === result.history) {
+            const { seen, partly } = further(at, result);
+            Object.assign(result, { seen, partly });
+          } else if (!result.kept.some(({ key }) => key === RESEND)) {
             const resend = { key: RESEND, value: "1" };
             result.kept.push(resend);
             others.kept.put(resend);
           }
         }
         heads.clear();
-        heads.put({ history: result.history, seen: result.seen } satisfies At, connection);
+        const { history: its, seen, partly } = result;
+        heads.put({ history: its, seen, partly } satisfies At, connection);
       };
       await done;
       return result;
@@ -171,7 +175,7 @@ export function indexedDbStorage(name: string): SyncStorage {
     async save(change) {
       const begun = begin(current ?? (await open()));
       const { tx, done, updates, sent, heads, current: now, items, records, levels, kept } = begun;
-      const { history, seen } = change;
+      const { history, seen, partly } = change;
       const write = () => {
         for (const id of change.drop) {
           updates.delete(id);
@@ -186,7 +190,7 @@ export function indexedDbStorage(name: string): SyncStorage {
           if (row.value === null) kept.delete(row.key);
           else kept.put(row);
         }
-        heads.put({ history, seen } satisfies At, connection);
+        heads.put({ history, seen, partly } satisfies At, connection);
         tx.commit();
       };
       if (!change.gone.length && !change.restarts) {

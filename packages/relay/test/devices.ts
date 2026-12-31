@@ -33,7 +33,7 @@ export function noise(size: number): string {
 export async function pushRaw(relay: TestRelay, user: string, doc: string, update: Uint8Array) {
   const before = relay.head;
   const link = relay.transport(user)({ message() {}, close() {} });
-  link.send(encode({ type: "hello", history: "", since: 0, model: 1 }));
+  link.send(encode({ type: "hello", history: "", since: 0, model: 1, partly: null }));
   const nothing = { records: [], models: [] };
   link.send(encode({ type: "push", ref: 1, atomic: false, items: [{ doc, update }], ...nothing }));
   await until(() => relay.head > before, "the raw update");

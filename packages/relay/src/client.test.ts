@@ -460,8 +460,18 @@ function scripted(options: ClientOptions = {}) {
   };
 }
 const nothing = { items: [], records: [], gone: [], levels: [] };
+const whole = { upTo: "", isLast: true } as const;
 const greeting = (head: number, from = 0) =>
-  ({ type: "sync", user: "me", history: "h", from, head, level: "edit", ...nothing }) as const;
+  ({
+    type: "sync",
+    user: "me",
+    history: "h",
+    from,
+    head,
+    level: "edit",
+    ...nothing,
+    ...whole,
+  }) as const;
 
 describe("a relay's numbers", () => {
   test("that do not follow on from the last make the device start over, whichever message has them", () => {
@@ -484,7 +494,7 @@ describe("a relay's numbers", () => {
     tell(greeting(3, 3));
     expect([client.seen, client.history]).toEqual([3, "h"]);
     tell({ type: "updates", from: 9, head: 9, ...nothing });
-    expect(sent.at(-1)).toEqual({ type: "hello", history: "h", since: 3, model: 1 });
+    expect(sent.at(-1)).toEqual({ type: "hello", history: "h", since: 3, model: 1, partly: null });
   });
 });
 
@@ -502,7 +512,7 @@ test("a snapshot is not made while edits wait, and one that was asked for is mad
 
 test("a comment whose words do not open is shown without them, and the rest arrives", async () => {
   const { client, tell } = scripted();
-  const bad = { op: "create", id: "bad", target: "t", payload: new Uint8Array([1, 0xff]) } as const;
+  const bad = { op: "create", id: "bad", target: "t", payload: new Uint8Array([3, 0xff]) } as const;
   const record = { ...bad, doc: THREADS, seq: 1, author: "eve", level: "edit", time: 1 } as const;
   tell({ ...greeting(1), records: [record] });
   expect(client.state).toBe("online");
@@ -521,7 +531,7 @@ describe("a device's storage", () => {
     const row = (id: string, update: Uint8Array) => ({ id, doc: PAGE, update, unsent: false });
     const add = [row("1", squeezeSnapshot(stateOf("One."), utf8.encode("stale")))];
     const none = { gone: [], drop: [], sent: [], items: [], records: [], levels: [], kept: [] };
-    const change = { ...none, history: "h", restarts: true, seen: 1 };
+    const change = { ...none, history: "h", restarts: true, seen: 1, partly: null };
     await storage.save({ ...change, add });
     expect((await SyncClient.open(storage)).note(PAGE)).toEqual(utf8.encode("stale"));
     await storage.save({ ...change, seen: 2, add: [row("2", wrap(stateOf("Two.")))] });

@@ -55,7 +55,11 @@ export class TestRelay {
   private resets = new Map<string, number>();
   private nextPeer = 1;
 
-  constructor(private readonly compactAfter = 32) {}
+  constructor(
+    private readonly compactAfter = 32,
+    // What a device lacks is sent in parts of about this many bytes.
+    public partBytes = 1024 * 1024,
+  ) {}
 
   setLevel(user: string, page: string, level: Level) {
     const before = this.can(user, page);
@@ -257,11 +261,13 @@ export class TestRelay {
     const known = history === this.history ? this.head : (this.forks.get(history) ?? 0);
     const since =
       history === this.history && hello.since > known ? 0 : Math.min(hello.since, known);
-    const reset = (doc: string) => since > 0 && (this.resets.get(doc) ?? 0) > since;
+    const partly = history === this.history ? hello.partly : null;
+    const has = (doc: string) => (partly && doc <= partly.upTo ? partly.head : since);
+    const reset = (doc: string) => has(doc) > 0 && (this.resets.get(doc) ?? 0) > has(doc);
     const isNew = ({ seq, doc }: { seq: number; doc: string }) =>
       this.reads(peer, doc) &&
       !reset(doc) &&
-      (seq > since || this.can(user, kindOf(doc)!.page).since > since);
+      (seq > has(doc) || this.can(user, kindOf(doc)!.page).since > has(doc));
     const gone = [...this.levels].flatMap(([key, { level, since: at }]) => {
       const [who, page] = key.split("\n") as [string, string];
       if (who !== user || at <= since || atLeast(level, "view")) return [];
@@ -275,18 +281,27 @@ export class TestRelay {
     const levels = this.news(peer, mine).filter(({ level }) => isLoss || level !== "full");
     peer.isGreeted = true;
     peer.told = this.head;
-    this.send(peer, {
-      type: "sync",
-      user,
-      history: this.history,
-      from: since,
-      head: this.head,
-      items: this.log.filter(isNew),
-      records: this.records.filter(isNew),
-      gone,
-      level: isLoss ? "none" : "full",
-      levels,
-    });
+    const parts: Extract<RelayMessage, { type: "more" }>[] = [];
+    let part = { items: [] as Item[], records: [] as RecordItem[] };
+    let [bytes, upTo] = [0, ""];
+    const end = (isLast: boolean) => {
+      parts.push({ type: "more", upTo, isLast, ...part });
+      [part, bytes] = [{ items: [], records: [] }, 0];
+    };
+    for (const doc of mine.sort()) {
+      for (const item of this.log.filter((e) => e.doc === doc && isNew(e))) {
+        if (bytes > this.partBytes) end(false);
+        part.items.push(item);
+        bytes += item.update.byteLength;
+      }
+      part.records.push(...this.records.filter((r) => r.doc === doc && isNew(r)));
+      upTo = doc;
+    }
+    end(true);
+    const [first, ...rest] = parts;
+    const about = { user, history: this.history, from: since, head: this.head, gone, levels };
+    this.send(peer, { ...first!, ...about, type: "sync", level: isLoss ? "none" : "full" });
+    for (const more of rest) this.send(peer, more);
     for (const doc of mine.filter(reset)) this.sendWhole(peer, doc);
     this.sayTooOld(peer, mine);
   }

@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 
-import { append, PAGE, statesSeen, until } from "../test/devices.ts";
+import { append, noise, PAGE, statesSeen, until } from "../test/devices.ts";
 import { TestRelay } from "../test/test-relay.ts";
 import { SyncClient } from "./client.ts";
 import { createRelayCollab } from "./collab.ts";
@@ -152,6 +152,41 @@ test("a connection that goes silent is given up, and what was typed goes over th
   expect(relay.head).toBe(1);
 });
 
+test("a first copy that takes far longer than the heartbeat waits comes over one connection", async () => {
+  const relay = new TestRelay();
+  const writer = new SyncClient();
+  cleanup.push(() => writer.disconnect());
+  writer.connect(relay.transport("ada"));
+  for (let i = 0; i < 24; i++) append(writer.doc(`p${i}`), noise(400));
+  await writer.whenIdle();
+  let opened = 0;
+  let messages = 0;
+  const slow: Transport = (handlers) => {
+    opened++;
+    // A line that takes 15 ms for each kilobyte, one message after another.
+    let line = Promise.resolve();
+    return relay.transport("bob")({
+      ...handlers,
+      message(bytes) {
+        messages++;
+        const ms = (bytes.byteLength / 1024) * 15;
+        line = line.then(() => Bun.sleep(ms)).then(() => handlers.message(bytes));
+      },
+    });
+  };
+  relay.partBytes = 2048;
+  const { client } = keep(slow, { heartbeatMs: 100 });
+  await client.whenIdle();
+  expect(client.ids()).toHaveLength(24);
+  expect(messages).toBeGreaterThan(8);
+  expect(opened).toBe(1);
+  relay.partBytes = Infinity;
+  opened = 0;
+  const { client: other } = keep(slow, { heartbeatMs: 100 });
+  await until(() => opened > 1 || other.idle, "it to be given up");
+  expect(opened).toBeGreaterThan(1);
+});
+
 test("a first message that takes longer than the heartbeat still arrives in the end", async () => {
   const relay = new TestRelay();
   let opened = 0;
@@ -194,6 +229,8 @@ const GREETING = {
   gone: [],
   level: "none",
   levels: [],
+  upTo: "",
+  isLast: true,
 } as const satisfies RelayMessage;
 
 test("the wait grows with every attempt that fails, and starts over after one that got through", async () => {

@@ -1,7 +1,7 @@
 import type { Level } from "./kinds.ts";
 import type { LogDraft, LogRecord } from "./log.ts";
 import { joinParts, mergeUpdates } from "./parts.ts";
-import type { PageLevel } from "./protocol.ts";
+import type { PageLevel, Partly } from "./protocol.ts";
 import { wrap } from "./seal.ts";
 
 export type StoredUpdate = {
@@ -32,6 +32,8 @@ export type StoredChange = {
   // `records` has all of them, whatever the storage holds of an earlier history.
   restarts: boolean;
   seen: number;
+  // Of some documents the device has more than `seen` says, while the first of it is still coming.
+  partly: Partly | null;
   // Documents to forget, before anything is added: but for updates that are not sent yet and not in
   // `sent`. Those of this client are in `drop`; the rest are another's, which nobody was told are lost.
   gone: string[];
@@ -53,6 +55,7 @@ export type StoredChange = {
 export type Stored = {
   history: string;
   seen: number;
+  partly: Partly | null;
   updates: StoredUpdate[];
   items: StoredItem[];
   records: StoredRecord[];
@@ -74,9 +77,18 @@ export type SyncStorage = {
   save(change: StoredChange): Promise<void>;
 };
 
+// Which of two places in one history is further. Between two in the same `sync` neither is wrong.
+export function further<T extends Pick<Stored, "seen" | "partly">>(a: T, b: T): T {
+  if (a.seen !== b.seen) return a.seen > b.seen ? a : b;
+  const [x, y] = [a.partly, b.partly];
+  if (!x || !y) return x ? a : b;
+  if (x.head !== y.head) return x.head > y.head ? a : b;
+  return x.upTo > y.upTo ? a : b;
+}
+
 export function memoryStorage(): SyncStorage {
   let history = "";
-  let seen = 0;
+  let at: Pick<Stored, "seen" | "partly"> = { seen: 0, partly: null };
   const updates = new Map<string, StoredUpdate>();
   const items = new Map<string, StoredItem>();
   const records = new Map<string, StoredRecord>();
@@ -86,7 +98,7 @@ export function memoryStorage(): SyncStorage {
     async load() {
       return {
         history,
-        seen,
+        ...at,
         updates: [...updates.values()],
         items: [...items.values()],
         records: [...records.values()],
@@ -96,11 +108,12 @@ export function memoryStorage(): SyncStorage {
     },
     async save(change) {
       if (change.restarts && change.history !== history) {
-        ({ history, seen } = change);
+        history = change.history;
+        at = { seen: 0, partly: null };
         records.clear();
       }
       const isCurrent = change.history === history;
-      if (isCurrent && change.seen >= seen) {
+      if (isCurrent && change.seen >= at.seen) {
         const [gone, sent] = [new Set(change.gone), new Set(change.sent)];
         for (const [id, { doc, unsent }] of updates) {
           if (gone.has(doc) && (!unsent || sent.has(id))) updates.delete(id);
@@ -124,7 +137,7 @@ export function memoryStorage(): SyncStorage {
       }
       if (!isCurrent) return void kept.set(RESEND, "1");
       for (const row of change.records) records.set(`${row.doc}\n${row.record.seq}`, row);
-      seen = Math.max(seen, change.seen);
+      at = further(at, { seen: change.seen, partly: change.partly });
     },
   };
 }
@@ -175,7 +188,7 @@ export class Saver {
 
   constructor(
     private readonly storage: SyncStorage,
-    private readonly at: () => { history: string; seen: number },
+    private readonly at: () => Pick<Stored, "history" | "seen" | "partly">,
   ) {}
 
   private unsaved(doc: string): Unsaved {

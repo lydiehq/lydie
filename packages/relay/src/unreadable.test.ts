@@ -24,9 +24,9 @@ async function device(relay: TestRelay, user: string, storage: SyncStorage = mem
 }
 
 const bad: Record<string, Uint8Array> = {
-  "does not inflate": new Uint8Array([1, 0xff]),
+  "does not inflate": new Uint8Array([3, 0xff]),
   "inflates to a document that is none": new Uint8Array([0, 9, 9, 9, 9, 9, 9]),
-  "inflates without end": new Uint8Array([1, ...deflateRawSync(new Uint8Array(100 << 20))]),
+  "inflates without end": new Uint8Array([3, ...deflateRawSync(new Uint8Array(100 << 20))]),
   "has a tag nobody knows": new Uint8Array([77, 1, 2, 3]),
 };
 

@@ -201,7 +201,7 @@ test("a page that cannot be read keeps its file as it was, and the rest goes on,
   const { relay, a, b, settle } = await devices({ "Note.md": "note\n", "Other.md": "other\n" });
   const id = idAt(a, "Note");
   const before = (await b.folder())["Note.md"];
-  await pushRaw(relay, "eve", id, new Uint8Array([1, 0xff]));
+  await pushRaw(relay, "eve", id, new Uint8Array([3, 0xff]));
   await a.edit("Other.md", (text) => `${text}\nmore\n`);
   await settle();
   for (const d of [a, b]) {
@@ -233,7 +233,7 @@ test("a page that cannot be read is moved with its file, and one that came so ha
   const { relay, a, b, settle } = await devices({ "Note.md": "note\n", "Folder/In.md": "in\n" });
   const id = idAt(a, "Note");
   const before = (await b.folder())["Note.md"];
-  await pushRaw(relay, "eve", id, new Uint8Array([1, 0xff]));
+  await pushRaw(relay, "eve", id, new Uint8Array([3, 0xff]));
   await settle();
   await b.edit("Note.md", (text) => `${text}\nmine\n`);
   await settle();

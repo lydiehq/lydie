@@ -1,5 +1,7 @@
 import { deflateSync, Inflate, inflateSync } from "fflate";
 
+import { DICTIONARY } from "./dictionary.ts";
+
 // What a device does to an update before it leaves and after it arrives. The relay is never
 // given one.
 export type Seal = {
@@ -7,23 +9,15 @@ export type Seal = {
   open(doc: string, sealed: Uint8Array): Uint8Array;
 };
 
+// 1 and 2 were these with a shorter dictionary.
 const RAW = 0;
-const DEFLATED = 1;
-const SNAPSHOT = 2;
+const DEFLATED = 3;
+const SNAPSHOT = 4;
 
 // What a device holds of one update or comment once it is inflated. Deflate makes a thousand
 // bytes of one, so without a limit anyone who may write can run the others out of memory.
 export const MAX_UPDATE_BYTES = 64 * 1024 * 1024;
 export const MAX_COMMENT_BYTES = 64 * 1024;
-
-// The names the editor's document spells out in every update, given to deflate up front so a
-// small page does not pay for them again.
-const DICTIONARY = new TextEncoder().encode(
-  "colwidth rowspan colspan align tableHeader tableCell tableRow table codeBlock language " +
-    "taskItem checked taskList orderedList horizontalRule hardBreak image callout heading level " +
-    "blockquote rawBlock rawInline source wikilink target strike italic link href bold code " +
-    "bulletList listItem paragraph properties sources meta title default",
-);
 
 const deflate = (bytes: Uint8Array) => deflateSync(bytes, { dictionary: DICTIONARY });
 

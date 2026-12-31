@@ -29,8 +29,12 @@ Licence: AGPL-3.0-only.
 - What is stored of a document is at every moment what the relay has of it up to `seen`, plus what
   waits to be sent. So a refused edit leaves the storage when it is refused, not when the relay's copy
   arrives, and updates that come in between are stored although the client skips them.
-- `protocol.ts` and the tags and deflate dictionary in `seal.ts` are the wire format. Stored updates
-  use them too, so a change needs a new tag or message code, not a new meaning for an old one.
+- `protocol.ts`, the tags in `seal.ts` and `dictionary.ts` are the wire format. Stored updates use them
+  too, so a change needs a new tag or message code, not a new meaning for an old one.
+- In a message or a stored object a document's id (`Writer.id`) and a person's (`name`) are spelled out
+  once and are numbers after that. Read them back in the order they were written.
+- What a device lacks when it connects comes in parts (`sync`, `more`). It may write once it has the
+  last, and one that was cut off says how far it came (`partly`) and goes on from there.
 - No message may be larger than `MAX_MESSAGE_BYTES`, and no push have more parts than `MAX_PUSH_PARTS`
   and `MAX_PUSH_RECORDS`, or the relay hangs up and the device sends it again for ever.
 - `Reader` throws on whatever is not a whole number in range. Decide nothing by a number that did not
@@ -121,7 +125,7 @@ TREE, treePlacement(client), place, placesOf, folderOf
 indexedDbStorage(name): SyncStorage
 
 // @lydie/relay/testing
-new TestRelay(compactAfter?)           // a relay in memory, for tests: transport(user) in process,
+new TestRelay(compactAfter?, partBytes?)   // a relay in memory, for tests: transport(user) in process,
                                        // serve(port?) over WebSockets; setLevel(user, page, level),
                                        // cut(user, code?), restore(user), head, refusals,
                                        // lose(through), takeOut(doc, author)
