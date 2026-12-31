@@ -120,6 +120,32 @@ async function emptyDirectory(dir: DirectoryHandle): Promise<void> {
   for (const name of names) await dir.removeEntry(name, { recursive: true });
 }
 
+// The folder of a workspace whose record is gone (`localStorage` reaches the disk seconds after the
+// folder does, so a browser that is killed can keep the one without the other): the newest one,
+// by when it was made. `discarded`: folders waiting to be deleted.
+export async function strandedFolder(
+  root: DirectoryHandle,
+  discarded: readonly string[],
+): Promise<string | null> {
+  const all = await root.getDirectoryHandle(WORKSPACES).catch(() => null);
+  if (!all) return null;
+  let found: { id: string; at: number } | null = null;
+  for await (const [id, handle] of all.entries()) {
+    if (handle.kind !== "directory" || discarded.includes(id)) continue;
+    const files = handleVaultFiles(handle as DirectoryHandle);
+    const path = ".lydie/workspace.json";
+    const at = (await files.stat(path).catch(() => null))?.mtime;
+    if (at === undefined || (found && found.at >= at)) continue;
+    try {
+      const { workspaceId } = JSON.parse((await files.readText(path))!) as { workspaceId: unknown };
+      if (workspaceId === id) found = { id, at };
+    } catch {
+      // Half deleted, or not a workspace.
+    }
+  }
+  return found?.id ?? null;
+}
+
 // Best effort: a folder another tab still shows stays until a later start.
 export async function deleteFolder(root: DirectoryHandle, workspaceId: string): Promise<void> {
   const all = await root.getDirectoryHandle(WORKSPACES).catch(() => null);
