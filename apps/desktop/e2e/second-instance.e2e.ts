@@ -75,6 +75,20 @@ describe("a second instance", () => {
     expect(all.filter((scope) => scope.kind === "local").length).toBe(2);
   });
 
+  it("shows a template's dialog for its link", async () => {
+    const before = await windowCount();
+    await startAgain(["lydie://template/reading-list"], env);
+    const shown = async () =>
+      Promise.all(
+        app!
+          .windows()
+          .map((page) => page.getByRole("dialog", { name: "Add Reading list" }).count()),
+      );
+    const counts = await poll(shown, (all) => all.includes(1), 15_000);
+    expect(counts.filter((count) => count === 1)).toHaveLength(1);
+    expect(await windowCount()).toBe(before);
+  });
+
   it("opens a new window for --new-window, and nothing for a plain start", async () => {
     const before = await windowCount();
     await startAgain(["--new-window"], env);

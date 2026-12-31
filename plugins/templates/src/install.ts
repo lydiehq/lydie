@@ -9,11 +9,19 @@ export async function loadBundle(slug: string): Promise<TemplateBundle | null> {
   return templateBundle(slug);
 }
 
-// Adds a template at the top of this window's workspace (one undo step) and opens it.
-export async function installTemplate(app: AppApi, slug: string): Promise<string> {
+// Where in the workspace: under a page, or at the top level, of a teamspace (null: Private; absent:
+// where new pages go).
+export type Place = { parentId: string | null; teamspaceId?: string | null };
+
+// Adds a template to this window's workspace (one undo step) and opens it.
+export async function installTemplate(
+  app: AppApi,
+  slug: string,
+  place: Place = { parentId: null },
+): Promise<string> {
   const summary = templateSummary(slug);
   const { document } = await app.backend.ops.template.install(
-    { workspaceId: app.workspace.workspaceId, template: slug, parentId: null },
+    { workspaceId: app.workspace.workspaceId, template: slug, ...place },
     { scope: app.historyScope(), label: `Add ${summary?.title ?? "template"}` },
   );
   app.openDoc(document.id, { mode: "replace" });

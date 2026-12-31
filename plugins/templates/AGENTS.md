@@ -22,7 +22,8 @@ Licence: AGPL-3.0-only.
   `https://app.lydie.co/template/reading-list` opens it (the web shell opens the workspace used
   last for such a URL; see `apps/web/AGENTS.md`). It shows the template's icon, title,
   description and what it adds (`contentsOf`), and where it goes: this workspace, or another of
-  this device's or the account's. Add runs `template.install` at the top level (one undo step)
+  this device's or the account's, and in this one under a page or at the top of a teamspace (`PagePicker`; the
+  top level unless something else is chosen). Add runs `template.install` there (one undo step)
   and opens the page. An unknown slug says so.
 - Another workspace, or a sign-in, reloads the window: the request is kept in the plugin's storage
   (`pending.ts`, `PENDING_MS` 30 min). On activation, and when the account signs in without a
@@ -31,7 +32,8 @@ Licence: AGPL-3.0-only.
   forgotten if the window is still signed out (`resumeOf`). Cancel forgets it.
 - Signed out (web): "Sign in or create an account" opens `account.signIn`; the dialog comes back
   once signed in.
-- Commands "Add template: <title>", one per template.
+- Commands "Add template: <title>", one per template. The desktop app runs them for `lydie://template/<slug>`
+  (`apps/desktop/src/main/deep-link.ts`), so keep their ids (`templates.add.<slug>`).
 
 ## Tests
 
@@ -39,6 +41,4 @@ Licence: AGPL-3.0-only.
 
 ## Not yet
 
-- The desktop app has no URL: a `lydie://template/<slug>` link (or the site opening the web app)
-  is not built. The command menu works there.
-- Choosing where under the top level (a parent page) in the dialog; the operation takes one.
+- A place inside another workspace: that window adds the template at its top level.
