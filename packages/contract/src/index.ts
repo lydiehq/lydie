@@ -11,6 +11,7 @@ export * from "./entities.ts";
 export * from "./errors.ts";
 export * from "./events.ts";
 export * from "./favorite.ts";
+export * from "./fold-text.ts";
 export * from "./folder/index.ts";
 export * from "./getting-started.ts";
 export * from "./ids.ts";

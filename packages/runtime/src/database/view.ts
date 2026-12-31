@@ -7,8 +7,8 @@
 // MAX_HOPS relations from the view's rows, with a cycle guard (related.ts loads those rows).
 //
 // Semantics, per property type:
-// - Text compares ignore ASCII case (SQLite's lower() folds ASCII only, so both engines do the
-//   same), but for eq/neq/in on options, people and pages (`foldsCase`), and lt/lte/gt/gte.
+// - Text compares ignore the case and accents of Latin letters (`foldText`, whose table every engine
+//   takes), but for eq/neq/in on options, people and pages (`foldsCase`), and lt/lte/gt/gte.
 // - What a condition compares with is read as the type of the values (`comparands`); a range takes
 //   its bounds in either order.
 // - A formula or rollup is compared as what it gave (`resultType`): a number, a day, a checkbox or
@@ -25,7 +25,8 @@
 // - Sorting: empty values last in both directions; select/status by option order; multiSelect by
 //   its options, one after the other; relation by the titles of its live pages, in the order
 //   listed (none: empty); person and created/updated by by name (the id of someone unknown); files
-//   by item count; text ASCII-case-insensitively; then (sortKey, id).
+//   by item count; text by `foldText`. What one sort ties only by folding ("Emile", "Émile") goes by
+//   the text as written, ascending in both directions, before the next sort; then (sortKey, id).
 // - A relation holds its live pages, as its cell shows: with none it is empty and in no page's group.
 // - Keys of different kinds (a formula's results) order as numbers, then text, then lists; lists
 //   compare item by item; text by code point (order.ts, which formulas sort by too).
@@ -37,6 +38,7 @@
 // - Rollups order values as sorts do, and tell them apart by `equals` (evaluate.ts).
 import {
   engineSummarizes,
+  foldText,
   ownValue,
   parseExpression,
   parseUniqueId,
@@ -89,7 +91,7 @@ import {
   truthy,
 } from "./evaluate.ts";
 import type { Scope, Value } from "./evaluate.ts";
-import { compareKeys, compareText } from "./order.ts";
+import { compareKeys, compareText, foldKey } from "./order.ts";
 import type { Key } from "./order.ts";
 
 export { resolveScalar };
@@ -331,7 +333,7 @@ function first(values: readonly Value[], direction: 1 | -1 = 1): Value {
   let best: { v: Value; key: Key } | null = null;
   for (const v of values) {
     if (v === null) continue;
-    const key = keyOf(v, asciiLower);
+    const key = foldKey(keyOf(v));
     const c = best
       ? compareKeys(key, best.key) || compareText(toText(v), toText(best.v))
       : -direction;
@@ -615,19 +617,19 @@ function compares<T extends string | number>(v: T, op: string, targets: readonly
 
 function matchText(s: string, op: string, targets: readonly Comparand[], folds: boolean): boolean {
   const first = String(targets[0]);
-  const lower = asciiLower(s);
-  const same = (t: Comparand) => (folds ? lower === asciiLower(String(t)) : s === String(t));
+  const folded = foldText(s);
+  const same = (t: Comparand) => (folds ? folded === foldText(String(t)) : s === String(t));
   switch (op) {
     case "eq":
       return same(first);
     case "in":
       return targets.some(same);
     case "contains":
-      return lower.includes(asciiLower(first));
+      return folded.includes(foldText(first));
     case "startsWith":
-      return lower.startsWith(asciiLower(first));
+      return folded.startsWith(foldText(first));
     case "endsWith":
-      return lower.endsWith(asciiLower(first));
+      return folded.endsWith(foldText(first));
     default:
       return op !== "between" && compares(s, op, [first]);
   }
@@ -765,41 +767,50 @@ const optionIndex = (p: PropertyLike, name: unknown) => {
   return i === -1 ? options.length : i;
 };
 
-// [empty, key]: empty values sort last in both directions.
-export function sortRank(row: RowDoc, p: PropertyLike, ctx: ViewContext): Rank {
+// [empty, key, as written]: empty values sort last in both directions, and the last tells apart what
+// the key folds together.
+export type SortRank = [...Rank, Key];
+
+export function sortRank(row: RowDoc, p: PropertyLike, ctx: ViewContext): SortRank {
+  const key = sortKey(row, p, ctx);
+  if (key === null) return [1, 0, 0];
+  return [0, DATES.has(p.type) ? key : foldKey(key), key];
+}
+
+function sortKey(row: RowDoc, p: PropertyLike, ctx: ViewContext): Key | null {
   if (isComputed(p.type)) {
     const v = computedValue(row, p, ctx);
-    return empty(toJson(v)) ? [1, 0] : [0, keyOf(v, asciiLower)];
+    return empty(toJson(v)) ? null : keyOf(v);
   }
   const v = cellValue(row, p);
-  if (p.type === "checkbox") return [0, v === true ? 1 : 0];
-  if (empty(v)) return [1, 0];
+  if (p.type === "checkbox") return v === true ? 1 : 0;
+  if (empty(v)) return null;
   switch (p.type) {
     case "select":
     case "status":
-      return [0, optionIndex(p, v)];
+      return optionIndex(p, v);
     case "multiSelect":
-      return [0, (v as string[]).map((name) => optionIndex(p, name))];
+      return (v as string[]).map((name) => optionIndex(p, name));
     case "relation": {
-      const titles = relatedOf(row, p, ctx).map((d) => asciiLower(d.title));
-      return titles.length > 0 ? [0, titles.join(TITLE_SEPARATOR)] : [1, 0];
+      const titles = relatedOf(row, p, ctx).map((d) => d.title);
+      return titles.length > 0 ? titles.join(TITLE_SEPARATOR) : null;
     }
     case "person":
-      return [0, (v as string[]).map((id) => personKey(id, ctx)).join(TITLE_SEPARATOR)];
+      return (v as string[]).map((id) => personName(id, ctx)).join(TITLE_SEPARATOR);
     case "createdBy":
     case "updatedBy":
-      return [0, personKey(String(v), ctx)];
+      return personName(String(v), ctx);
     case "files":
-      return [0, (v as unknown[]).length];
+      return (v as unknown[]).length;
     case "number":
     case "uniqueId":
-      return typeof v === "number" ? [0, v] : [1, 0];
+      return typeof v === "number" ? v : null;
     default:
-      return [0, DATES.has(p.type) ? String(v) : asciiLower(String(v))];
+      return String(v);
   }
 }
 
-const personKey = (id: string, ctx: ViewContext) => asciiLower(ctx.people?.get(id) ?? id);
+const personName = (id: string, ctx: ViewContext) => ctx.people?.get(id) ?? id;
 
 // The day a date value starts on, or null when it starts with none: "2026", "now", February 30th.
 export function validDay(value: string): string | null {
@@ -929,9 +940,9 @@ export function groupRank(
   if (p.type === "checkbox") return [0, key === "true" ? 1 : 0];
   if (p.type === "number" || p.type === "uniqueId") {
     const n = keyNumber(key);
-    return n === null ? [1, asciiLower(key)] : [0, n];
+    return n === null ? [1, foldText(key)] : [0, n];
   }
-  return [0, asciiLower(labels?.get(key) ?? key)];
+  return [0, foldText(labels?.get(key) ?? key)];
 }
 
 type Ranked = { key: GroupKey; rank: Rank };
@@ -1058,7 +1069,7 @@ export function runView(
   });
 
   // Sort ranks are computed once per row.
-  const ranks = new Map<string, Rank[]>();
+  const ranks = new Map<string, SortRank[]>();
   for (const row of matching)
     ranks.set(
       row.id,
@@ -1073,6 +1084,8 @@ export function runView(
       if (x[0] !== y[0]) return x[0] - y[0];
       const c = compareKeys(x[1], y[1]);
       if (c !== 0) return sorts[i]!.desc ? -c : c;
+      const written = compareKeys(x[2], y[2]);
+      if (written !== 0) return written;
     }
     return a.sortKey < b.sortKey
       ? -1
