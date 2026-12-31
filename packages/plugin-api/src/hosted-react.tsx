@@ -52,6 +52,7 @@ export function useCollabDocument(documentId: string | null): CollabBinding | "l
     loaded: boolean;
     hasBody: boolean;
   } | null>(null);
+  const [round, setRound] = useState(0);
   // A layout effect: a document that is already loaded (open in another tab) is bound before the
   // first paint. The Yjs binding (a chunk of its own) is waited for here too, so the editor
   // is mounted once, over a document it can bind.
@@ -70,11 +71,15 @@ export function useCollabDocument(documentId: string | null): CollabBinding | "l
     };
     if (!loaded) void Promise.all([opened.loaded, loadCollaboration()]).then(done, done);
     if (!opened.hasBody()) void opened.body.then(show);
+    const off = opened.state.subscribe(() => {
+      if (live && opened.state.get().replaced) setRound((n) => n + 1);
+    });
     return () => {
       live = false;
+      off();
       opened.release();
     };
-  }, [collab, documentId]);
+  }, [collab, documentId, round]);
   const state = session?.session.state;
   const readOnly = useSelected(state, (s) => s.readOnly, false);
   const unavailable = useSelected(state, (s) => s.status === "unavailable", false);

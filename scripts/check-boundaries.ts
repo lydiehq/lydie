@@ -65,6 +65,15 @@ export const ALLOWED_INTERNAL: Record<string, readonly string[]> = {
     "@lydie/plume",
     "@lydie/plume-yjs",
   ],
+  "@lydie/relay": ["@lydie/contract", "@lydie/markdown", "@lydie/editor"],
+  "@lydie/relay-folder": [
+    "@lydie/relay",
+    "@lydie/bridge-fs",
+    "@lydie/store",
+    "@lydie/contract",
+    "@lydie/runtime",
+    "@lydie/markdown",
+  ],
   "@lydie/sdk": ["@lydie/contract"],
   // The core of a native app. The editor is for its tests only (TESTS_ONLY).
   "@lydie/host": [
@@ -95,7 +104,8 @@ export const ALLOWED_INTERNAL: Record<string, readonly string[]> = {
     "@lydie/bridge-fs",
     "@lydie/mcp-local",
   ],
-  "@lydie/web": APP_SHELL,
+  // The relay is behind a switch that only development builds have.
+  "@lydie/web": [...APP_SHELL, "@lydie/relay"],
   // The browser extension: a client of the hosted API (inbox.capture) with its own small UI.
   "@lydie/clipper": ["@lydie/contract", "@lydie/markdown", "@lydie/editor", "@lydie/ui"],
   "@lydie/desktop": [...APP_SHELL, "@lydie/mcp-local"],

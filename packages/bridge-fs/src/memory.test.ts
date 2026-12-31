@@ -1230,8 +1230,8 @@ describe("external changes", () => {
     let during: (() => Promise<void>) | null = null;
     const vault = await openMemoryVault({
       ...files,
-      async write(path, data) {
-        const written = await files.write(path, data);
+      async replace(path, data, seen) {
+        const written = await files.replace(path, data, seen);
         const run = path === "Note.md" ? during : null;
         if (run) {
           during = null;
@@ -1276,9 +1276,9 @@ describe("external changes", () => {
     let failing = false;
     const vault = await openMemoryVault({
       ...files,
-      async write(path, data) {
+      async replace(path, data, seen) {
         if (failing && path === "Note.md") throw new Error("disk full");
-        return files.write(path, data);
+        return files.replace(path, data, seen);
       },
     } as MemoryVaultFiles);
     const id = (await idOf(vault, "Note"))!;

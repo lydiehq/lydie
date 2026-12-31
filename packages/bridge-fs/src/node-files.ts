@@ -17,6 +17,7 @@ import {
 } from "node:fs/promises";
 import path, { basename, dirname, join } from "node:path";
 
+import { mayReplace } from "./files.ts";
 import type { VaultChange, VaultDirEntry, VaultFiles, VaultPath } from "./files.ts";
 import { watchNative, watchSurely } from "./native-watch.ts";
 import { isPlainRelativePath, TEMP_MARKER } from "./paths.ts";
@@ -101,7 +102,15 @@ export function nodeVaultFiles(root: string, options: NodeVaultFilesOptions = {}
       await rootIsThere();
       return atomicWrite(abs(path), data, options.hooks);
     },
-    replace: (path, data) => atomicReplace(abs(path), data, options.hooks),
+    async replace(path, data, seen) {
+      if (seen === null) await rootIsThere();
+      const target = abs(path);
+      const isRight = async () => {
+        const info = await lstatOrNull(target);
+        return mayReplace(info && shapeOf(info, true), seen);
+      };
+      return writeOver(target, data, isRight, options.hooks);
+    },
     move: (from, to) => move(abs(from), abs(to)),
     remove: (path, removeOptions) => remove(abs(path), removeOptions),
     removeIfEmpty: (dir) => removeIfEmpty(abs(dir)),
@@ -163,22 +172,19 @@ export async function atomicWrite(
   data: Uint8Array | string,
   hooks?: WriteHooks,
 ): Promise<{ mtime: number; size: number; id?: string }> {
-  return (await writeOver(target, data, false, hooks))!;
+  return (await writeOver(target, data, null, hooks))!;
 }
 
-// null, and nothing written, when there is no file at `target` by the time the new one is ready.
+// null, and nothing written, when `isRight` says no, asked at once and again when the new file is ready.
 // The flush takes milliseconds; between the look and the rename are none.
-const atomicReplace = (target: string, data: Uint8Array | string, hooks?: WriteHooks) =>
-  writeOver(target, data, true, hooks);
-
 async function writeOver(
   target: string,
   data: Uint8Array | string,
-  existing: boolean,
+  isRight: (() => Promise<boolean>) | null,
   hooks?: WriteHooks,
 ): Promise<{ mtime: number; size: number; id?: string } | null> {
   const dir = dirname(target);
-  if (existing && !(await lstatOrNull(target))) return null;
+  if (isRight && !(await isRight())) return null;
   await mkdir(dir, { recursive: true });
   const temp = join(dir, `.${basename(target)}${TEMP_MARKER}${randomBytes(4).toString("hex")}`);
   let mode = 0o644;
@@ -203,7 +209,7 @@ async function writeOver(
   }
   try {
     await hooks?.beforeRename?.(temp, target);
-    if (existing && !(await lstatOrNull(target))) {
+    if (isRight && !(await isRight())) {
       await rm(temp, { force: true });
       return null;
     }

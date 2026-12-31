@@ -62,6 +62,8 @@ export type OpenVaultOptions = {
   // file writes, open documents and rescans wait for the index (the bridge's queue). A folder
   // opened for the first time while empty is indexed before resolving either way.
   indexInBackground?: boolean;
+  // A sync peer will be attached: what moved while the folder was closed is found as one needs it.
+  hasPeer?: boolean;
   // With `indexInBackground`: indexing starts once this settles.
   indexAfter?: Promise<unknown>;
   // Starts a thread that extracts Markdown while many files are indexed (a first open). Default:
@@ -171,6 +173,7 @@ export async function openVault(options: OpenVaultOptions): Promise<Vault> {
     gettingStarted: options.gettingStarted ? "folder" : false,
     ...(options.exports ? { exports: options.exports } : {}),
     ...(options.indexInBackground ? { indexInBackground: true } : {}),
+    ...(options.hasPeer ? { hasPeer: true } : {}),
     ...(options.indexAfter ? { indexAfter: options.indexAfter } : {}),
   });
 }

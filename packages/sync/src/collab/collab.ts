@@ -98,7 +98,8 @@ function saysSomething(type: Y.XmlFragment | Y.XmlText): boolean {
   return (type.toArray() as (Y.XmlElement | Y.XmlText)[]).some(saysSomething);
 }
 
-function textIn(ydoc: Y.Doc): Observable<boolean> {
+// `CollabDocument.hasText` of any page body.
+export function textIn(ydoc: Y.Doc): Observable<boolean> {
   const get = () => saysSomething(ydoc.getXmlFragment("default"));
   return {
     get,

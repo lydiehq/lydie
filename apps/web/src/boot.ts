@@ -53,6 +53,15 @@ async function boot(onProgress: (label: string) => void): Promise<Host> {
   const tc = performance.now();
   const composition = await compose({ benchmark: SEED === "large", onProgress });
   performance.measure("lydie:compose", { start: tc });
+  if (import.meta.env.DEV || import.meta.env.VITE_LYDIE_E2E === "1") {
+    const params = new URLSearchParams(window.location.search);
+    const relay = params.get("relay");
+    if (relay) {
+      const { relayCollab } = await import("./relay.ts");
+      const collab = await relayCollab(relay, params.get("relayToken"));
+      composition.services = { ...composition.services, collab };
+    }
+  }
   const t0 = performance.now();
   const host = await startApp({
     backend: composition.backend,

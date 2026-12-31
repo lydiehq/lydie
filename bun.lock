@@ -140,6 +140,7 @@
         "@lydie/plugin-vim": "workspace:*",
         "@lydie/plugin-web-clipper": "workspace:*",
         "@lydie/plugin-widgets": "workspace:*",
+        "@lydie/relay": "workspace:*",
         "@lydie/runtime": "workspace:*",
         "@lydie/sdk": "workspace:*",
         "@lydie/store": "workspace:*",
@@ -552,6 +553,40 @@
       "devDependencies": {
         "@types/bun": "catalog:",
         "zod": "catalog:",
+      },
+    },
+    "packages/relay": {
+      "name": "@lydie/relay",
+      "version": "0.0.0",
+      "dependencies": {
+        "@lydie/contract": "workspace:*",
+        "@lydie/editor": "workspace:*",
+        "@lydie/markdown": "workspace:*",
+        "@tiptap/y-tiptap": "3.3.2",
+        "fflate": "0.8.4",
+        "fractional-indexing": "4.0.0",
+        "prosemirror-model": "1.25.13",
+        "prosemirror-transform": "1.12.8",
+        "y-protocols": "1.0.7",
+        "yjs": "catalog:",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "@types/node": "catalog:",
+      },
+    },
+    "packages/relay-folder": {
+      "name": "@lydie/relay-folder",
+      "version": "0.0.0",
+      "dependencies": {
+        "@lydie/bridge-fs": "workspace:*",
+        "@lydie/contract": "workspace:*",
+        "@lydie/markdown": "workspace:*",
+        "@lydie/relay": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "@types/node": "catalog:",
       },
     },
     "packages/runtime": {
@@ -1567,6 +1602,10 @@
     "@lydie/plume-yjs": ["@lydie/plume-yjs@workspace:packages/plume-yjs"],
 
     "@lydie/publishing": ["@lydie/publishing@workspace:packages/publishing"],
+
+    "@lydie/relay": ["@lydie/relay@workspace:packages/relay"],
+
+    "@lydie/relay-folder": ["@lydie/relay-folder@workspace:packages/relay-folder"],
 
     "@lydie/runtime": ["@lydie/runtime@workspace:packages/runtime"],
 

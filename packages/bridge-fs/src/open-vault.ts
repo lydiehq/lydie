@@ -104,6 +104,8 @@ export type VaultSetup = {
   gettingStarted?: GettingStartedMode | false;
   exports?: Exports;
   indexInBackground?: boolean;
+  // A sync peer will be attached: what moved while the folder was closed is found as one needs it.
+  hasPeer?: boolean;
   // With `indexInBackground`: indexing starts once this settles (the host's first screen is up).
   indexAfter?: Promise<unknown>;
 };
@@ -264,6 +266,7 @@ export async function openVaultWith(setup: VaultSetup): Promise<Vault> {
     actor,
     ...(typeof setup.watch === "object" ? { watch: setup.watch } : {}),
     ...(setup.onError ? { onError: setup.onError } : {}),
+    ...(setup.hasPeer ? { hasPeer: true } : {}),
     ...(setup.extractPool ? { extractPool: setup.extractPool } : {}),
   });
   const listeners = new Set<(events: readonly LydieEvent[]) => void>();

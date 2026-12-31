@@ -53,6 +53,23 @@ describe("native watching", () => {
     expect(made[0]!.ended).toBe(true);
   });
 
+  it("is closed also when the subscription cannot be ended", async () => {
+    // Linux ends the watch of a folder that is deleted by itself, and the library fails at that.
+    let callback!: SubscribeCallback;
+    const watch = createNativeWatch(
+      async () => async (_dir, own) => {
+        callback = own;
+        return { unsubscribe: () => Promise.reject(new Error("Unable to remove watcher")) };
+      },
+      { keep: false },
+    );
+    const a = recorder();
+    const handle = await watch("/a", [], a.listener);
+    await handle.close();
+    callback(null, [event("x")]);
+    expect(a.seen).toEqual([]);
+  });
+
   it("on Windows keeps the subscription, stops listening, and listens to it again", async () => {
     const { made, watch } = setup(true);
     const first = recorder();

@@ -166,7 +166,9 @@ export function createNativeWatch(
         closed = true;
         if (timer) clearTimeout(timer);
         timer = null;
-        await current?.close();
+        // Nothing listens any more. Linux drops the watch of a deleted folder by itself, and the library
+        // fails at ending that one.
+        await current?.close().catch(() => {});
         current = null;
       },
     };

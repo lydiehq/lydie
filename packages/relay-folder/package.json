@@ -1,0 +1,25 @@
+{
+  "name": "@lydie/relay-folder",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test --timeout 120000 ./test",
+    "typecheck": "bun check"
+  },
+  "dependencies": {
+    "@lydie/bridge-fs": "workspace:*",
+    "@lydie/contract": "workspace:*",
+    "@lydie/markdown": "workspace:*",
+    "@lydie/relay": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "@types/node": "catalog:"
+  }
+}
