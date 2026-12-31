@@ -92,32 +92,102 @@ export function createUploader(options: UploaderOptions): Uploader {
       try {
         return await send(entries, signal);
       } catch (error) {
-        if (!isApiError(error) || !error.retryable || attempt >= retries) throw error;
+        const isFinal = !isApiError(error) || !error.retryable || attempt >= retries;
+        if (isFinal || failedChange(error, entries)) throw error;
         await sleep(backoffDelay(attempt, options.backoff), signal);
       }
     }
   }
 
-  // The server refuses a request over its limit whole. In smaller parts all but the change that is too
-  // large by itself get through: that one would be refused every time, and hold up what comes after it.
-  async function sendInParts(
+  // How often in a row the server failed on a change, by operation id.
+  const failures = new Map<string, number>();
+
+  // Takes what the server answered for out of the queue. A crash before that sends it once more, and
+  // the server answers `duplicate` with the first outcome (dedupe by operation id).
+  async function take(
     entries: readonly AppliedOperation[],
-    signal?: AbortSignal,
-  ): Promise<UploadResult[]> {
-    try {
-      return await sendWithRetry(entries, signal);
-    } catch (error) {
-      if (!isApiError(error) || error.status !== 413) throw error;
-      const [entry] = entries;
-      if (entry && entries.length === 1) {
-        return [{ id: entry.id, operation: entry.operation, status: "rejected", error: TOO_LARGE }];
-      }
-      const half = Math.ceil(entries.length / 2);
-      return [
-        ...(await sendInParts(entries.slice(0, half), signal)),
-        ...(await sendInParts(entries.slice(half), signal)),
-      ];
+    results: readonly UploadResult[],
+    total: DrainResult,
+  ) {
+    options.onResults?.(results);
+    const outcome = settle(entries, results);
+    if (outcome.rejected.length > 0) await options.onRejected?.(outcome.rejected);
+    await options.oplog.remove(outcome.done);
+    for (const id of outcome.done) failures.delete(id);
+    const uploaded = outcome.done.length - outcome.rejected.length;
+    total.uploaded += uploaded;
+    total.rejected += outcome.rejected.length;
+    if (outcome.warnings.length > 0) options.onWarnings?.(outcome.warnings);
+    options.onProgress?.({ uploaded, rejected: outcome.rejected.length });
+    if (outcome.done.length < entries.length) {
+      // The server answered for fewer entries than sent. Never spin on the remainder.
+      throw new ApiError(
+        "server",
+        `Upload answered ${outcome.done.length} of ${entries.length} operations`,
+      );
     }
+    return uploaded;
+  }
+
+  // Sends entries oldest first. One the server fails on every time is passed over, and leaves the queue,
+  // as refused, once a later one got through. Until then it may be the server that is broken, and
+  // several in a row say that it is: then all of them stay.
+  async function sendAll(
+    batches: readonly (readonly AppliedOperation[])[],
+    total: DrainResult,
+    signal?: AbortSignal,
+  ) {
+    let passedOver: AppliedOperation[] = [];
+    let failure: unknown;
+    const setAside = async () => {
+      const entries = passedOver;
+      passedOver = [];
+      if (entries.length > 0) await take(entries, entries.map(refusal(CHANGE_FAILED)), total);
+    };
+    for (const batch of batches) {
+      let rest = batch;
+      let size = rest.length;
+      while (rest.length > 0) {
+        signal?.throwIfAborted();
+        const part = rest.slice(0, size);
+        try {
+          const results = await sendWithRetry(part, signal);
+          const uploaded = await take(part, results, total);
+          rest = rest.slice(part.length);
+          if (uploaded > 0) await setAside();
+          total.batches++;
+        } catch (error) {
+          if (isApiError(error) && error.status === 413) {
+            // In smaller parts all but the change that is too large by itself get through.
+            size = Math.ceil(part.length / 2);
+            if (part.length > 1) continue;
+            await take(part, part.map(refusal(TOO_LARGE)), total);
+            rest = rest.slice(1);
+            continue;
+          }
+          const failed = failedChange(error, part);
+          if (!failed) throw error;
+          failure = error;
+          const before = part.slice(0, failed.results.length);
+          if ((await take(before, failed.results, total)) > 0) await setAside();
+          rest = rest.slice(before.length);
+          const count = (failures.get(failed.entry.id) ?? 0) + 1;
+          failures.set(failed.entry.id, count);
+          const isSuspect = passedOver.length >= BROKEN_AFTER;
+          if (!isSuspect && count <= retries) {
+            await sleep(backoffDelay(count - 1, options.backoff), signal);
+            continue;
+          }
+          // It may pass (a lock, a timeout): the next runs try as well before it is passed over.
+          if (failed.retry && count <= retries * 3) throw error;
+          passedOver.push(failed.entry);
+          rest = rest.slice(1);
+          if (passedOver.length >= LOOK_AHEAD) throw error;
+        }
+      }
+    }
+    if (passedOver.length >= BROKEN_AFTER) throw failure;
+    await setAside();
   }
 
   return {
@@ -130,35 +200,40 @@ export function createUploader(options: UploaderOptions): Uploader {
         if (listed.length === 0) return total;
         // Nothing but this drain removes entries (it holds the upload mutex), so the listed ones
         // go out oldest first in batches that stay under the size cap.
-        for (const batch of bySize(listed, batchBytes)) {
-          signal?.throwIfAborted();
-          const results = await sendInParts(batch, signal);
-          options.onResults?.(results);
-          const outcome = settle(batch, results);
-          // Only now do entries leave the queue. A crash before this line re-sends them, and the
-          // server answers `duplicate` with the first outcome (dedupe by operation id).
-          if (outcome.rejected.length > 0) await options.onRejected?.(outcome.rejected);
-          await options.oplog.remove(outcome.done);
-          total.batches++;
-          total.uploaded += outcome.done.length - outcome.rejected.length;
-          total.rejected += outcome.rejected.length;
-          if (outcome.warnings.length > 0) options.onWarnings?.(outcome.warnings);
-          options.onProgress?.({
-            uploaded: outcome.done.length - outcome.rejected.length,
-            rejected: outcome.rejected.length,
-          });
-          if (outcome.done.length < batch.length) {
-            // The server answered for fewer entries than sent. Never spin on the remainder.
-            throw new ApiError(
-              "server",
-              `Upload answered ${outcome.done.length} of ${batch.length} operations`,
-            );
-          }
-        }
+        await sendAll(bySize(listed, batchBytes), total, signal);
       }
     },
   };
 }
+
+// So many changes in a row that the server fails on, with none applied in between, are its fault.
+const BROKEN_AFTER = 3;
+// How many are passed over at most to find one that the server takes.
+const LOOK_AHEAD = 10;
+
+// The change a server that is up says it failed on, and its answers for those before it. A server from
+// before that says the same of every failure, so nothing may be passed over on its word.
+function failedChange(error: unknown, entries: readonly AppliedOperation[]) {
+  if (!isApiError(error) || error.code !== "change_failed") return null;
+  const { operationId, results, retry } = (error.body?.details ?? {}) as {
+    operationId?: unknown;
+    results?: unknown;
+    retry?: unknown;
+  };
+  if (!Array.isArray(results)) return null;
+  const entry = entries[results.length];
+  if (!entry || entry.id !== operationId) return null;
+  return { entry, results: results as UploadResult[], retry: retry === true };
+}
+
+const refusal =
+  (error: ErrorBody) =>
+  ({ id, operation }: AppliedOperation): UploadResult => ({
+    id,
+    operation,
+    status: "rejected",
+    error,
+  });
 
 // Consecutive runs of entries whose JSON stays under `maxBytes` together (at least one each).
 export function bySize(
@@ -185,6 +260,11 @@ export function bySize(
 const TOO_LARGE: ErrorBody = {
   code: "payload_too_large",
   message: "This change is larger than Lydie Cloud takes at once.",
+};
+
+const CHANGE_FAILED: ErrorBody = {
+  code: "change_failed",
+  message: "Lydie Cloud could not take this change.",
 };
 
 const CONFLICT: ErrorBody = {

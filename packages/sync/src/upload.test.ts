@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
+import type { AppliedOperation } from "@lydie/contract";
+
 import { createFakeCore, makeOp, memoryOplog } from "../test/fake-core.ts";
+import type { FakeCore } from "../test/fake-core.ts";
 import { createApiClient, isApiError } from "./http.ts";
 import type { ApiError } from "./http.ts";
 import { createUploader } from "./upload.ts";
@@ -256,6 +259,129 @@ describe("uploader", () => {
       { operationId: large.id, input: large.input, reason: { code: "payload_too_large" } },
     ]);
     expect(oplog.entries).toHaveLength(0);
+  });
+
+  // A core that is up and fails on some changes: the error names the one, with the results before it.
+  function failsOn(core: FakeCore, ids: Set<string>, retry = false) {
+    const tried: string[] = [];
+    core.hook = ({ path, body }) => {
+      if (path !== "/v1/sync/upload") return undefined;
+      const { operations } = body as { operations: AppliedOperation[] };
+      const at = operations.findIndex((entry) => ids.has(entry.id));
+      const before = at === -1 ? operations : operations.slice(0, at);
+      for (const entry of before)
+        if (!core.applied.some((e) => e.id === entry.id)) core.applied.push(entry);
+      const results = before.map(({ id, operation }) => ({ id, operation, status: "applied" }));
+      if (at === -1) return Response.json({ results });
+      const { id: operationId, operation } = operations[at]!;
+      tried.push(operationId);
+      const details = { processed: at, operationId, operation, retry, results };
+      const error = { code: "change_failed", message: "The server failed on this change", details };
+      return Response.json({ error }, { status: 500 });
+    };
+    return tried;
+  }
+
+  test("a change the server fails on every time is set aside with a reason, and the others go", async () => {
+    const { core, oplog, uploader, rejected } = setup(5);
+    const entries = await oplog.list();
+    const bad = entries[2]!;
+    const tried = failsOn(core, new Set([bad.id]));
+    expect(await uploader.drain()).toMatchObject({ uploaded: 4, rejected: 1 });
+    expect(core.applied).toEqual(entries.filter((e) => e !== bad));
+    // Not at the first failure.
+    expect(tried).toEqual(Array(5).fill(bad.id));
+    expect(rejected).toMatchObject([
+      { operationId: bad.id, input: bad.input, reason: { code: "change_failed" } },
+    ]);
+    expect(oplog.entries).toEqual([]);
+  });
+
+  test("a change the server failed on once is only sent again", async () => {
+    const { core, oplog, uploader, rejected } = setup(3);
+    const entries = await oplog.list();
+    const ids = new Set([entries[1]!.id]);
+    failsOn(core, ids);
+    const { hook } = core;
+    core.hook = async (request) => {
+      const answer = await hook!(request);
+      ids.clear();
+      return answer;
+    };
+    expect(await uploader.drain()).toMatchObject({ uploaded: 3, rejected: 0 });
+    expect(core.applied).toEqual(entries);
+    expect(rejected).toEqual([]);
+  });
+
+  test("several bad changes in a row are set aside once a later one gets through", async () => {
+    const { core, oplog, uploader, rejected } = setup(7);
+    const entries = await oplog.list();
+    const bad = entries.slice(1, 6);
+    failsOn(core, new Set(bad.map((e) => e.id)));
+    expect(await uploader.drain()).toMatchObject({ uploaded: 2, rejected: 5 });
+    expect(core.applied).toEqual([entries[0]!, entries[6]!]);
+    expect(rejected.map((r) => r.operationId)).toEqual(bad.map((e) => e.id));
+  });
+
+  test("a server that fails on everything loses nothing, and takes it all once it works", async () => {
+    const { core, oplog, uploader, rejected } = setup(40);
+    const entries = await oplog.list();
+    const ids = new Set(entries.map((e) => e.id));
+    const tried = failsOn(core, ids);
+    expect((await failure(uploader.drain())).code).toBe("change_failed");
+    expect(oplog.entries).toEqual(entries);
+    expect(rejected).toEqual([]);
+    // Three with every try, seven with one.
+    expect(tried).toHaveLength(22);
+    ids.clear();
+    expect(await uploader.drain()).toMatchObject({ uploaded: 40, rejected: 0 });
+    expect(core.applied).toEqual(entries);
+  });
+
+  test("a change that may pass later is tried in later runs before it is set aside", async () => {
+    const { core, oplog, uploader, rejected } = setup(2);
+    const [bad, good] = await oplog.list();
+    failsOn(core, new Set([bad!.id]), true);
+    let runs = 0;
+    while (oplog.entries.length > 0) {
+      runs++;
+      await uploader.drain().catch(() => {});
+      if (oplog.entries.length > 0) expect(rejected).toEqual([]);
+    }
+    expect(runs).toBeGreaterThan(1);
+    expect(core.applied).toEqual([good!]);
+    expect(rejected.map((r) => r.operationId)).toEqual([bad!.id]);
+  });
+
+  test("a bad change behind one that is too large does not hold up the queue either", async () => {
+    const { core, oplog, uploader, rejected } = setup(6);
+    const entries = await oplog.list();
+    const [large, bad] = [entries[1]!, entries[4]!];
+    failsOn(core, new Set([bad.id]));
+    const { hook } = core;
+    core.hook = (request) =>
+      (request.body as { operations: AppliedOperation[] }).operations.some((e) => e.id === large.id)
+        ? new Response("Payload Too Large", { status: 413 })
+        : hook!(request);
+    expect(await uploader.drain()).toMatchObject({ uploaded: 4, rejected: 2 });
+    expect(rejected.map((r) => [r.operationId, r.reason.code])).toEqual([
+      [large.id, "payload_too_large"],
+      [bad.id, "change_failed"],
+    ]);
+  });
+
+  test("an outage, as every server before says it, passes over nothing", async () => {
+    const { core, oplog, uploader, rejected } = setup(3);
+    core.hook = ({ path }) =>
+      path === "/v1/sync/upload"
+        ? Response.json(
+            { error: { code: "upload_failed", message: "later", details: { processed: 1 } } },
+            { status: 503 },
+          )
+        : undefined;
+    expect((await failure(uploader.drain())).code).toBe("upload_failed");
+    expect(oplog.entries).toHaveLength(3);
+    expect(rejected).toEqual([]);
   });
 
   test("never spins when the server answers fewer entries than sent", async () => {
