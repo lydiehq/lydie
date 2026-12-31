@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { z } from "zod";
 
 import { defineOperation, defineQuery } from "../define.ts";
+import { UNIQUE_ID_SCORE } from "../entities.ts";
 import { LydieError } from "../errors.ts";
 import { createRegistry, operations } from "../registry.ts";
 import { createMcpDispatcher } from "./mcp-dispatch.ts";
@@ -295,5 +296,62 @@ describe("what the directories check in a tool list", () => {
         expect(defs[name!], `${tool.name} → ${name}`).toBeDefined();
       }
     }
+  });
+});
+
+describe("a row named by its unique id", () => {
+  const d = createMcpDispatcher(operations);
+  const A = "01a1d739-c692-22f5-eb34-f86b647e6e9d";
+  const B = "01a1e58a-2fc4-73f6-b6b7-9453b4540bb8";
+  const hit = (id: string, title: string, score = UNIQUE_ID_SCORE) => ({
+    id,
+    title,
+    snippet: "",
+    score,
+  });
+  const over = (hits: Record<string, unknown[]>) => {
+    const ran: [string, unknown][] = [];
+    const execute = async (op: { id: string }, input: unknown) => {
+      ran.push([op.id, input]);
+      const { workspaceId } = input as { workspaceId: string };
+      return op.id === "doc.search" ? { hits: hits[workspaceId] ?? [] } : { ok: true };
+    };
+    return { ran, execute };
+  };
+
+  it("is found with search, past pages that only say it", async () => {
+    const { ran, execute } = over({ ws1: [hit(A, "Fix it"), hit(B, "LYD-12 again", -20)] });
+    await d.call("update_doc", { id: "lyd-12", title: "Fixed" }, execute, { workspaceId: "ws1" });
+    expect(ran).toEqual([
+      ["doc.search", { workspaceId: "ws1", query: "lyd-12", limit: 10 }],
+      ["doc.update", { id: A, title: "Fixed" }],
+    ]);
+  });
+
+  it("is looked for in every workspace the connection reaches", async () => {
+    const { ran, execute } = over({ ws2: [hit(B, "There")] });
+    await d.call("fetch_doc", { id: "LYD-12" }, execute, { workspaces: ["ws1", "ws2"] });
+    expect(ran.at(-1)).toEqual(["doc.get", { id: B }]);
+  });
+
+  it.each([
+    ["not_found", [hit(B, "Only says LYD-12", -20)], "search"],
+    ["invalid_input", [hit(A, "One"), hit(B, "Two")], `${A} ("One"), ${B} ("Two")`],
+  ])("is %s when no one row has it", async (code, hits, hint) => {
+    const { ran, execute } = over({ ws1: hits });
+    const result = await d.call("fetch_doc", { id: "LYD-12" }, execute, { workspaceId: "ws1" });
+    expect(result.isError).toBe(true);
+    const { error } = JSON.parse(result.content[0]!.text) as {
+      error: { code: string; hint: string };
+    };
+    expect(error.code).toBe(code);
+    expect(error.hint).toContain(hint);
+    expect(ran.map(([id]) => id)).toEqual(["doc.search"]);
+  });
+
+  it("costs an id nothing", async () => {
+    const { ran, execute } = over({});
+    await d.call("fetch_doc", { id: A }, execute, { workspaceId: "ws1" });
+    expect(ran).toEqual([["doc.get", { id: A }]]);
   });
 });

@@ -1,6 +1,6 @@
 // In-memory implementations of every port, for tests and for code that needs a runtime without a
 // database. Not optimised; fine for a few thousand documents.
-import { actorRef, linkKey, ownValue, splitUniqueId } from "@lydie/contract";
+import { actorRef, linkKey, ownValue, splitUniqueId, UNIQUE_ID_SCORE } from "@lydie/contract";
 import type {
   Activity,
   AppliedOperation,
@@ -718,7 +718,7 @@ export function createMemoryPorts(): MemoryPorts {
             const i = hits.findIndex((h) => h.id === doc.id);
             if (i !== -1) hits.splice(i, 1);
             const snippet = `<mark>${prefix}-${id.n}</mark>`;
-            hits.push({ id: doc.id, title: doc.title, snippet, score: -1e9 });
+            hits.push({ id: doc.id, title: doc.title, snippet, score: UNIQUE_ID_SCORE });
           }
         }
       }

@@ -393,3 +393,24 @@ test("get_database says what is set, and what it says of options and views can b
   const again = await out<Answer>("get_database", { id: databaseId });
   expect(again.properties[1]!.config!.options).toMatchObject([had[0]!, { name: "Want" }]);
 });
+
+test("fetch_doc and update_doc take a row's unique id", async () => {
+  const { out, errorOf } = await setup();
+  const { database } = await out<{ database: { id: string } }>("create_database", {
+    title: "Bugs",
+  });
+  await out("change_database_schema", {
+    databaseId: database.id,
+    add: [{ name: "ID", type: "uniqueId", key: "number", config: { prefix: "BUG" } }],
+  });
+  await out("write_database_rows", {
+    databaseId: database.id,
+    rows: [{ title: "First" }, { title: "Second, see BUG-1" }],
+  });
+  await out("update_doc", { id: "BUG-1", markdown: "Fixed.\n" });
+  const got = await out<{ document: { title: string }; body: { markdown: string } }>("fetch_doc", {
+    id: "bug-1",
+  });
+  expect([got.document.title, got.body.markdown]).toEqual(["First", "Fixed.\n"]);
+  expect((await errorOf("fetch_doc", { id: "BUG-9" })).code).toBe("not_found");
+});

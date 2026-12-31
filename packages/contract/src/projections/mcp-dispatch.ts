@@ -1,6 +1,8 @@
+import { splitUniqueId } from "../database/index.ts";
 import { mcpToolOf } from "../define.ts";
 import type { AnyOperation } from "../define.ts";
-import type { Actor } from "../entities.ts";
+import { UNIQUE_ID_SCORE } from "../entities.ts";
+import type { Actor, SearchHit } from "../entities.ts";
 import { isLydieError, LydieError } from "../errors.ts";
 import { isUuid } from "../ids.ts";
 import type { Registry } from "../registry.ts";
@@ -80,6 +82,8 @@ export type McpDispatcher = {
   ): Promise<McpCallResult>;
 };
 
+type Execute = (op: AnyOperation, input: unknown) => Promise<unknown>;
+
 // `registry`: every operation the server can run. Its MCP tools are listed, and only those can be
 // called (a server with operations beyond the contract, such as the hosted core, passes them all).
 export function createMcpDispatcher(
@@ -153,6 +157,42 @@ export function createMcpDispatcher(
     return { kind: "run", op, input };
   };
 
+  // A row named by its unique id: search finds it among the pages the caller may see, in every workspace
+  // the connection reaches. Prefixes are not unique, so one id may name rows of several databases.
+  const withRowId = async (
+    op: AnyOperation,
+    input: unknown,
+    connection: McpConnection,
+    execute: Execute,
+  ): Promise<unknown> => {
+    const key = mcpToolOf(op)?.rowInput;
+    const ref = key && isRecord(input) ? input[key] : undefined;
+    const search = registry["doc.search"];
+    if (!key || typeof ref !== "string" || !splitUniqueId(ref) || !search) return input;
+    const workspaces = connection.workspaceId
+      ? [connection.workspaceId]
+      : (connection.workspaces ?? []);
+    const found: SearchHit[] = [];
+    for (const workspaceId of workspaces) {
+      const { hits } = (await execute(search, { workspaceId, query: ref.trim(), limit: 10 })) as {
+        hits: SearchHit[];
+      };
+      found.push(...hits.filter((hit) => hit.score === UNIQUE_ID_SCORE));
+    }
+    const [row] = found;
+    if (!row) {
+      throw new LydieError("not_found", `No row "${ref}" found`, {
+        hint: "search finds documents by title or text; query_database lists a database's rows.",
+      });
+    }
+    if (found.length > 1) {
+      throw new LydieError("invalid_input", `Several rows are called "${ref}"`, {
+        hint: `Pass the id of one: ${found.map((hit) => `${hit.id} (${JSON.stringify(hit.title)})`).join(", ")}.`,
+      });
+    }
+    return { ...(input as object), [key]: row.id };
+  };
+
   return {
     tools,
     resolve,
@@ -164,11 +204,12 @@ export function createMcpDispatcher(
           if (!connection.whoami) throw new LydieError("internal", "whoami is not available here");
           return mcpResult(await connection.whoami());
         }
-        const whole = await execute(resolved.op, resolved.input);
+        const input = await withRowId(resolved.op, resolved.input, connection, execute);
+        const whole = await execute(resolved.op, input);
         const answer = mcpToolOf(resolved.op)?.answer;
         const output = answer ? answer.of(whole as never) : whole;
         if (!connection.docUrl) return mcpResult(output);
-        const inputWorkspace = (resolved.input as Record<string, unknown>).workspaceId;
+        const inputWorkspace = (input as Record<string, unknown>).workspaceId;
         const workspaceId =
           typeof inputWorkspace === "string" ? inputWorkspace : (connection.workspaceId ?? null);
         return mcpResult(withDocUrls(output, workspaceId, connection.docUrl));

@@ -120,8 +120,9 @@ export function toMcpTool(op: AnyOperation, options: { outputSchema?: boolean } 
     name: tool.name,
     title: tool.title,
     description: op.description ? `${op.summary}. ${op.description}` : `${op.summary}.`,
-    inputSchema: typedParameters(
-      withConnectionDefaults(selfContained(op.input, "input", op.recorded)),
+    inputSchema: withRowInput(
+      typedParameters(withConnectionDefaults(selfContained(op.input, "input", op.recorded))),
+      tool.rowInput,
     ),
     ...(withOutput
       ? { outputSchema: withUrlProperty(selfContained(tool.answer?.schema ?? op.output, "output")) }
@@ -135,6 +136,13 @@ export function toMcpTool(op: AnyOperation, options: { outputSchema?: boolean } 
     },
     _meta: { "lydie/operation": op.id, "lydie/scopes": op.scopes },
   };
+}
+
+// A unique id has not the pattern of an id.
+function withRowInput(schema: JsonSchema, key: string | undefined): JsonSchema {
+  if (!key) return schema;
+  const row = { type: "string", description: 'Its id, or a row\'s unique id ("LYD-12").' };
+  return { ...schema, properties: { ...(schema.properties as object), [key]: row } };
 }
 
 // MCP wants an object schema at the root, so a top-level `$ref` (e.g. an output that is exactly

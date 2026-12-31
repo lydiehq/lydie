@@ -352,7 +352,7 @@ export const docUpdate = defineOperation({
   composite: true,
   rest: { method: "PATCH", path: "/documents/{id}" },
   // It can replace the body and drop properties.
-  mcp: { name: "update_doc", title: "Update document", destructive: true },
+  mcp: { name: "update_doc", title: "Update document", destructive: true, rowInput: "id" },
   cli: { command: ["doc", "update"], args: ["id"] },
 });
 
@@ -370,7 +370,7 @@ export const docGet = defineQuery({
   }),
   scopes: ["docs:read"],
   rest: { method: "GET", path: "/documents/{id}" },
-  mcp: { name: "fetch_doc", title: "Fetch document" },
+  mcp: { name: "fetch_doc", title: "Fetch document", rowInput: "id" },
   cli: { command: ["doc", "get"], args: ["id"] },
 });
 

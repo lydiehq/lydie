@@ -228,6 +228,8 @@ export const Block = z
   .meta({ id: "Block" });
 export type Block = z.infer<typeof Block>;
 
+// The score of the page a query names by its unique id ("LYD-12"), in every store.
+export const UNIQUE_ID_SCORE = -1e9;
 export const SearchHit = z
   .object({
     id: Uuid,

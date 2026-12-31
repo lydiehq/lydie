@@ -42,6 +42,8 @@ export type McpToolSpec = {
   openWorld?: boolean;
   // What an agent gets of the output, where the whole of it is mostly what only an app needs.
   answer?: { schema: z.ZodType; of: (output: never) => unknown };
+  // An input that names a document, which may also be a row's unique id ("LYD-12").
+  rowInput?: string;
 };
 
 // Not a tool. The reason names the tool that covers the operation ("update_doc sets the title"),

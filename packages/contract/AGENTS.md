@@ -355,6 +355,9 @@ rowId }` → `{ changed, created }` (composite; REST `POST /database-rows/{rowId
 - `mcp.answer?: { schema, of }`: what an agent gets of the output, where most of it is what only an app
   needs. `get_database` and `create_database` answer without audit fields, sort keys and settings that
   are not set (LYD-371); REST, the SDK and the CLI keep the whole definition.
+- `mcp.rowInput?: string`: an input naming a document that may also be a row's unique id ("LYD-12", LYD-369;
+  `fetch_doc`, `update_doc`). The dispatcher finds the row with `doc.search`, whose hit for it has
+  `UNIQUE_ID_SCORE` in every store; an id several rows have is refused with their ids.
 - Hints (LYD-447): `destructiveHint` is the operation's `destructive` unless `mcp.destructive`
   says otherwise, and `openWorldHint` is `mcp.openWorld ?? false`. The directories count
   overwriting, taking access away and sending outside the workspace as destructive even when Lydie
