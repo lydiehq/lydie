@@ -29,6 +29,8 @@ type Peer = {
   stale: Map<string, Reason>;
   // Documents others were shown its presence in.
   present: Set<string>;
+  // Peers it was told the author of.
+  met: Set<number>;
   asked: Set<string>;
 };
 type Push = Extract<ClientMessage, { type: "push" }>;
@@ -64,8 +66,10 @@ export class TestRelay {
     for (const peer of this.peers) {
       if (peer.user !== user || !docs.length) continue;
       const readable = atLeast(level, "view");
-      if (readable && flips) this.update(peer, this.all(docs), this.recordsOf(docs));
-      else if (readable) this.update(peer, [], [], [], [page]);
+      if (readable && flips) {
+        this.update(peer, this.all(docs), this.recordsOf(docs));
+        this.sayTooOld(peer, docs);
+      } else if (readable) this.update(peer, [], [], [], [page]);
       else {
         this.update(peer, [], [], docs);
         peer.levels.delete(page);
@@ -169,6 +173,7 @@ export class TestRelay {
       levels: new Map(),
       stale: new Map(),
       present: new Set(),
+      met: new Set(),
       asked: new Set(),
     };
     this.peers.add(peer);
@@ -210,7 +215,9 @@ export class TestRelay {
         peer.present.add(m.doc);
         for (const other of this.peers) {
           if (other === peer || !other.isGreeted || !this.reads(other, m.doc)) continue;
-          this.send(other, { ...m, author: peer.user, peer: peer.id });
+          const author = other.met.has(peer.id) ? "" : peer.user;
+          other.met.add(peer.id);
+          this.send(other, { ...m, author, peer: peer.id });
         }
         return;
       case "fetch": {

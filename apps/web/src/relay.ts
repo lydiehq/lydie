@@ -14,7 +14,8 @@ export async function relayCollab(url: string, tokenUrl: string | null): Promise
   const user = { name, color: colourFor(name) };
   const client = await SyncClient.open(indexedDbStorage(url));
   client.onRefused = (refusals) => console.warn("relay: changes were refused", refusals);
-  const collab = createRelayCollab({ client, user });
+  const person = (id: string) => ({ name: id, color: colourFor(id) });
+  const collab = createRelayCollab({ client, user, person });
   const token = async (from: string) => {
     const response = await fetch(from);
     if (response.status === 401) return null;

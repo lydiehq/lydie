@@ -1,5 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 
+import * as Y from "yjs";
+
 import { append, PAGE, until } from "../test/devices.ts";
 import { TestRelay } from "../test/test-relay.ts";
 import { SyncClient } from "./client.ts";
@@ -158,15 +160,71 @@ test("someone whose connection drops is gone at once, and their other window is 
   await ada.client.whenIdle();
   const adas = ada.collab.open(PAGE);
   const bobs = [await device(relay, "bob"), await device(relay, "bob")];
-  // One is not taken for the other by name.
-  bobs[1]!.collab.setUser({ name: "bob's phone", color: "#112233" });
   for (const { collab } of bobs) collab.open(PAGE);
   await until(() => names(adas).length === 3, "both");
 
   // No word from the page itself, as after a crash.
   bobs[0]!.client.disconnect();
   await until(() => names(adas).length === 2, "one to go");
-  expect(names(adas)).toEqual(["ada", "bob's phone"]);
+  expect(names(adas)).toEqual(["ada", "bob"]);
+  bobs[1]!.client.disconnect();
+  await until(() => names(adas).length === 1, "the other");
+});
+
+test("a cursor is shown as whose the relay says it is, not as whom it calls itself", async () => {
+  const relay = new TestRelay();
+  const ada = await device(relay, "ada");
+  append(ada.client.doc(PAGE), "Hello.");
+  await ada.client.whenIdle();
+  const client = new SyncClient();
+  const people: Record<string, string> = { ada: "Ada", eve: "Eve" };
+  const person = (id: string) => ({ name: people[id] ?? "?", color: "#445566" });
+  const collab = createRelayCollab({ client, person });
+  client.connect(relay.transport("bob"));
+  cleanup.push(() => (collab.close(), client.disconnect()));
+  await client.whenIdle();
+  const page = collab.open(PAGE);
+  const eve = await device(relay, "eve");
+  eve.collab.setUser({ name: "Ada", color: "#112233" });
+  eve.collab.open(PAGE);
+  ada.collab.open(PAGE);
+  await until(() => names(page).length === 3, "both");
+  expect(names(page)).toEqual(["Ada", "Eve", undefined]);
+  const colours = [...page.awareness.getStates().values()].map((s) => s.user?.color);
+  expect(colours.filter(Boolean)).toEqual(["#445566", "#445566"]);
+});
+
+test("a selection and a caret arrive as they were set", async () => {
+  const relay = new TestRelay();
+  const ada = await device(relay, "ada");
+  append(ada.client.doc(PAGE), "Hello there.");
+  await ada.client.whenIdle();
+  const bob = await device(relay, "bob");
+  const [adas, bobs] = [ada.collab.open(PAGE), bob.collab.open(PAGE)];
+  await until(() => names(adas).length === 2, "bob");
+  const text = (doc: Y.Doc) =>
+    (doc.getXmlFragment("default").get(0) as Y.XmlElement).get(0) as Y.XmlText;
+  const at = (index: number) => Y.createRelativePositionFromTypeIndex(text(bobs.ydoc), index);
+  const shown = () => {
+    const id = [...adas.awareness.getStates().keys()].find((k) => k !== adas.awareness.clientID)!;
+    const cursor = adas.awareness.getStates().get(id)?.cursor as
+      { anchor: object; head: object } | null | undefined;
+    if (!cursor) return cursor;
+    return [cursor.anchor, cursor.head].map((json) => {
+      const position = Y.createRelativePositionFromJSON(json);
+      return Y.createAbsolutePositionFromRelativePosition(position, adas.ydoc)?.index;
+    });
+  };
+  for (const [anchor, head] of [
+    [0, 5],
+    [7, 7],
+    [12, 3],
+  ] as const) {
+    bobs.awareness.setLocalStateField("cursor", { anchor: at(anchor), head: at(head) });
+    await until(() => shown()?.join() === `${anchor},${head}`, `${anchor} to ${head}`);
+  }
+  bobs.awareness.setLocalStateField("cursor", null);
+  await until(() => shown() === null, "none");
 });
 
 test("others see who has the page open, until they let it go or lose their connection", async () => {
@@ -179,10 +237,6 @@ test("others see who has the page open, until they let it go or lose their conne
   const bobs = bob.collab.open(PAGE);
   await until(() => names(adas).length === 2 && names(bobs).length === 2, "each other");
   expect(names(adas)).toEqual(["ada", "bob"]);
-  // Nothing of Ada's is still on its way once this has arrived.
-  ada.collab.setUser({ name: "Ada", color: "#112233" });
-  await until(() => names(bobs).includes("Ada"), "the new name");
-
   bob.client.disconnect();
   expect(names(bobs)).toEqual(["bob"]);
   bob.connect();
@@ -192,7 +246,6 @@ test("others see who has the page open, until they let it go or lose their conne
   await until(() => names(bobs).length === 1, "ada to go");
   const heard: string[] = [];
   bob.client.onPresence = (_doc, author) => heard.push(author);
-  ada.collab.setUser({ name: "Ada L.", color: "#112233" });
   append(ada.client.doc(PAGE), "Still here, page closed.");
   await ada.client.whenIdle();
   await until(() => bob.client.seen === ada.client.seen, "the edit");

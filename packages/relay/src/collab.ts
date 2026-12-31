@@ -1,14 +1,11 @@
-import {
-  applyAwarenessUpdate,
-  Awareness,
-  encodeAwarenessUpdate,
-  removeAwarenessStates,
-} from "y-protocols/awareness";
+import { applyAwarenessUpdate, Awareness, removeAwarenessStates } from "y-protocols/awareness";
 import * as Y from "yjs";
 
 import { REMOTE } from "./client.ts";
 import type { ClientEvent, SyncClient } from "./client.ts";
-import { MAX_CURSOR_BYTES, squeeze, unsqueeze } from "./seal.ts";
+import { decodePresence, encodePresence } from "./cursor.ts";
+import type { Presence } from "./cursor.ts";
+import { Writer } from "./protocol.ts";
 
 // The shapes the app takes from a collab pool, restated: this package may not depend on the one they
 // come from. `apps/web/src/relay.ts` passes one for the other, so it type checks only while they agree.
@@ -70,7 +67,10 @@ export type RelayCollab = {
 
 export type RelayCollabOptions = {
   client: SyncClient;
+  // Who this is, to themselves. Others see the name `person` has for them there.
   user?: RelayUser;
+  // How to show the person a cursor comes from, by the id the relay knows them by. Default: that id.
+  person?: (id: string) => RelayUser;
   // A cursor is sent at most this often. Default 100 ms.
   presenceMs?: number;
 };
@@ -87,8 +87,8 @@ type Entry = {
   hasBody: boolean;
   body: Promise<void>;
   endWait: () => void;
-  // Whose cursors came over which connection.
-  peers: Map<number, number[]>;
+  // The connections whose cursors are shown, and how often each was heard.
+  peers: Map<number, number>;
   timer: ReturnType<typeof setTimeout> | null;
 };
 
@@ -112,6 +112,7 @@ function observable<T>(initial: T) {
 // it, and a state to show.
 export function createRelayCollab(options: RelayCollabOptions): RelayCollab {
   const { client, presenceMs = 100 } = options;
+  const person = options.person ?? ((name) => ({ name, color: "#888888" }));
   let user = options.user ?? null;
   let isClosed = false;
   const entries = new Map<string, Entry>();
@@ -177,8 +178,7 @@ export function createRelayCollab(options: RelayCollabOptions): RelayCollab {
     if (entry.timer) clearTimeout(entry.timer);
     entry.timer = null;
     if (entry.lifecycle !== "open" || !client.has(entry.id)) return;
-    const { awareness } = entry;
-    client.presence(entry.id, squeeze(encodeAwarenessUpdate(awareness, [awareness.clientID])));
+    client.presence(entry.id, encodePresence(entry.awareness.getLocalState() as Presence));
   }
 
   // Others see this device leave and come anew, and answer with their own cursors.
@@ -190,44 +190,35 @@ export function createRelayCollab(options: RelayCollabOptions): RelayCollab {
   }
 
   function forgetOthers({ awareness, peers }: Entry) {
+    removeAwarenessStates(awareness, [...peers.keys()], REMOTE);
     peers.clear();
-    const others = [...awareness.getStates().keys()].filter((id) => id !== awareness.clientID);
-    removeAwarenessStates(awareness, others, REMOTE);
   }
 
-  function hear(entry: Entry, peer: number, bytes: Uint8Array) {
+  // The awareness takes states by a client's id. Here that is the number of their connection, so
+  // nobody can speak for another.
+  function hear(entry: Entry, peer: number, author: string, bytes: Uint8Array) {
     const { awareness, peers } = entry;
-    const known = new Set(awareness.getStates().keys());
-    const heard: number[] = [];
-    const note = ({ added, updated }: { added: number[]; updated: number[] }) =>
-      heard.push(...added, ...updated);
-    awareness.on("update", note);
+    let presence: Presence;
     try {
-      applyAwarenessUpdate(awareness, unsqueeze(bytes, MAX_CURSOR_BYTES).update, REMOTE);
+      presence = decodePresence(bytes);
     } catch (error) {
       console.warn("relay: a cursor could not be read", error);
       return;
-    } finally {
-      awareness.off("update", note);
     }
-    // A connection has one cursor in a page; after a reload it is another one.
-    if (heard.length) {
-      forgetPeer(entry, peer, heard);
-      peers.set(peer, heard);
-    }
-    // Someone new does not know who was here before them. The clock moves on, or they may ignore it.
-    const isNew = [...awareness.getStates().keys()].some((id) => !known.has(id));
+    if (!presence) return forgetPeer(entry, peer);
+    const isNew = !peers.has(peer);
+    // Above every clock it was heard or forgotten at.
+    const clock = Math.max(peers.get(peer) ?? 0, awareness.meta.get(peer)?.clock ?? 0) + 1;
+    peers.set(peer, clock);
+    const state = JSON.stringify({ user: person(author), cursor: presence.cursor });
+    const update = new Writer().uint(1).uint(peer).uint(clock).string(state).done();
+    applyAwarenessUpdate(awareness, update, REMOTE);
+    // Someone new does not know who was here before them.
     if (isNew) awareness.setLocalState(awareness.getLocalState());
   }
 
-  function forgetPeer({ awareness, peers }: Entry, peer: number, but: number[] = []) {
-    const theirs = (peers.get(peer) ?? []).filter((id) => !but.includes(id));
-    peers.delete(peer);
-    removeAwarenessStates(
-      awareness,
-      theirs.filter((id) => id !== awareness.clientID),
-      REMOTE,
-    );
+  function forgetPeer({ awareness, peers }: Entry, peer: number) {
+    if (peers.delete(peer)) removeAwarenessStates(awareness, [peer], REMOTE);
   }
 
   function createEntry(id: string, hasBody = client.has(id), ydoc = client.doc(id)): Entry {
@@ -353,7 +344,7 @@ export function createRelayCollab(options: RelayCollabOptions): RelayCollab {
         break;
       case "presence": {
         const entry = entries.get(event.doc);
-        if (entry?.lifecycle === "open") hear(entry, event.peer, event.state);
+        if (entry?.lifecycle === "open") hear(entry, event.peer, event.author, event.state);
         break;
       }
       case "left": {

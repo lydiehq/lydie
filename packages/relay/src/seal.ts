@@ -11,11 +11,10 @@ const RAW = 0;
 const DEFLATED = 1;
 const SNAPSHOT = 2;
 
-// What a device holds of one update, comment or cursor once it is inflated. Deflate makes a thousand
+// What a device holds of one update or comment once it is inflated. Deflate makes a thousand
 // bytes of one, so without a limit anyone who may write can run the others out of memory.
 export const MAX_UPDATE_BYTES = 64 * 1024 * 1024;
 export const MAX_COMMENT_BYTES = 64 * 1024;
-export const MAX_CURSOR_BYTES = 8 * 1024;
 
 // The names the editor's document spells out in every update, given to deflate up front so a
 // small page does not pay for them again.

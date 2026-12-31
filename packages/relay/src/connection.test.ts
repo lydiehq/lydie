@@ -6,7 +6,8 @@ import { SyncClient } from "./client.ts";
 import { createRelayCollab } from "./collab.ts";
 import { stayConnected } from "./connection.ts";
 import type { ConnectionOptions } from "./connection.ts";
-import { CLOSE } from "./protocol.ts";
+import { CLOSE, encode } from "./protocol.ts";
+import type { RelayMessage } from "./protocol.ts";
 import { webSocket } from "./transport.ts";
 import type { Transport } from "./transport.ts";
 
@@ -166,4 +167,55 @@ test("a first message that takes longer than the heartbeat still arrives in the 
   );
   await client.whenIdle();
   expect(opened).toBeGreaterThan(1);
+});
+
+// A connection that ends at once, or first greets the client when `greets` says so.
+function failing(greets: () => boolean = () => false) {
+  const opened: number[] = [];
+  const transport: Transport = (handlers) => {
+    opened.push(performance.now());
+    const isUp = greets();
+    queueMicrotask(() => {
+      if (isUp) handlers.message(encode(GREETING));
+      handlers.close();
+    });
+    return { send() {}, close() {} };
+  };
+  return { opened, transport };
+}
+const GREETING = {
+  type: "sync",
+  user: "ada",
+  history: "h",
+  from: 0,
+  head: 0,
+  items: [],
+  records: [],
+  gone: [],
+  level: "none",
+  levels: [],
+} as const satisfies RelayMessage;
+
+test("the wait grows with every attempt that fails, and starts over after one that got through", async () => {
+  let isUp = false;
+  const { opened, transport } = failing(() => isUp);
+  const waits = () => opened.slice(1).map((at, i) => at - opened[i]!);
+  keep(transport, { minMs: 4, maxMs: 1_000, heartbeatMs: 0 });
+  await until(() => opened.length === 6, "five attempts");
+  expect(waits().at(-1)!).toBeGreaterThan(4 * 8 * 0.5);
+  isUp = true;
+  await until(() => opened.length === 7, "one that gets through");
+  await until(() => opened.length === 8, "the next");
+  // The seventh in a row would have been 128 ms at the least.
+  expect(waits().at(-1)!).toBeLessThan(100);
+});
+
+test("a connection that was stopped while it waited is not opened again", async () => {
+  const { opened, transport } = failing();
+  const { client, connection } = keep(transport, { minMs: 20, maxMs: 20, heartbeatMs: 0 });
+  await until(() => client.state === "offline", "the first to end");
+  connection.stop();
+  // Longer than the wait it was in.
+  await Bun.sleep(60);
+  expect(opened).toHaveLength(1);
 });

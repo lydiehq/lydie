@@ -69,7 +69,8 @@ export type ClientMessage =
 // `levels` names the pages whose level this connection was not told yet; in `sync` it is the
 // exceptions, and `level` holds for every other page the device has. "none": there are no others, the
 // relay named every page it has. It does after a loss, when it may not have some that the device has.
-// `peer` is a number for a connection, so that `left` can say whose presence ended with it.
+// `peer` is a number for a connection, so that `left` can say whose presence ended with it. `author` is
+// said once for each and "" after that.
 export type RelayMessage =
   | {
       type: "sync";
@@ -109,7 +110,7 @@ export type RelayMessage =
   | { type: "left"; doc: string; peer: number }
   | { type: "pong" };
 
-// 1, 2, 5, 10-12, 14, 15, 17, 18, 21 and 28 were earlier shapes of messages that have another code now.
+// 1, 2, 5, 10-12, 14, 15, 17, 18, 21, 24 and 28 were earlier shapes of messages that have another code now.
 const CODES = {
   snapshot: 3,
   presence: 4,
@@ -122,7 +123,7 @@ const CODES = {
   refused: 20,
   updates: 22,
   whole: 23,
-  seen: 24,
+  seen: 30,
   left: 25,
   pong: 26,
   hello: 27,

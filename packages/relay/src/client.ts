@@ -222,6 +222,8 @@ export class SyncClient {
   // What a relay that lost its log is given again. "due": it has to be, once connected; the storage
   // knows. Otherwise what of it has not been answered.
   private resending: "no" | "due" | Set<Edit> = "no";
+  // Who is at the other connections, by number. The relay says it once.
+  private authors = new Map<number, string>();
   private listeners = new Set<(event: ClientEvent) => void>();
   private saver: Saver | null = null;
   private link: Link | null = null;
@@ -589,6 +591,7 @@ export class SyncClient {
 
   private dropped(code?: number) {
     this.link = null;
+    this.authors.clear();
     const waiting = this.batches();
     this.inflight.clear();
     this.due.clear();
@@ -1127,7 +1130,9 @@ export class SyncClient {
         else this.tell({ type: "stopped", reason: m.reason });
         break;
       case "presence": {
-        const { doc, author, peer } = m;
+        const { doc, peer } = m;
+        if (m.author) this.authors.set(peer, m.author);
+        const author = this.authors.get(peer) ?? "";
         try {
           const state = this.seal ? this.seal.open(doc, m.state) : m.state;
           this.tell({ type: "presence", doc, author, peer, state });
