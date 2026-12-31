@@ -607,7 +607,10 @@ export class Bridge {
     void this.queue
       .run(async () => {
         this.reported = null;
-        await this.syncPaths(batch.rescan ? [""] : [...batch.paths]);
+        const partial = await this.syncPaths(batch.rescan ? [""] : [...batch.paths]);
+        // @parcel/watcher can drop a change made while it delivers others, without an error. It is
+        // on disk by then, so one look at the whole folder finds it.
+        if (partial) this.takeBatch({ paths: new Set(), rescan: true });
       })
       .catch((error: unknown) => this.fail(error));
   }
@@ -1939,10 +1942,11 @@ export class Bridge {
   }
 
   // `gone`: documents whose files were already missing when this began (see `mayHaveMoved`).
-  private async syncPaths(rawPaths: string[], gone = new Set<string>()): Promise<void> {
+  // Returns whether notes had changed and only part of the folder was looked at.
+  private async syncPaths(rawPaths: string[], gone = new Set<string>()): Promise<boolean> {
     // Nothing to compare the folder with before it is indexed, or when indexing it failed: a
     // comparison with half of it would create its other notes again.
-    if (this.closed || !this.indexed) return;
+    if (this.closed || !this.indexed) return false;
     this.rescans++;
     this.relationEdits.clear();
     // Paths to the keys whose subtree to rescan; the trash and .lydie are handled separately.
@@ -2023,6 +2027,10 @@ export class Bridge {
     if (changedIds.length) {
       for (const listener of this.changeListeners) listener({ ids: changedIds });
     }
+    const changed =
+      plan.created.length + plan.moved.length + plan.removed.length > 0 ||
+      plan.same.some((p) => p.changed);
+    return changed && !tops.includes("");
   }
 
   // Whether the whole folder must be scanned (again) before this plan is applied, because another

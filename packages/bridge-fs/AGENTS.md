@@ -307,6 +307,9 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
   contents, and apply the difference as operations by `BRIDGE_ACTOR` (`history: false`: journaled
   for session undo, never on an undo stack). The file index is recorded once per batch, after
   the operations.
+  @parcel/watcher 2.6.0 can drop a change made while it delivers others, without an error (it reads
+  its list of events and empties it in two steps). So a batch that found changed notes is followed
+  by one rescan of the whole folder (`takeBatch`); batches of the bridge's own writes are not.
   One half of a move can be reported long before the other, and a scan lists folders one after
   another, so a file moved meanwhile can be found nowhere or twice. A document is purged, or a file
   that matches one becomes a new document, only after a scan of the whole folder that began when the
