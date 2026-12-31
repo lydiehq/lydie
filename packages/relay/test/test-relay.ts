@@ -47,6 +47,8 @@ export class TestRelay {
   private peers = new Set<Peer>();
   private levels = new Map<string, { level: Level; since: number }>();
   private cutOff = new Map<string, number | undefined>();
+  // The number a document was last restored at: a copy from before it is replaced, not added to.
+  private resets = new Map<string, number>();
   private nextPeer = 1;
 
   constructor(private readonly compactAfter = 32) {}
@@ -78,6 +80,15 @@ export class TestRelay {
 
   restore(user: string) {
     this.cutOff.delete(user);
+  }
+
+  // Takes someone's updates out of a document, as an operator does with one that devices cannot read.
+  takeOut(doc: string, author: string) {
+    this.log = this.log.filter((e) => e.doc !== doc || e.author !== author);
+    this.resets.set(doc, ++this.head);
+    for (const peer of this.peers) {
+      if (peer.isGreeted && this.reads(peer, doc)) this.sendWhole(peer, doc);
+    }
   }
 
   private can(user: string, page: string) {
@@ -190,23 +201,7 @@ export class TestRelay {
         return;
       case "fetch": {
         if (!this.reads(peer, m.doc)) return this.update(peer, [], [], [m.doc]);
-        peer.stale.delete(m.doc);
-        const { page } = kindOf(m.doc)!;
-        const { level } = this.can(peer.user, page);
-        peer.levels.set(page, level);
-        const [items, records] = [this.all([m.doc]), this.recordsOf([m.doc])];
-        const from = peer.told;
-        peer.told = this.head;
-        this.send(peer, {
-          type: "whole",
-          doc: m.doc,
-          level,
-          from,
-          head: this.head,
-          items,
-          records,
-        });
-        return this.sayTooOld(peer, [m.doc]);
+        return this.sendWhole(peer, m.doc);
       }
       case "push":
         return this.push(peer, m);
@@ -222,10 +217,26 @@ export class TestRelay {
     }
   }
 
+  private sendWhole(peer: Peer, doc: string) {
+    peer.stale.delete(doc);
+    const { page } = kindOf(doc)!;
+    const { level } = this.can(peer.user, page);
+    peer.levels.set(page, level);
+    const [items, records] = [this.all([doc]), this.recordsOf([doc])];
+    const { head } = this;
+    const from = peer.told;
+    peer.told = head;
+    this.send(peer, { type: "whole", doc, level, from, head, items, records });
+    this.sayTooOld(peer, [doc]);
+  }
+
   private greet(peer: Peer, { since, model }: Extract<ClientMessage, { type: "hello" }>) {
     const { user } = peer;
+    const reset = (doc: string) => since > 0 && (this.resets.get(doc) ?? 0) > since;
     const isNew = ({ seq, doc }: { seq: number; doc: string }) =>
-      this.reads(peer, doc) && (seq > since || this.can(user, kindOf(doc)!.page).since > since);
+      this.reads(peer, doc) &&
+      !reset(doc) &&
+      (seq > since || this.can(user, kindOf(doc)!.page).since > since);
     const gone = [...this.levels].flatMap(([key, { level, since: at }]) => {
       const [who, page] = key.split("\n") as [string, string];
       if (who !== user || at <= since || atLeast(level, "view")) return [];
@@ -249,6 +260,7 @@ export class TestRelay {
       level: "full",
       levels,
     });
+    for (const doc of mine.filter(reset)) this.sendWhole(peer, doc);
     this.sayTooOld(peer, mine);
   }
 

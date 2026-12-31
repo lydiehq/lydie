@@ -1,5 +1,4 @@
-import * as Y from "yjs";
-
+import { joinParts } from "./parts.ts";
 import type { PageLevel } from "./protocol.ts";
 import type {
   Kept,
@@ -22,10 +21,10 @@ export function indexedDbStorage(name: string): SyncStorage {
 
   const open = () =>
     (opening ??= new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open(`${name}-relay`, 3);
+      const request = indexedDB.open(`${name}-relay`, 4);
       request.onupgradeneeded = () => {
         const db = request.result;
-        // Versions 1 and 2 were never in a build for people.
+        // Earlier versions were never in a build for people.
         for (const table of [...db.objectStoreNames]) db.deleteObjectStore(table);
         db.createObjectStore("updates", { keyPath: "id" }).createIndex("doc", "doc");
         db.createObjectStore("sent");
@@ -99,16 +98,12 @@ export function indexedDbStorage(name: string): SyncStorage {
         // An unsent update stays by itself: its id is how the client that made it says it was sent.
         for (const [doc, list] of byDoc) {
           const known = list.filter(({ unsent }) => !unsent);
-          if (known.length < 2) {
-            result.updates.push(...list);
+          const update = known.length > 1 ? joinParts(known.map((row) => row.update)) : null;
+          if (!update) {
+            for (const row of list) result.updates.push(row);
             continue;
           }
-          const whole = {
-            id: crypto.randomUUID(),
-            doc,
-            update: Y.mergeUpdates(known.map(({ update }) => update)),
-            unsent: false,
-          };
+          const whole = { id: crypto.randomUUID(), doc, update, unsent: false };
           for (const { id } of known) updates.delete(id);
           updates.put(whole);
           result.updates.push(whole, ...list.filter(({ unsent }) => unsent));

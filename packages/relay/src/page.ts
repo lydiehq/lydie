@@ -306,7 +306,8 @@ export function fileNote(_doc: string, ydoc: Y.Doc): Uint8Array | null {
 
 export type Pages = {
   note(id: string): Uint8Array | null;
-  bytes(id: string): Uint8Array | null;
+  // A document of the caller's own, or null when the page is open.
+  copy(id: string): Y.Doc | null;
   doc(id: string): Y.Doc;
 };
 
@@ -341,11 +342,20 @@ export function pageFile(pages: Pages, id: string): PageFile {
       database: null,
     };
   }
-  const bytes = pages.bytes(id);
-  if (!bytes) return fileOf(pages.doc(id));
+  const copy = pages.copy(id);
+  if (!copy) return fileOf(pages.doc(id));
+  try {
+    return fileOf(copy);
+  } finally {
+    copy.destroy();
+  }
+}
+
+// The same of a document's state (`Refusal.state`).
+export function pageFileOf(state: Uint8Array): PageFile {
   const copy = new Y.Doc();
   try {
-    Y.applyUpdate(copy, bytes);
+    Y.applyUpdate(copy, state);
     return fileOf(copy);
   } finally {
     copy.destroy();

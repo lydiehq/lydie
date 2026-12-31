@@ -8,7 +8,7 @@ import * as Y from "yjs";
 
 import { REMOTE } from "./client.ts";
 import type { ClientEvent, SyncClient } from "./client.ts";
-import { squeeze, unsqueeze } from "./seal.ts";
+import { MAX_CURSOR_BYTES, squeeze, unsqueeze } from "./seal.ts";
 
 // The shapes the app takes from a collab pool, restated: this package may not depend on the one they
 // come from. `apps/web/src/relay.ts` passes one for the other, so it type checks only while they agree.
@@ -25,7 +25,8 @@ export type RelayDocState = {
   level: string | null;
   unsyncedChanges: number;
   unsent: boolean;
-  // Why it is unavailable or read-only: "forbidden", or "too-old" when the page needs a newer app.
+  // Why it is unavailable or read-only: "forbidden", "too-old" when the page needs a newer app, or
+  // "unreadable" when something in it is damaged.
   reason: string | null;
   lastSyncedAt: string | null;
   // Unavailable with changes the relay has not taken, which stay on this device.
@@ -159,6 +160,7 @@ export function createRelayCollab(options: RelayCollabOptions): RelayCollab {
     };
     if (next.status === "unavailable") next.reason = "forbidden";
     else if (client.tooOldFor(id) !== null) next.reason = "too-old";
+    else if (client.isUnreadable(id)) next.reason = "unreadable";
     if (next.status === "synced" && before?.status !== "synced") {
       next.lastSyncedAt = new Date().toISOString();
     }
@@ -201,7 +203,7 @@ export function createRelayCollab(options: RelayCollabOptions): RelayCollab {
       heard.push(...added, ...updated);
     awareness.on("update", note);
     try {
-      applyAwarenessUpdate(awareness, unsqueeze(bytes).update, REMOTE);
+      applyAwarenessUpdate(awareness, unsqueeze(bytes, MAX_CURSOR_BYTES).update, REMOTE);
     } catch (error) {
       console.warn("relay: a cursor could not be read", error);
       return;
@@ -345,6 +347,7 @@ export function createRelayCollab(options: RelayCollabOptions): RelayCollab {
         break;
       case "level":
       case "too-old":
+      case "unreadable":
         for (const entry of entries.values()) refresh(entry);
         publish();
         break;

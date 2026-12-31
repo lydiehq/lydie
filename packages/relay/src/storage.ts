@@ -1,19 +1,18 @@
-import * as Y from "yjs";
-
 import type { Level } from "./kinds.ts";
 import type { LogDraft, LogRecord } from "./log.ts";
+import { joinParts, mergeUpdates } from "./parts.ts";
 import type { PageLevel } from "./protocol.ts";
+import { wrap } from "./seal.ts";
 
 export type StoredUpdate = {
   id: string;
   doc: string;
+  // One of the document's parts (`parts.ts`), as it came from the relay or with a tag in front.
   update: Uint8Array;
   // A change made here that the relay has not taken.
   unsent: boolean;
   // Unsent changes with the same group are sent all or nothing.
   group?: string | null;
-  // What came beside a snapshot; it describes the doc only while this is its one update.
-  note?: Uint8Array | null;
 };
 
 // A log record or a raised model number that the relay has not taken.
@@ -127,13 +126,10 @@ export type Edit = {
   row: Row | null;
 };
 
-type Unsaved = { edits: Edit[]; received: Uint8Array[]; note: Uint8Array | null };
+type Unsaved = { edits: Edit[]; received: Uint8Array[] };
 
 const SAVE_MS = 200;
 export const RETRY_MS = 1_000;
-
-const merge = (updates: Uint8Array[]) =>
-  updates.length === 1 ? updates[0]! : Y.mergeUpdates(updates);
 
 // Gathers what changes in a client and stores it, at most every SAVE_MS.
 export class Saver {
@@ -158,7 +154,7 @@ export class Saver {
 
   private unsaved(doc: string): Unsaved {
     let unsaved = this.docs.get(doc);
-    if (!unsaved) this.docs.set(doc, (unsaved = { edits: [], received: [], note: null }));
+    if (!unsaved) this.docs.set(doc, (unsaved = { edits: [], received: [] }));
     return unsaved;
   }
 
@@ -167,10 +163,9 @@ export class Saver {
     this.moved();
   }
 
-  received(doc: string, updates: Uint8Array[], note: Uint8Array | null) {
-    const unsaved = this.unsaved(doc);
-    unsaved.note = note;
-    unsaved.received.push(...updates);
+  received(doc: string, parts: readonly Uint8Array[]) {
+    const { received } = this.unsaved(doc);
+    for (const part of parts) received.push(part);
     this.moved();
   }
 
@@ -189,7 +184,7 @@ export class Saver {
         this.sentRows.push(row.id);
       } else {
         this.dropped.add(row.id);
-        if (taken.length) this.received(doc, taken, null);
+        if (taken.length) this.received(doc, taken.map(wrap));
       }
     }
     this.moved();
@@ -229,9 +224,9 @@ export class Saver {
   }
 
   // The relay's copy in place of what is stored, with the changes made here that still wait.
-  replaced(doc: string, updates: Uint8Array[], note: Uint8Array | null, waiting: Edit[]) {
+  replaced(doc: string, parts: readonly Uint8Array[], waiting: Edit[]) {
     this.gone(doc);
-    if (updates.length) this.received(doc, updates, note);
+    if (parts.length) this.received(doc, parts);
     for (const edit of waiting) {
       if (edit.row) this.dropped.add(edit.row.id);
       edit.row = null;
@@ -246,11 +241,11 @@ export class Saver {
 
   private take(): StoredChange {
     const add: StoredUpdate[] = [];
-    for (const [doc, { edits, received, note }] of this.docs) {
+    for (const [doc, { edits, received }] of this.docs) {
       const known = [...received];
       const rows: Row[] = [];
       for (const edit of edits) {
-        if (edit.state === "taken") known.push(edit.update);
+        if (edit.state === "taken") known.push(wrap(edit.update));
         if (edit.state !== "waiting") continue;
         let row = rows.at(-1);
         // Only neighbours share a row, so that the order survives.
@@ -260,13 +255,13 @@ export class Saver {
         row.edits.push(edit);
         edit.row = row;
       }
-      if (known.length) {
-        const beside = known.length === 1 ? note : null;
-        add.push({ id: rowId(), doc, update: merge(known), unsent: false, note: beside });
+      const joined = known.length ? joinParts(known) : null;
+      for (const update of joined ? [joined] : known) {
+        add.push({ id: rowId(), doc, update, unsent: false });
       }
       for (const row of rows) {
         const { group } = row.edits[0]!;
-        const update = merge(row.edits.map((e) => e.update));
+        const update = wrap(mergeUpdates(row.edits.map((e) => e.update)));
         add.push({ id: row.id, doc, update, unsent: true, group });
       }
     }

@@ -4,6 +4,7 @@ import { atLeast, kindOf } from "./kinds.ts";
 import type { Level } from "./kinds.ts";
 import { mayChange, redact } from "./log.ts";
 import type { LogDraft, LogRecord } from "./log.ts";
+import { build, joinParts, mergeUpdates, noteOf, readParts } from "./parts.ts";
 import {
   CLOSE,
   decodeRelay,
@@ -24,7 +25,14 @@ import type {
   Refused,
   RelayMessage,
 } from "./protocol.ts";
-import { squeeze, squeezeSnapshot, unsqueeze } from "./seal.ts";
+import {
+  MAX_COMMENT_BYTES,
+  MAX_UPDATE_BYTES,
+  squeeze,
+  squeezeSnapshot,
+  unsqueeze,
+  wrap,
+} from "./seal.ts";
 import type { Seal } from "./seal.ts";
 import { RETRY_MS, rowId, Saver } from "./storage.ts";
 import type { Edit, StoredItem, SyncStorage } from "./storage.ts";
@@ -34,6 +42,7 @@ export const REMOTE = Symbol("remote");
 
 // Kept beside the documents (`keep`).
 const HISTORY = "relay:history";
+const UNREADABLE = "relay:unreadable:";
 
 // Browsers have no setImmediate.
 const later: (run: () => void) => void =
@@ -82,6 +91,8 @@ export type ClientEvent =
   | { type: "level"; pages: ReadonlySet<string> }
   // Documents in a newer model than this app writes: readable, but every change is refused.
   | { type: "too-old"; docs: string[] }
+  // Documents with an update in them that this device cannot read (`isUnreadable`).
+  | { type: "unreadable"; docs: string[] }
   | { type: "snapshot-refused"; doc: string; reason: Reason }
   // The relay is about to hang up, and why. What was not acknowledged is kept.
   | { type: "stopped"; reason: Reason }
@@ -126,10 +137,7 @@ function addTo(edits: Map<string, Edit[]>, doc: string, more: Edit[]) {
 const PART_OVERHEAD = 32;
 const nameBytes = (...names: string[]) => names.reduce((sum, name) => sum + 3 * name.length, 0);
 
-const merge = (updates: Uint8Array[]) =>
-  updates.length === 1 ? updates[0]! : Y.mergeUpdates(updates);
-
-const bytesOf = (edits: Edit[]) => merge(edits.map((e) => e.update));
+const bytesOf = (edits: Edit[]) => mergeUpdates(edits.map((e) => e.update));
 
 const newId = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) =>
@@ -140,9 +148,11 @@ const newId = () =>
 // words off as another's.
 const recordContext = (doc: string, d: LogDraft) => [doc, d.op, d.id, d.target].join("\n");
 
-// A doc this device holds but has not opened: the updates it was sent, as bytes. `note` is the
-// one its snapshot came with, for as long as nothing arrived after that snapshot.
-type Closed = { updates: Uint8Array[]; note: Uint8Array | null };
+// A doc this device holds but has not opened: its parts as they arrived. They are looked into only
+// when something reads the doc, so what is wrong with one is found then.
+type Closed = { parts: Uint8Array[] };
+// More are put together, or a page nobody opens would grow with every key someone else types.
+const MAX_PARTS = 64;
 
 // A device's copy of the docs it may read, kept in step with the relay. A doc stays closed, as
 // the bytes it arrived in, until something on the device opens it: ten thousand open Yjs
@@ -180,6 +190,9 @@ export class SyncClient {
   // Documents the relay asked a snapshot of, made once nothing is waiting to be sent.
   private due = new Set<string>();
   private newer = new Map<string, number>();
+  // Documents with a part that cannot be read. "stored": found by an earlier run, whose app may have
+  // known less than this one, so the relay is asked for the document once.
+  private unreadable = new Map<string, "stored" | "found">();
   private listeners = new Set<(event: ClientEvent) => void>();
   private saver: Saver | null = null;
   private link: Link | null = null;
@@ -206,15 +219,12 @@ export class SyncClient {
     const stored = await storage.load();
     client.seen = stored.seen;
     const waiting: { id: string; group: string | null; add(batch: Batch): void }[] = [];
-    for (const { id, doc, update, unsent, note, group = null } of stored.updates) {
+    for (const { id, doc, update: part, unsent, group = null } of stored.updates) {
       const closed = client.closed.get(doc);
-      if (closed) {
-        closed.updates.push(update);
-        closed.note = null;
-      } else {
-        client.closed.set(doc, { updates: [update], note: (!unsent && note) || null });
-      }
+      if (closed) closed.parts.push(part);
+      else client.closed.set(doc, { parts: [part] });
       if (!unsent) continue;
+      const { update } = unsqueeze(part);
       const edit: Edit = { id, update, group, state: "waiting", row: null };
       edit.row = { id, edits: [edit] };
       waiting.push({ id, group, add: (batch) => addTo(batch.edits, doc, [edit]) });
@@ -246,6 +256,9 @@ export class SyncClient {
     }
     for (const { key, value } of stored.kept) if (value !== null) client.kept.set(key, value);
     client.history = client.kept.get(HISTORY) ?? "";
+    for (const key of client.takeKept(UNREADABLE).keys()) {
+      client.unreadable.set(key.slice(UNREADABLE.length), "stored");
+    }
     client.saver = new Saver(storage, () => client.seen);
     return client;
   }
@@ -304,7 +317,7 @@ export class SyncClient {
   // Whether the relay would take a change to this document, as far as this device was told.
   mayWrite(id: string): boolean {
     const kind = kindOf(id);
-    if (!kind || this.newer.has(id)) return false;
+    if (!kind || this.newer.has(id) || this.unreadable.has(id)) return false;
     const level = this.levels.get(kind.page);
     return level === undefined || atLeast(level, kind.write);
   }
@@ -313,6 +326,25 @@ export class SyncClient {
   // (`reload`, or `gone`) the document must not be made anew.
   awaits(id: string): boolean {
     return this.wanted.has(id);
+  }
+
+  // Whether a document has an update in it that this device cannot read. The rest of it is there, and
+  // still kept in step, but it is not to be written: nobody here knows what it says. It ends with a
+  // copy that can be read (`reload`).
+  isUnreadable(id: string): boolean {
+    return this.unreadable.has(id);
+  }
+
+  private markUnreadable(id: string) {
+    const before = this.unreadable.get(id);
+    this.unreadable.set(id, "found");
+    if (before) return;
+    this.keep(UNREADABLE + id, "1");
+    this.tell({ type: "unreadable", docs: [id] });
+  }
+
+  private readable(id: string) {
+    if (this.unreadable.delete(id)) this.keep(UNREADABLE + id, null);
   }
 
   // How many changes made here to a document the relay has not taken.
@@ -367,12 +399,10 @@ export class SyncClient {
     let ydoc = this.open.get(id);
     if (ydoc) return ydoc;
     if (kindOf(id)?.log) throw new Error(`${id} is a log`);
-    ydoc = new Y.Doc({ gc: true });
     const closed = this.closed.get(id);
-    if (closed) {
-      this.closed.delete(id);
-      if (closed.updates.length) Y.applyUpdate(ydoc, merge(closed.updates), REMOTE);
-    }
+    const built = build(closed?.parts ?? [], REMOTE);
+    ydoc = built.ydoc;
+    this.closed.delete(id);
     ydoc.on("update", (update: Uint8Array, origin: unknown) => {
       if (origin === REMOTE) return;
       const batch = this.batch();
@@ -384,6 +414,7 @@ export class SyncClient {
       this.tell({ type: "unsent", docs: new Set([id]) });
     });
     this.open.set(id, ydoc);
+    if (!built.isWhole) this.markUnreadable(id);
     return ydoc;
   }
 
@@ -394,34 +425,34 @@ export class SyncClient {
     try {
       return fn(ydoc);
     } finally {
-      if (!wasOpen) {
-        this.open.delete(id);
-        this.closed.set(id, { updates: [Y.encodeStateAsUpdate(ydoc)], note: null });
-        ydoc.destroy();
-      }
+      if (!wasOpen) this.shut(id, ydoc);
     }
   }
 
-  // A closed doc's note, when it still describes the doc; otherwise null (open it instead).
-  note(id: string): Uint8Array | null {
-    return this.closed.get(id)?.note ?? null;
+  private shut(id: string, ydoc: Y.Doc, part = wrap(Y.encodeStateAsUpdate(ydoc))) {
+    this.open.delete(id);
+    this.closed.set(id, { parts: [part] });
+    ydoc.destroy();
   }
 
-  // A closed doc's state as one update, without opening it here.
-  bytes(id: string): Uint8Array | null {
+  // A closed doc's note, when it still describes the doc; otherwise null (read a copy instead).
+  note(id: string): Uint8Array | null {
+    return noteOf(this.closed.get(id)?.parts ?? []);
+  }
+
+  // A closed doc as a document of the caller's own, to read and destroy.
+  copy(id: string): Y.Doc | null {
     const closed = this.closed.get(id);
     if (!closed) return null;
-    if (closed.updates.length > 1) closed.updates = [Y.mergeUpdates(closed.updates)];
-    return closed.updates[0] ?? null;
+    const { ydoc, isWhole } = build(closed.parts);
+    if (!isWhole) this.markUnreadable(id);
+    return ydoc;
   }
 
   // Closes an open doc with nothing left to send, keeping its bytes.
   close(id: string): void {
     const ydoc = this.open.get(id);
-    if (!ydoc || this.waiting(id).length) return;
-    this.closed.set(id, { updates: [Y.encodeStateAsUpdate(ydoc)], note: null });
-    this.open.delete(id);
-    ydoc.destroy();
+    if (ydoc && !this.waiting(id).length) this.shut(id, ydoc);
   }
 
   // A log's records as the relay stored them, in order.
@@ -631,9 +662,11 @@ export class SyncClient {
     for (const [doc, waiting] of batch.edits) {
       let count = waiting.length;
       for (;;) {
-        const update = this.out(doc, squeeze(bytesOf(waiting.slice(0, count))));
+        const plain = bytesOf(waiting.slice(0, count));
+        const update = this.out(doc, squeeze(plain));
         const more = update.byteLength + PART_OVERHEAD + nameBytes(doc);
-        if (fits(more) && parts.items.length < MAX_PUSH_PARTS) {
+        const isReadable = plain.byteLength <= MAX_UPDATE_BYTES;
+        if (isReadable && fits(more) && parts.items.length < MAX_PUSH_PARTS) {
           bytes += more;
           parts.items.push({ doc, update });
           break;
@@ -651,11 +684,12 @@ export class SyncClient {
       edits.delete(doc);
     }
     for (const [i, { doc, draft }] of batch.records.entries()) {
+      const isLong = draft.payload.byteLength > MAX_COMMENT_BYTES;
       const payload = draft.payload.byteLength
         ? this.out(recordContext(doc, draft), squeeze(draft.payload))
         : draft.payload;
       const more = payload.byteLength + PART_OVERHEAD + nameBytes(doc, draft.id, draft.target);
-      if (!fits(more) || i === MAX_PUSH_RECORDS) {
+      if (isLong || !fits(more) || i === MAX_PUSH_RECORDS) {
         if (parts.atomic) return tooLarge(everything());
         if (parts.items.length || parts.models.length || i) return done();
         const [item] = batch.records.splice(0, 1);
@@ -671,41 +705,31 @@ export class SyncClient {
     return done();
   }
 
-  private read(item: Item): { update: Uint8Array; note: Uint8Array | null } {
-    return unsqueeze(this.seal ? this.seal.open(item.doc, item.update) : item.update);
+  // An update as it is kept, or null when it is sealed with another key or not at all.
+  private opened(item: Item): Uint8Array | null {
+    if (!this.seal) return item.update.slice();
+    try {
+      return this.seal.open(item.doc, item.update);
+    } catch {
+      this.markUnreadable(item.doc);
+      return null;
+    }
   }
 
   private apply(items: Item[], records: RecordItem[], levels: PageLevel[]) {
-    const byDoc = new Map<string, Closed>();
+    const byDoc = new Map<string, Uint8Array[]>();
     for (const item of items) {
-      const { update, note } = this.read(item);
-      // The whole document is on its way and has this in it. The stored copy still counts on it.
-      if (this.wanted.has(item.doc)) {
-        this.saver?.received(item.doc, [update], null);
-        continue;
-      }
+      const part = this.opened(item);
+      if (!part) continue;
       const got = byDoc.get(item.doc);
-      if (got) {
-        got.updates.push(update);
-        got.note = null;
-      } else {
-        byDoc.set(item.doc, { updates: [update], note });
-      }
+      if (got) got.push(part);
+      else byDoc.set(item.doc, [part]);
     }
-    for (const [doc, got] of byDoc) {
-      this.saver?.received(doc, got.updates, this.has(doc) ? null : got.note);
-      const ydoc = this.open.get(doc);
-      if (ydoc) {
-        Y.applyUpdate(ydoc, merge(got.updates), REMOTE);
-        continue;
-      }
-      const closed = this.closed.get(doc);
-      if (closed) {
-        closed.updates.push(...got.updates);
-        closed.note = null;
-      } else {
-        this.closed.set(doc, got);
-      }
+    for (const [doc, parts] of byDoc) {
+      this.saver?.received(doc, parts);
+      // The whole document is on its way and has this in it. Only the stored copy still counts on it.
+      if (this.wanted.has(doc)) byDoc.delete(doc);
+      else this.take(doc, parts);
     }
     const changed = new Set(byDoc.keys());
     for (const record of records) {
@@ -714,6 +738,31 @@ export class SyncClient {
     }
     this.setLevels(levels);
     if (changed.size) this.tell({ type: "remote", docs: changed });
+  }
+
+  private take(doc: string, parts: Uint8Array[]) {
+    const ydoc = this.open.get(doc);
+    if (!ydoc) {
+      const closed = this.closed.get(doc);
+      if (!closed) return void this.closed.set(doc, { parts });
+      for (const part of parts) closed.parts.push(part);
+      if (closed.parts.length <= MAX_PARTS) return;
+      const joined = joinParts(closed.parts);
+      if (joined) closed.parts = [joined];
+      return;
+    }
+    const { update, isWhole } = readParts(parts);
+    if (!isWhole) this.markUnreadable(doc);
+    if (!update) return;
+    try {
+      Y.applyUpdate(ydoc, update, REMOTE);
+    } catch (error) {
+      // Yjs passes on what a listener throws, and then the update is in the document all the same.
+      const { ydoc: copy, isWhole: isSound } = build([wrap(Y.encodeStateAsUpdate(ydoc)), ...parts]);
+      copy.destroy();
+      if (isSound) console.error("relay: a listener failed on a remote change", error);
+      else this.markUnreadable(doc);
+    }
   }
 
   private setLevels(levels: Iterable<PageLevel>) {
@@ -746,7 +795,8 @@ export class SyncClient {
       try {
         const context = recordContext(doc, record);
         const sealed = record.payload;
-        record.payload = unsqueeze(this.seal ? this.seal.open(context, sealed) : sealed).update;
+        const opened = this.seal ? this.seal.open(context, sealed) : sealed;
+        record.payload = unsqueeze(opened, MAX_COMMENT_BYTES).update;
       } catch {
         record.payload = new Uint8Array();
       }
@@ -813,7 +863,9 @@ export class SyncClient {
     for (const [doc, edits] of lost) {
       const ydoc = this.open.get(doc);
       const update = bytesOf(edits);
-      const state = ydoc ? Y.encodeStateAsUpdate(ydoc) : (this.bytes(doc) ?? update);
+      const state = ydoc
+        ? Y.encodeStateAsUpdate(ydoc)
+        : (readParts(this.closed.get(doc)?.parts ?? []).update ?? update);
       refusals.push({ kind: "document", doc, reason: reasons.get(doc)!, lost: update, state });
       this.saver?.settled(doc, edits, "lost");
     }
@@ -872,6 +924,7 @@ export class SyncClient {
       const page = kindOf(doc)?.page ?? doc;
       this.wanted.delete(doc);
       this.newer.delete(doc);
+      this.readable(doc);
       this.levels.delete(page);
       this.saver?.gone(doc);
       this.saver?.leveled({ page, level: "none" });
@@ -885,22 +938,32 @@ export class SyncClient {
   // still on their way.
   private replace({ doc, level, items, records }: Extract<RelayMessage, { type: "whole" }>) {
     this.wanted.delete(doc);
-    this.forget(doc);
-    const { page } = kindOf(doc)!;
-    if (kindOf(doc)?.log) {
+    const { page, log } = kindOf(doc)!;
+    this.setLevels([{ page, level }]);
+    if (log) {
+      this.forget(doc);
       this.saver?.gone(doc);
       for (const record of records) this.store(record);
-    } else {
-      const read = items.map((item) => this.read(item));
-      const theirs = read.map((r) => r.update);
-      const mine = this.waiting(doc);
-      const updates = [...theirs, ...mine.map((e) => e.update)];
-      const note = updates.length === 1 ? (read[0]?.note ?? null) : null;
-      if (updates.length) this.closed.set(doc, { updates, note });
-      this.saver?.replaced(doc, theirs, note, mine);
-    }
-    this.setLevels([{ page, level }]);
+    } else if (!this.replacePage(doc, items)) return;
     this.tell({ type: "reload", docs: [doc] });
+  }
+
+  private replacePage(doc: string, items: Item[]): boolean {
+    const theirs = items.flatMap((item) => this.opened(item) ?? []);
+    const { ydoc, isWhole } = build(theirs);
+    ydoc.destroy();
+    if (isWhole && theirs.length === items.length) this.readable(doc);
+    else {
+      this.markUnreadable(doc);
+      // The copy that is here has more in it than what can be read of the relay's.
+      if (this.has(doc)) return false;
+    }
+    this.forget(doc);
+    const mine = this.waiting(doc);
+    const parts = [...theirs, ...mine.map((e) => wrap(e.update))];
+    if (parts.length) this.closed.set(doc, { parts });
+    this.saver?.replaced(doc, theirs, mine);
+    return true;
   }
 
   private reached(head: number) {
@@ -920,6 +983,7 @@ export class SyncClient {
         this.history = m.history;
         this.reached(m.head);
         this.enter("online");
+        for (const [doc, from] of this.unreadable) if (from === "stored") this.wanted.add(doc);
         this.want(this.wanted);
         this.flush();
         break;
@@ -952,8 +1016,12 @@ export class SyncClient {
         break;
       case "presence": {
         const { doc, author, peer } = m;
-        const state = this.seal ? this.seal.open(doc, m.state) : m.state;
-        this.tell({ type: "presence", doc, author, peer, state });
+        try {
+          const state = this.seal ? this.seal.open(doc, m.state) : m.state;
+          this.tell({ type: "presence", doc, author, peer, state });
+        } catch (error) {
+          console.warn("relay: a cursor could not be read", error);
+        }
         break;
       }
       case "left":
@@ -980,16 +1048,16 @@ export class SyncClient {
       const wasOpen = this.open.has(doc);
       const ydoc = this.doc(doc);
       const state = Y.encodeStateAsUpdate(ydoc);
-      const note = this.noteOf?.(doc, ydoc) ?? null;
-      const sealed = this.out(doc, note ? squeezeSnapshot(state, note) : squeeze(state));
-      const message = encode({ type: "snapshot", doc, covers: this.seen, state: sealed });
-      // The relay would hang up on a larger one; the page keeps its updates instead.
-      if (message.byteLength <= this.maxMessageBytes) this.link?.send(message);
-      if (!wasOpen) {
-        this.open.delete(doc);
-        this.closed.set(doc, { updates: [state], note });
-        ydoc.destroy();
-      }
+      if (!this.unreadable.has(doc) && state.byteLength <= MAX_UPDATE_BYTES) {
+        const note = this.noteOf?.(doc, ydoc) ?? null;
+        const isBoth = note && state.byteLength + note.byteLength + 4 <= MAX_UPDATE_BYTES;
+        const part = isBoth ? squeezeSnapshot(state, note) : squeeze(state);
+        const sealed = this.out(doc, part);
+        const message = encode({ type: "snapshot", doc, covers: this.seen, state: sealed });
+        // The relay would hang up on a larger one; the page keeps its updates instead.
+        if (message.byteLength <= this.maxMessageBytes) this.link?.send(message);
+        if (!wasOpen) this.shut(doc, ydoc, part);
+      } else if (!wasOpen) this.shut(doc, ydoc);
     }
   }
 
