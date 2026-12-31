@@ -164,6 +164,42 @@ describe("comments", () => {
     await shot("resolved");
   });
 
+  test("a page opens with its comments' room, and only a first comment glides", async () => {
+    // Counted in the page itself, from before the app is there.
+    const count = () => {
+      const counted = window as unknown as { glides: number };
+      counted.glides = 0;
+      document.addEventListener("transitionrun", (event) => {
+        const isPage = (event.target as Element).hasAttribute("data-scroll-root");
+        if (isPage && event.propertyName === "padding-right") counted.glides++;
+      });
+    };
+    const glides = () => page.evaluate(() => (window as unknown as { glides: number }).glides);
+    const room = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll("[data-scroll-root]")].some(
+          (root) => Number.parseFloat(getComputedStyle(root).paddingRight) > 0,
+        ),
+      );
+    await page.addInitScript(count);
+    await page.evaluate(count);
+    await createDoc(page, "Plan", "This is a filter on the cloud sync peer.");
+    await select("cloud sync peer");
+    await page.locator("[data-margin-moves]").waitFor();
+    await toolbarComment().click();
+    await (await draftField()).fill("Which one?");
+    await send();
+    await passage().waitFor();
+    await until(room, 5000, "room for the comment");
+    expect(await glides()).toBeGreaterThan(0);
+
+    await page.reload();
+    await passage().waitFor();
+    await until(room, 5000, "room after the reload");
+    await page.locator("[data-margin-moves]").waitFor();
+    expect(await glides()).toBe(0);
+  });
+
   test("a comment stays on its passage while the text around and inside it is edited", async () => {
     await createDoc(page, "Notes", "Alpha beta gamma delta.");
     await select("beta gamma");

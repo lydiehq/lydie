@@ -693,10 +693,11 @@ function DocEditor({
     <div
       ref={scroller}
       // Overlays find the scroll container by this (no computed-style walk). One that puts
-      // something beside the text (comments) sets `--doc-margin` for room on the right.
+      // something beside the text (comments) sets `--doc-margin` for room on the right, and
+      // `data-margin-moves` once the page is open: a page that opens with it is not to glide there.
       // A collection's page: `isolate` keeps its table's layers inside it.
       data-scroll-root=""
-      className={`flex min-h-0 grow flex-col ${collection ? "isolate [container-type:size] overflow-auto" : "overflow-y-auto"} pr-[var(--doc-margin,0px)] motion-safe:transition-[padding] motion-safe:duration-200`}
+      className={`flex min-h-0 grow flex-col ${collection ? "isolate [container-type:size] overflow-auto" : "overflow-y-auto"} pr-[var(--doc-margin,0px)] motion-safe:data-margin-moves:transition-[padding] motion-safe:data-margin-moves:duration-200`}
       onScroll={(event) => {
         const top = event.currentTarget.scrollTop;
         if (scrollTimer.current) clearTimeout(scrollTimer.current);
