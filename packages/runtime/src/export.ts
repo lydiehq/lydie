@@ -75,7 +75,13 @@ export async function* exportWorkspace(
     workspaceId,
     ...snapshot,
     ...(attachmentsFolder ? { attachmentsFolder } : {}),
-    ...(folder ? { attachmentPath: (id: string) => folder.pathOf(id) } : {}),
+    ...(folder
+      ? {
+          attachmentPath: (id: string) => folder.pathOf(id),
+          hasNote: (id: string) => folder.hasNote(id),
+          settings: folder.settings(),
+        }
+      : {}),
     ...(options.sections ? { sections: options.sections } : {}),
   });
   const total = plan.entries.length;
@@ -88,7 +94,9 @@ export async function* exportWorkspace(
         const markdown = body?.markdown ?? "";
         if (entry.optional && markdown === "") break;
         const modified = updatedAt.get(entry.documentId);
-        let text = entry.head + markdown;
+        // Of the frontmatter the database holds only what can be a property.
+        const head = (await folder?.headOf(entry.documentId)) ?? entry.head;
+        let text = head + markdown;
         if (options.rewriteLinks && MAY_REWRITE_LINKS.test(markdown)) {
           text = options.rewriteLinks(
             text,

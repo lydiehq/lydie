@@ -182,6 +182,8 @@ export type BridgeOptions = {
   workspaceId: string;
   store: Store;
   attachmentsFolder: string;
+  // The folder's settings that are not at their default, for exports.
+  settings?: () => Record<string, unknown>;
   exclude?: readonly string[];
   // How new links are written (folder setting `linkFormat`, default "wiki"). Relation and file
   // values in frontmatter stay `[[wikilinks]]` either way: Obsidian resolves only those there.
@@ -3777,8 +3779,16 @@ export class Bridge {
   readonly blob = {
     folder: {
       attachmentsFolder: () => this.attachmentsFolder,
+      settings: () => this.options.settings?.() ?? {},
       pathOf: (id: string) =>
         this.meta.files.attachments[id]?.path ?? this.found.get(id)?.path ?? null,
+      hasNote: (id: string) => this.entries.get(id)?.file ?? false,
+      headOf: async (id: string): Promise<string | null> => {
+        const entry = this.entries.get(id);
+        if (!entry?.file) return null;
+        const text = (await readFileState(this.files, filePath(entry.key)))?.text;
+        return text == null ? null : headWithId(readContent(text), id);
+      },
     },
     put: async (key: string, data: Uint8Array): Promise<void> => {
       await this.queue.run(async () => {
@@ -4028,6 +4038,17 @@ function headFor(prefix: string, frontmatter: Record<string, unknown>, eol: stri
   const head = save({ original: prefix, doc: parse(prefix).doc, properties: frontmatter }).source;
   const hadFrontmatter = prefix.replace(/^\uFEFF/, "") !== "";
   return !hadFrontmatter && eol === "\r\n" ? head.replace(/\r?\n/g, "\r\n") : head;
+}
+
+// A file's frontmatter block, naming the document's id where the file leaves it to its path.
+function headWithId({ prefix, frontmatter, frontmatterError, id, body }: FileContent, own: string) {
+  if (frontmatterError !== null || id === own) return prefix;
+  if (id !== null) return prefix.replace(/^id:.*$/m, `id: ${own}`);
+  if (frontmatter && Object.hasOwn(frontmatter, "id")) return prefix;
+  const opening = /^\uFEFF?---[^\n]*\n/.exec(prefix)?.[0];
+  if (!opening) return prefix + frontmatterBlock({ id: own }, dominantEol(body));
+  const eol = opening.endsWith("\r\n") ? "\r\n" : "\n";
+  return `${opening}id: ${own}${eol}${prefix.slice(opening.length)}`;
 }
 
 function newLinkTarget(

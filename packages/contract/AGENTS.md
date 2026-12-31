@@ -396,7 +396,8 @@ The published spec is developers.lydie.co/folder-format, checked against the exa
 
 The one writer of the local folder layout, shared by the file bridge and every export
 (`planFolder` and `frontmatterBlock` are in `@lydie/contract/files`; the rest in the main entry):
-`planFolder({ workspaceId, documents, databases, attachments, attachmentsFolder?, attachmentPath? })` → `{ entries,
+`planFolder({ workspaceId, documents, databases, attachments, attachmentsFolder?,
+attachmentPath?, hasNote?, settings? })` (the last three for a workspace that is a folder already) → `{ entries,
 keyOf(id), attachmentLink(documentId, link), databaseLink(link), meta(written?) }`. Entries are notes (`<key>.md`, `head` = frontmatter with `id:`; a
 database's own note is `optional`), `.base` files, attachments (once per SHA-256) and empty database
 folders; `meta()` gives `.lydie/workspace.json`, `ids.json`, `order.json` and `attachments.json`.

@@ -22,6 +22,7 @@ import type { VaultFiles } from "./files.ts";
 import { loadWorkspaceConfig, saveWorkspaceConfig } from "./meta.ts";
 import {
   applyPatch,
+  changedSettings,
   checkPatch,
   effectiveSettings,
   obsidianDefaults,
@@ -257,6 +258,7 @@ export async function openVaultWith(setup: VaultSetup): Promise<Vault> {
     workspaceId: config.workspaceId,
     store,
     attachmentsFolder,
+    settings: () => changedSettings(settings),
     exclude: settings.exclude,
     linkFormat: settings.linkFormat,
     actor,

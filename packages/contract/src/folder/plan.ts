@@ -50,6 +50,10 @@ export type FolderSnapshot = {
   // Where an attachment's file is already (a workspace that is a folder): it stays there, so links
   // to it by path hold. null: it is placed in the attachments folder.
   attachmentPath?: (id: string) => string | null;
+  // Whether a document has a file of its own in such a workspace: a folder without a note stays one.
+  hasNote?: (id: string) => boolean;
+  // Folder settings for `.lydie/workspace.json`.
+  settings?: Record<string, unknown>;
   // Top-level documents grouped into folders (hosted: a teamspace, the private section).
   sections?: FolderSections;
 };
@@ -246,7 +250,8 @@ export function planFolder(snapshot: FolderSnapshot): FolderPlan {
     // Documents carry their id in the file, as documents Lydie creates do (plan §3). A database
     // has a note only sometimes, so its id goes to the sidecar; so does the id of a document that
     // uses `id` as a property of its own.
-    const writeId = !isDatabase && !Object.hasOwn(doc.properties, "id");
+    const isFolder = isDatabase || snapshot.hasNote?.(id) === false;
+    const writeId = !isFolder && !Object.hasOwn(doc.properties, "id");
     if (!writeId) ids[key] = id;
     const hasHead = writeId || Object.keys(doc.properties).length > 0;
     entries.push({
@@ -265,9 +270,9 @@ export function planFolder(snapshot: FolderSnapshot): FolderPlan {
         }
         return frontmatterBlock(writeId ? { id, ...properties } : properties);
       },
-      optional: isDatabase && !hasHead,
+      optional: isFolder && !hasHead,
     });
-    if (isDatabase && !(children.get(id)?.length ?? 0)) entries.push({ kind: "folder", path: key });
+    if (isFolder && !(children.get(id)?.length ?? 0)) entries.push({ kind: "folder", path: key });
   }
 
   for (const [id, def] of databases) {
@@ -346,6 +351,7 @@ export function planFolder(snapshot: FolderSnapshot): FolderPlan {
       if (attachmentsFolder !== DEFAULT_ATTACHMENTS_FOLDER) {
         workspace.attachmentsFolder = attachmentsFolder;
       }
+      Object.assign(workspace, snapshot.settings);
       const out = [{ path: `${META_DIR}/workspace.json`, text: json(workspace) }];
       // Empty records are not written, as in the bridge.
       const files: [string, Record<string, unknown>][] = [

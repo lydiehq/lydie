@@ -423,6 +423,9 @@ File names (`fileNameFor`, `uniqueName`, `compareNames`, `titleOf`), `baseDefini
 workspace exports also use, so the two cannot drift. `exportsTo(dir, name)` is the runtime's
 `Exports` port for hosts that cannot ask where to save (the CLI: the current directory);
 `openVault({ exports })` passes a port to the runtime (the desktop app's save dialog).
+An export of a folder takes from it what the database does not hold (`Blob.folder`): front matter
+that is no property, files where they are, folders without a note, and settings, Obsidian's
+included. `.obsidian/` itself is left out: plugins keep keys and tokens there.
 `src/export.test.ts`: an export equals the vault folder byte for byte and reopens as the same
 workspace; the zip has the same entries; links to files by id (hosted bodies) become the files'
 paths and resolve in the reopened vault.

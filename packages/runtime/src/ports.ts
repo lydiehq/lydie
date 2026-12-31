@@ -499,8 +499,21 @@ export type Blob = {
   // the store keeps elsewhere until released, when they were released). Without it nothing is
   // collected.
   list?(): Promise<BlobEntry[]>;
-  // A workspace that is a folder: its attachments folder, and where an attachment's file is.
-  folder?: { attachmentsFolder(): string; pathOf(attachmentId: string): string | null };
+  folder?: SourceFolder;
+};
+
+// A workspace that is a folder on this device, for an export that must not lose what only the
+// files hold.
+export type SourceFolder = {
+  attachmentsFolder(): string;
+  // Settings kept in `.lydie/workspace.json`, those at their default left out.
+  settings(): Record<string, unknown>;
+  // Where an attachment's file is.
+  pathOf(attachmentId: string): string | null;
+  // Whether a document has a file (a folder can be one without).
+  hasNote(documentId: string): boolean;
+  // A document's frontmatter block as its file has it, with its id. null: none to be had.
+  headOf(documentId: string): Promise<string | null>;
 };
 
 export type BlobEntry = { key: string; modifiedAt: number };
