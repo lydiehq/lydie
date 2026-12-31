@@ -13,6 +13,19 @@ const isSame = (a: unknown, b: unknown) =>
 const undone = (state: Required<State>) =>
   new Set((state.history as Row[]).filter((row) => row.undoneAt).map((row) => String(row.id)));
 
+// The newest change of which the undo would write there.
+const writerOf = (cell: string, state: Required<State>, known: ReadonlyMap<string, Change>) => {
+  const [id, field] = cell.split(" ");
+  return (state.history as Row[]).findLast(
+    (row) =>
+      !row.undoneAt &&
+      known.has(String(row.id)) &&
+      ((row.inverse ?? []) as { input: Row }[]).some(
+        ({ input }) => input.id === id && Object.hasOwn(input, field!),
+      ),
+  );
+};
+
 export function createLeft() {
   const changes = new Map<string, Change>();
   return {
@@ -32,8 +45,8 @@ export function createLeft() {
         // The host put in order what was just written: that is what the change left now.
         for (const [cell, { was, left }] of written) {
           // A title given away and back in one change is told by what the folder made of it.
-          const last = [...changes.values()].at(-1);
-          if (last && !last.has(cell)) last.set(cell, { was, left });
+          const writer = changes.get(String(writerOf(cell, before, changes)?.id));
+          if (writer && !writer.has(cell)) writer.set(cell, { was, left });
           for (const change of changes.values()) {
             const known = change.get(cell);
             if (known && isSame(known.left, was)) known.left = left;

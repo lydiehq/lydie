@@ -535,6 +535,33 @@ export function regressions(s: SeedIds): Regression[] {
       ],
     },
     {
+      name: "undo: a title given away and back in one change, then tidied by its folder",
+      about:
+        "A rename to the title it has, in between, changes nothing about whose title it is: a later " +
+        "one of someone else's is not undone.",
+      steps: [
+        run("database.create", { workspaceId: "ws1", id: NEW(1), title: "Projects" }),
+        run("database.createRow", { databaseId: NEW(1), id: NEW(2), title: "This / that" }),
+        ...[null, "Theirs"].flatMap((later) => [
+          run("database.writeRows", {
+            databaseId: NEW(1),
+            rows: [
+              { id: NEW(2), title: "red" },
+              { id: NEW(2), title: "This / that" },
+            ],
+          }),
+          run("doc.rename", { id: NEW(2), title: "This / that" }),
+          tidied("doc.rename", { id: NEW(2), title: "This that" }),
+          ...(later
+            ? [
+                theirs("doc.rename", { id: NEW(2), title: later }),
+                undo(refused("the title", { documents: { [NEW(2)]: { title: later } } })),
+              ]
+            : [undo({ rows: { documents: { [NEW(2)]: { title: "This / that" } } } })]),
+        ]),
+      ],
+    },
+    {
       name: "relations: one page given to two rows at once, where it can have only one",
       about:
         "The last row has it, on both sides, also when it had it before. As when a value is filled down " +
