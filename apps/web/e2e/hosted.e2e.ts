@@ -246,6 +246,51 @@ describe("hosted mode", () => {
     expect(list.workspaces.map((w) => w.id)).toEqual([emptyId]);
   });
 
+  // Someone who has notes in the cloud wrote more in a browser before signing in there.
+  test("signing in where there are notes asks to move them along: Not now, and Move", async () => {
+    const email = uniqueEmail("nora");
+    const first = await newPage();
+    await createPage(first, "In the cloud");
+    await signUpAndHandOff(first, email);
+    await waitSynced(first);
+
+    const signInWith = async (title: string) => {
+      const page = await newPage();
+      await createPage(page, title, "Written before signing in.");
+      await page.waitForTimeout(600);
+      await resetLimits();
+      await openSignIn(page);
+      await signInDialog(page, email, "sign-in");
+      const asked = page.getByRole("dialog", { name: "Move your notes to the cloud" });
+      await asked
+        .getByText("Move your notes to “My notes”?")
+        .waitFor({ timeout: 30_000 })
+        .catch(async (error: unknown) => {
+          await page.screenshot({ path: "/tmp/lydie-hosted-ask-missing.png" });
+          throw error;
+        });
+      return { page, asked };
+    };
+
+    const later = await signInWith("Left here");
+    await later.page.screenshot({ path: "/tmp/lydie-hosted-ask.png" });
+    await later.asked.getByRole("button", { name: "Not now" }).click();
+    await waitForHosted(later.page);
+    await item(later.page, "In the cloud").waitFor({ timeout: 30_000 });
+
+    const now = await signInWith("Brought along");
+    await now.asked.getByRole("button", { name: "Move", exact: true }).click();
+    await waitForHosted(now.page);
+    await item(now.page, "In the cloud").waitFor({ timeout: 30_000 });
+    await item(now.page, "Brought along").click();
+    await activeEditor(now.page).getByText("Written before signing in.").waitFor({
+      timeout: 30_000,
+    });
+    // The other browser's note stayed where it was; the moved one reached everyone.
+    await item(first, "Brought along").waitFor({ timeout: 30_000 });
+    expect(await item(first, "Left here").count()).toBe(0);
+  });
+
   test("a page's URL names its workspace: it survives a reload and opens for someone signed out", async () => {
     const email = uniqueEmail("url");
     const a = await newPage();

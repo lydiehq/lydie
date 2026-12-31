@@ -37,6 +37,7 @@ import {
 import type { Session } from "@lydie/sync";
 
 import { afterIndex, blobAfterIndex } from "./after-index.ts";
+import { changedPages } from "./changed-pages.ts";
 import { ABOUT } from "./compose.ts";
 import type { ComposeOptions, Composition } from "./compose.ts";
 import {
@@ -485,19 +486,12 @@ export async function composeBrowser(
       workspaceId: workspace.id,
       blob,
       async changedSince(since) {
-        let from = since ?? "";
-        if (since === null) {
-          // With no time to count from: since the Getting started page and its pages were
-          // written (a few operations, so a few seconds are allowed), when the workspace was made.
-          const [welcome] = await backend
-            .query("doc.get", { id: gettingStartedId(workspace.id) })
-            .catch(() => []);
-          const made = welcome ? Date.parse(welcome.document.createdAt) : Number.NaN;
-          if (!Number.isNaN(made)) from = new Date(made + 5000).toISOString();
-        }
+        const [welcome] = await backend
+          .query("doc.get", { id: gettingStartedId(workspace.id) })
+          .catch(() => []);
         // Live pages by last change (a body save counts), newest first.
         const recent = await backend.query("doc.recent", { workspaceId: workspace.id, limit: 500 });
-        return recent.filter((doc) => doc.updatedAt > from).length;
+        return changedPages(recent, workspace.id, since, welcome?.document.createdAt ?? null);
       },
       // Not in a workspace that lives in memory: there is nothing to forget, and it is not the
       // person's lasting copy.
