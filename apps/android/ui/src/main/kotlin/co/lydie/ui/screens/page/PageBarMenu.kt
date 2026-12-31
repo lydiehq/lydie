@@ -46,11 +46,16 @@ fun PageBarMenu(page: String) {
     val shell = LocalShell.current
     ScreenView(PageMenuContract, JsonPrimitive(page), perform = { effect, dispatch -> perform(effect, page, dispatch, shell) }) { state, dispatch ->
         var isOpen by remember { mutableStateOf(false) }
+        var showsWay by remember(isOpen) { mutableStateOf(false) }
         Box {
             IconButton(onClick = { isOpen = true }, Modifier.testTag("page menu")) { Icon(painterResource(R.drawable.more_vert), "Page menu") }
             DropdownMenu(isOpen, { isOpen = false }, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-                state.section?.let { Quiet(it, Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics { heading() }) }
-                for (crumb in state.above) DropdownMenuItem(
+                // One line however deep the page is: what can be done with it has to fit without scrolling.
+                state.above.lastOrNull()?.let { parent ->
+                    DropdownMenuItem(text = { Text("In ${parent.title}") }, onClick = { showsWay = !showsWay }, leadingIcon = { PageMark(parent.icon, parent.collection) })
+                }
+                if (showsWay) state.section?.let { Quiet(it, Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics { heading() }) }
+                if (showsWay) for (crumb in state.above) DropdownMenuItem(
                     text = { Text(crumb.title) },
                     onClick = {
                         isOpen = false
@@ -58,7 +63,7 @@ fun PageBarMenu(page: String) {
                     },
                     leadingIcon = { PageMark(crumb.icon, crumb.collection) },
                 )
-                if (state.section != null || state.above.isNotEmpty()) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                if (state.above.isNotEmpty()) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 state.message?.let { Quiet(it, Modifier.padding(12.dp)) }
                 for (action in state.actions) if (action.id != PageMenuActionId.Open) ActionItem(action) {
                     isOpen = false

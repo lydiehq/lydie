@@ -235,7 +235,7 @@ class PageMenuReading(private val page: String) : Reading<PageMenuState, PageMen
         when (action) {
             // The page is open: its menu does not offer that.
             is PageMenuAction.Choose -> action.action != PageMenuActionId.Open && choose(state.actions.firstOrNull { it.id == action.action }?.title, hand)
-            is PageMenuAction.GoUp -> choose(state.above.firstOrNull { it.id == action.page }?.title, hand)
+            is PageMenuAction.GoUp -> choose("In ${state.above.lastOrNull()?.title}", hand) && state.above.any { it.id == action.page && hand.appears(named(it.title)) && hand.tapNamed(it.title) }
             is PageMenuAction.Answer -> hand.answer(action.yes)
             PageMenuAction.Undo, is PageMenuAction.UndoStep -> hand.has(named("Undo")) && hand.tapNamed("Undo")
             is PageMenuAction.Rename, PageMenuAction.Unknown -> false

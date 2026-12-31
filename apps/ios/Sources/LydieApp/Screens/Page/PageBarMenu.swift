@@ -18,8 +18,13 @@ struct PageBarMenu: View {
     var body: some View {
         let state = menu?.state
         Menu {
-            Section(state?.section ?? "") {
-                ForEach(state?.above ?? []) { crumb in Button(crumb.title, systemImage: crumb.collection ? "square.grid.2x2" : "doc.text") { menu?.dispatch(.goUp(.init(page: crumb.id))) } }
+            // One line however deep the page is: what can be done with it has to fit without scrolling.
+            if let parent = state?.above.last {
+                Menu("In \(parent.title)", systemImage: "arrow.turn.left.up") {
+                    Section(state?.section ?? "") {
+                        ForEach(state?.above ?? []) { crumb in Button(crumb.title, systemImage: crumb.collection ? "square.grid.2x2" : "doc.text") { menu?.dispatch(.goUp(.init(page: crumb.id))) } }
+                    }
+                }
             }
             if let find { Button("Find in page", systemImage: "magnifyingglass", action: find) }
             ForEach((state?.actions ?? []).filter { $0.id != .open }, id: \.id) { action in

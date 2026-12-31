@@ -39,7 +39,10 @@ private struct PageMenuReading: Reading {
         case .undo: return hand.app.buttons["Undo"].exists && hand.tap(hand.app.buttons["Undo"]) ? [] : nil
         case .undoStep: return hand.app.buttons["Undo"].exists && hand.tap(hand.app.buttons["Undo"]) ? [] : nil
         case .goUp(let up):
-            guard let crumb = state.above.first(where: { $0.id == up.page }), openMenu(hand) else { return nil }
+            guard let crumb = state.above.first(where: { $0.id == up.page }), let parent = state.above.last, openMenu(hand) else { return nil }
+            let way = hand.app.buttons["In \(parent.title)"]
+            guard way.waitForExistence(timeout: 3) else { return nil }
+            way.tap()
             let button = hand.app.buttons[crumb.title]
             guard button.waitForExistence(timeout: 3) else { return nil }
             button.tap()
