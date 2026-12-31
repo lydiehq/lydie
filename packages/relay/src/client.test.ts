@@ -9,7 +9,7 @@ import type { ClientOptions, Refusal } from "./client.ts";
 import { threadsOf } from "./kinds.ts";
 import { foldThreads } from "./log.ts";
 import { fileText, fromFile } from "./page.ts";
-import { decodeClient } from "./protocol.ts";
+import { decodeClient, MAX_PUSH_RECORDS } from "./protocol.ts";
 import type { ClientMessage } from "./protocol.ts";
 import { memoryStorage } from "./storage.ts";
 import type { SyncStorage } from "./storage.ts";
@@ -348,6 +348,19 @@ describe("a push larger than a message may be", () => {
     }
     expect(fileText(bob.client.doc(PAGE))).toBe(`${texts.join("\n\n")}\n`);
     expect(said(bob.client)).toEqual(texts);
+  });
+
+  test("is split by the number of its parts too", async () => {
+    const relay = new TestRelay();
+    const client = new SyncClient();
+    open.push(client);
+    const texts = Array.from({ length: MAX_PUSH_RECORDS + 1 }, (_, i) => `comment ${i}`);
+    for (const text of texts) say(client, text);
+    const { spy, pushes } = spied(relay.transport("ada"));
+    client.connect(spy);
+    await until(() => client.idle || client.state === "offline", "an answer");
+    expect([client.state, pushes().length]).toEqual(["online", 2]);
+    expect(said(client)).toEqual(texts);
   });
 
   test("and cannot be split is handed back, and the rest is sent", async () => {

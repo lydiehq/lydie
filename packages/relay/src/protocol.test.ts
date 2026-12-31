@@ -75,7 +75,7 @@ describe("a message from a device", () => {
   });
 
   test("a count larger than the bytes that follow is refused before anything is made of it", () => {
-    expect(() => decodeClient(cat([6, 1, 0], uint(1_000_000), [0, 0]))).toThrow("too many");
+    expect(() => decodeClient(cat([6, 1, 0], uint(1000), [0, 0]))).toThrow("too many");
     expect(() => decodeRelay(cat([13], uint(2 ** 40)))).toThrow("too many");
   });
 

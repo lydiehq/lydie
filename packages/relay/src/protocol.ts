@@ -16,6 +16,11 @@ export type PageLevel = { page: string; level: Level };
 
 // The largest message a relay takes. A device splits what it has to send (`SyncClient`).
 export const MAX_MESSAGE_BYTES = 16 * 1024 * 1024;
+// And the most a push may hold: updates, and records of logs. A device splits by these too.
+export const MAX_PUSH_PARTS = 20_000;
+export const MAX_PUSH_RECORDS = 1_000;
+// The newest document model there is.
+export const MODEL = 1;
 
 // Why a connection ended, as WebSocket close codes. A device may come back after any of them but
 // `signedOut` (its token is not good, or the session ended) and `noAccess` (not in this workspace).
@@ -26,7 +31,6 @@ export const CLOSE = {
   again: 1013,
   signedOut: 4401,
   noAccess: 4403,
-  tooLarge: 4413,
 } as const;
 
 // Why the relay did not take something. "atomic": nothing was wrong with this part, another part
@@ -217,6 +221,14 @@ export class Reader {
     return fromUtf8.decode(this.bytes());
   }
 
+  // The number that comes next, left where it is.
+  peek(): number {
+    const { pos } = this;
+    const n = this.uint();
+    this.pos = pos;
+    return n;
+  }
+
   // How many of something follow; each takes a byte at least.
   count(): number {
     const n = this.uint();
@@ -363,6 +375,20 @@ export function encode(m: ClientMessage | RelayMessage): Uint8Array {
   return w.done();
 }
 
+// "threads:" and a page's id; a history and a record's id are shorter.
+const MAX_NAME_BYTES = 136;
+
+function readName(r: Reader): string {
+  const name = r.string();
+  if (name.length > MAX_NAME_BYTES) throw new Error("a name longer than an id can be");
+  return name;
+}
+
+function atMost<T>(limit: number, list: () => T[], r: Reader): T[] {
+  if (r.peek() > limit) throw new Error("more parts than a push may have");
+  return list();
+}
+
 export function decodeClient(bytes: Uint8Array): ClientMessage {
   const r = new Reader(bytes);
   const message = readClient(r);
@@ -374,29 +400,40 @@ function readClient(r: Reader): ClientMessage {
   const code = r.uint();
   switch (code) {
     case CODES.hello:
-      return { type: "hello", history: r.string(), since: r.uint(), model: r.uint() };
+      return { type: "hello", history: readName(r), since: r.uint(), model: r.uint() };
     case CODES.push: {
       const ref = r.uint();
       const flags = r.uint();
+      const items = () => readList(r, () => ({ doc: readName(r), update: r.bytes() }));
+      const records = () => readList(r, () => ({ doc: readName(r), ...readPushed(r) }));
+      const models = () => readList(r, () => ({ doc: readName(r), model: r.uint() }));
       return {
         type: "push",
         ref,
         atomic: (flags & ATOMIC) !== 0,
-        items: readList(r, () => ({ doc: r.string(), update: r.bytes() })),
-        records: flags & RECORDS ? readList(r, () => ({ doc: r.string(), ...readDraft(r) })) : [],
-        models: flags & MODELS ? readModels(r) : [],
+        items: atMost(MAX_PUSH_PARTS, items, r),
+        records: flags & RECORDS ? atMost(MAX_PUSH_RECORDS, records, r) : [],
+        models: flags & MODELS ? atMost(MAX_PUSH_PARTS, models, r) : [],
       };
     }
     case CODES.snapshot:
-      return { type: "snapshot", doc: r.string(), covers: r.uint(), state: r.bytes() };
+      return { type: "snapshot", doc: readName(r), covers: r.uint(), state: r.bytes() };
     case CODES.presence:
-      return { type: "presence", doc: r.string(), state: r.bytes() };
+      return { type: "presence", doc: readName(r), state: r.bytes() };
     case CODES.fetch:
-      return { type: "fetch", doc: r.string() };
+      return { type: "fetch", doc: readName(r) };
     case CODES.ping:
       return { type: "ping" };
   }
   throw new Error(`unknown client message ${code}`);
+}
+
+function readPushed(r: Reader): LogDraft {
+  const draft = readDraft(r);
+  if (Math.max(draft.id.length, draft.target.length) > MAX_NAME_BYTES) {
+    throw new Error("a name longer than an id can be");
+  }
+  return draft;
 }
 
 export function decodeRelay(bytes: Uint8Array): RelayMessage {

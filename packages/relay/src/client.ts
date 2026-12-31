@@ -4,7 +4,15 @@ import { atLeast, kindOf } from "./kinds.ts";
 import type { Level } from "./kinds.ts";
 import { mayChange, redact } from "./log.ts";
 import type { LogDraft, LogRecord } from "./log.ts";
-import { CLOSE, decodeRelay, encode, MAX_MESSAGE_BYTES } from "./protocol.ts";
+import {
+  CLOSE,
+  decodeRelay,
+  encode,
+  MAX_MESSAGE_BYTES,
+  MAX_PUSH_PARTS,
+  MAX_PUSH_RECORDS,
+  MODEL,
+} from "./protocol.ts";
 import type {
   DraftItem,
   Item,
@@ -41,7 +49,7 @@ export type ClientOptions = {
   seal?: Seal;
   // What this device puts beside a snapshot it makes of a doc (for a page: its file's text).
   note?: (doc: string, ydoc: Y.Doc) => Uint8Array | null;
-  // The highest document model this app can write (1 when left out).
+  // The highest document model this app can write (the newest there is when left out).
   model?: number;
   // The largest message the relay takes.
   maxMessageBytes?: number;
@@ -188,7 +196,7 @@ export class SyncClient {
   constructor(options: ClientOptions = {}) {
     this.seal = options.seal ?? null;
     this.noteOf = options.note;
-    this.model = options.model ?? 1;
+    this.model = options.model ?? MODEL;
     this.maxMessageBytes = options.maxMessageBytes ?? MAX_MESSAGE_BYTES;
   }
 
@@ -625,7 +633,7 @@ export class SyncClient {
       for (;;) {
         const update = this.out(doc, squeeze(bytesOf(waiting.slice(0, count))));
         const more = update.byteLength + PART_OVERHEAD + nameBytes(doc);
-        if (fits(more)) {
+        if (fits(more) && parts.items.length < MAX_PUSH_PARTS) {
           bytes += more;
           parts.items.push({ doc, update });
           break;
@@ -647,7 +655,7 @@ export class SyncClient {
         ? this.out(recordContext(doc, draft), squeeze(draft.payload))
         : draft.payload;
       const more = payload.byteLength + PART_OVERHEAD + nameBytes(doc, draft.id, draft.target);
-      if (!fits(more)) {
+      if (!fits(more) || i === MAX_PUSH_RECORDS) {
         if (parts.atomic) return tooLarge(everything());
         if (parts.items.length || parts.models.length || i) return done();
         const [item] = batch.records.splice(0, 1);

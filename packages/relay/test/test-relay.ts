@@ -286,8 +286,12 @@ export class TestRelay {
 
   private push(peer: Peer, m: Push) {
     const reasons = new Map<string, Reason>();
-    for (const { doc } of [...m.models, ...m.items]) {
-      const reason = this.refusal(peer, doc);
+    for (const { doc } of m.models) {
+      const reason = kindOf(doc)?.log ? "invalid" : this.refusal(peer, doc);
+      if (reason) reasons.set(doc, reason);
+    }
+    for (const { doc, update } of m.items) {
+      const reason = this.refusal(peer, doc) ?? (update.byteLength ? null : "invalid");
       if (reason) reasons.set(doc, reason);
     }
     const refused: Refused[] = [];
