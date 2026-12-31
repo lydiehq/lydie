@@ -264,23 +264,7 @@ function normalizeTextblock(node: Node, parent: Node | null): Node {
   const isBreak = (p: Piece | undefined) =>
     !!p && (p.node.type === schema.nodes.hardBreak || (p.node.isText && p.node.text === "\n"));
   pieces = splitText(pieces, /\n/);
-  const trimmed: Piece[] = [];
-  for (let i = 0; i < pieces.length; i++) {
-    const p = pieces[i]!;
-    if (
-      !p.node.isText ||
-      p.node.text === "\n" ||
-      p.marks.some((m) => m.type === schema.marks.code)
-    ) {
-      trimmed.push(p);
-      continue;
-    }
-    let text = p.node.text!;
-    if (i === 0 || isBreak(pieces[i - 1])) text = text.replace(/^[ \t]+/, "");
-    if (i === pieces.length - 1 || isBreak(pieces[i + 1])) text = text.replace(/[ \t]+$/, "");
-    if (text) trimmed.push({ ...p, node: schema.text(text, p.node.marks) });
-  }
-  pieces = trimmed;
+  pieces = trimLines(pieces, isBreak);
   // Collapse runs of line breaks, drop breaks at the edges.
   const collapsed: Piece[] = [];
   for (let i = 0; i < pieces.length; i++) {
@@ -292,9 +276,28 @@ function normalizeTextblock(node: Node, parent: Node | null): Node {
   pieces = collapsed;
   while (pieces.length && isBreak(pieces[pieces.length - 1])) pieces.pop();
   while (pieces.length && isBreak(pieces[0])) pieces.shift();
-  // Whitespace may not sit just inside emphasis delimiters.
-  pieces = trimMarkEdges(pieces);
+  // Whitespace may not sit just inside emphasis delimiters. Outside them it may be at the edge of a line.
+  pieces = trimLines(trimMarkEdges(pieces), isBreak);
   return node.type.create(node.attrs, Fragment.fromArray(pieces.map((p) => p.node)), node.marks);
+}
+
+// Without the spaces a line begins and ends with, in however many pieces they are.
+function trimLines(pieces: Piece[], isBreak: (piece: Piece | undefined) => boolean): Piece[] {
+  const trimmed = (from: Piece[], edge: RegExp) => {
+    const kept: Piece[] = [];
+    for (const piece of from) {
+      const isEdge = !kept.length || isBreak(kept.at(-1));
+      const isCode = piece.marks.some((m) => m.type === schema.marks.code);
+      if (!isEdge || isCode || !piece.node.isText || piece.node.text === "\n") {
+        kept.push(piece);
+        continue;
+      }
+      const text = piece.node.text!.replace(edge, "");
+      if (text) kept.push({ ...piece, node: schema.text(text, piece.node.marks) });
+    }
+    return kept.reverse();
+  };
+  return trimmed(trimmed(pieces, /^[ \t]+/), /[ \t]+$/);
 }
 
 function splitText(pieces: Piece[], sep: RegExp): Piece[] {

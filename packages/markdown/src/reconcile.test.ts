@@ -374,3 +374,17 @@ test.each([
 ])("bold that ends at %s stays bold", (_name, content, source) => {
   expect(written(...content)).toEqual({ source, isRead: true });
 });
+
+test("spaces a line begins and ends with go, in however many pieces they are", () => {
+  const spaced = [words(" ", bold.create()), words(" a"), words(" b", bold.create()), words(" ")];
+  expect(written(...spaced)).toEqual({ source: "a **b**\n", isRead: true });
+  const cell = (type: "tableHeader" | "tableCell") =>
+    schema.node("tableRow", null, [
+      schema.node(type, null, [schema.node("paragraph", null, spaced)]),
+    ]);
+  const table = schema.node("table", null, [cell("tableHeader"), cell("tableCell")]);
+  const doc = schema.node("doc", null, [table]);
+  const source = serialize(doc);
+  expect(source).toBe("| a **b** |\n| --- |\n| a **b** |\n");
+  expect(parse(source).doc.eq(normalizeForMarkdown(doc))).toBe(true);
+});
