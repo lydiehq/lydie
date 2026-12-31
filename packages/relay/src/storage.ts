@@ -167,6 +167,8 @@ export type Edit = {
 type Unsaved = { edits: Edit[]; received: Uint8Array[] };
 
 const SAVE_MS = 200;
+// A storage that failed this often in a row will not take the next one either.
+const FAILING_AFTER = 3;
 export const RETRY_MS = 1_000;
 
 // Gathers what changes in a client and stores it, at most every SAVE_MS.
@@ -185,11 +187,18 @@ export class Saver {
   // Changes taken from the client and not stored yet, in order.
   private queue: StoredChange[] = [];
   private writing: Promise<void> | null = null;
+  private failures = 0;
 
   constructor(
     private readonly storage: SyncStorage,
     private readonly at: () => Pick<Stored, "history" | "seen" | "partly">,
+    // `isFailing` is another than it was.
+    private readonly onFailing: () => void,
   ) {}
+
+  get isFailing(): boolean {
+    return this.failures >= FAILING_AFTER;
+  }
 
   private unsaved(doc: string): Unsaved {
     let unsaved = this.docs.get(doc);
@@ -354,11 +363,15 @@ export class Saver {
       try {
         await this.storage.save(this.queue[0]!);
       } catch (error) {
+        if (++this.failures === FAILING_AFTER) this.onFailing();
         // It stays in front: what comes after builds on it.
         this.timer ??= setTimeout(() => void this.flush().catch(() => {}), RETRY_MS);
         throw error;
       }
       this.queue.shift();
+      const wasFailing = this.isFailing;
+      this.failures = 0;
+      if (wasFailing) this.onFailing();
     }
   }
 }

@@ -314,9 +314,13 @@ export class SyncClient {
     for (const key of client.takeKept(UNREADABLE).keys()) {
       client.unreadable.set(key.slice(UNREADABLE.length), "stored");
     }
-    client.saver = new Saver(storage, () => {
+    const at = () => {
       const { history, seen, partly } = client;
       return { history, seen, partly };
+    };
+    client.saver = new Saver(storage, at, () => {
+      const docs = client.batches().flatMap(documentsOf);
+      client.tell({ type: "unsent", docs: new Set(docs) });
     });
     return client;
   }
@@ -414,6 +418,11 @@ export class SyncClient {
       for (const { doc } of batch.models) if (doc === id) count++;
     }
     return count;
+  }
+
+  // Whether a change made here is only in memory: the storage takes nothing, and the relay has not got it.
+  isUnsafe(id: string): boolean {
+    return (this.saver?.isFailing ?? false) && this.unsent(id) > 0;
   }
 
   // Resolves when everything so far is stored; at once without a storage.

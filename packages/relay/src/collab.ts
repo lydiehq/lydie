@@ -28,6 +28,8 @@ export type RelayDocState = {
   lastSyncedAt: string | null;
   // Unavailable with changes the relay has not taken, which stay on this device.
   keptUnsent: boolean;
+  // This device cannot store what was typed, and the relay does not have it: it is only in memory.
+  isUnsafe: boolean;
   // The page's document here was replaced, because the relay refused a change in it or took it back
   // to an earlier state. `ydoc` is dead: release this and open the page again.
   replaced: boolean;
@@ -157,6 +159,7 @@ export function createRelayCollab(options: RelayCollabOptions): RelayCollab {
       reason: null,
       lastSyncedAt: before?.lastSyncedAt ?? null,
       keptUnsent: client.state === "no-access" && unsyncedChanges > 0,
+      isUnsafe: lifecycle !== "unavailable" && client.isUnsafe(id),
       replaced: lifecycle === "replaced",
     };
     if (next.status === "unavailable") next.reason = "forbidden";

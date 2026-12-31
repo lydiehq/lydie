@@ -310,3 +310,31 @@ test("a page that nobody has is not made by looking at it", async () => {
   expect(ada.client.ids()).toEqual([]);
   expect(ada.collab.open(PAGE).hasBody()).toBe(false);
 });
+
+test("typing that can be neither stored nor sent is shown as unsafe, until it can", async () => {
+  const relay = new TestRelay();
+  const kept = memoryStorage();
+  let isFull = false;
+  const ada = await device(relay, "ada", {
+    load: () => kept.load(),
+    save: (change) => (isFull ? Promise.reject(new Error("full")) : kept.save(change)),
+  });
+  const page = ada.collab.open(PAGE);
+  append(page.ydoc, "Safe.");
+  await page.whenSynced();
+  isFull = true;
+  const shown: boolean[] = [];
+  page.state.subscribe(({ isUnsafe }) => isUnsafe !== shown.at(-1) && shown.push(isUnsafe));
+  append(page.ydoc, "The relay has this.");
+  await page.whenSynced();
+  for (let i = 0; i < 4; i++) await ada.client.save().catch(() => {});
+  expect(page.state.get().isUnsafe).toBe(false);
+  ada.client.disconnect();
+  append(page.ydoc, "Nobody has this.");
+  await ada.client.save().catch(() => {});
+  expect(page.state.get().isUnsafe).toBe(true);
+  isFull = false;
+  await ada.client.save();
+  expect(page.state.get().isUnsafe).toBe(false);
+  expect(shown).toEqual([false, true, false]);
+});

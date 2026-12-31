@@ -12,6 +12,7 @@ export type {
 export { AbortedError, backoffDelay, createMutex, sleep } from "./backoff.ts";
 export type { BackoffOptions } from "./backoff.ts";
 export { ACCESS_REVOKED_CODE, createCollab, textIn } from "./collab/collab.ts";
+export { wordsOf } from "./pages/text.ts";
 export type {
   Collab,
   CollabConnection,
