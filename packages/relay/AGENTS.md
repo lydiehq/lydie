@@ -27,8 +27,12 @@ Licence: AGPL-3.0-only.
   arrives, and updates that come in between are stored although the client skips them.
 - `protocol.ts` and the tags and deflate dictionary in `seal.ts` are the wire format. Stored updates
   use them too, so a change needs a new tag or message code, not a new meaning for an old one.
-- No message may be larger than `MAX_MESSAGE_BYTES`, or the relay hangs up and the device sends it
-  again for ever.
+- No message may be larger than `MAX_MESSAGE_BYTES`, and no push have more parts than `MAX_PUSH_PARTS`
+  and `MAX_PUSH_RECORDS`, or the relay hangs up and the device sends it again for ever.
+- `Reader` throws on whatever is not a whole number in range. Decide nothing by a number that did not
+  come through it.
+- `seen` is a number of the relay's `history`. When `sync` has a `from` below what `hello` said, the relay
+  lost what came after it: this client goes on from there and does not yet send its own copy again.
 - A page's file text is a function of its document's state alone, so devices that hold the same
   state write the same bytes.
 - Reading a document must not change it: y-tiptap deletes what the schema lacks, so `readEditorDoc`
@@ -82,7 +86,8 @@ webSocket(url, { token?, counts? }): Transport   // `token()` is asked before ev
                                        // first, as text; null: signed out; throws: tried again
 heartbeat(transport, { everyMs, answerMs?, maxAnswerMs? }): Transport   // ends a connection gone silent
 meter(frames?): Meter; Transport, Handlers, Link, Meter
-CLOSE, MAX_MESSAGE_BYTES               // close codes and the message limit, for both ends
+CLOSE, MAX_MESSAGE_BYTES, MAX_PUSH_PARTS, MAX_PUSH_RECORDS   // close codes and limits, for both ends
+MODEL                                  // the newest document model
 encode, decodeClient, decodeRelay, Reader, Writer; ClientMessage, RelayMessage, Push, Item, PageLevel
 squeeze, squeezeSnapshot, unsqueeze    // raw deflate with a preset dictionary, behind a one-byte tag
 Seal                                   // what a device does to an update before it leaves
