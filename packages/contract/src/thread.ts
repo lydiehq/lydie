@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { ActorRef, parseActorRef, Timestamp, Uuid, WorkspaceId } from "./entities.ts";
+import { ActorRef, parseActorRef, personBehind, Timestamp, Uuid, WorkspaceId } from "./entities.ts";
 
 // Threads: what people and agents say about a document without putting it in the body. A note is
 // context that stays (why the text says this, what it was checked against); a comment expects an
@@ -135,6 +135,5 @@ export function sameAuthor(
 }
 
 function personOf(ref: ActorRef): string {
-  const actor = parseActorRef(ref);
-  return actor.type === "agent" ? actor.onBehalfOf : ref;
+  return personBehind(parseActorRef(ref)) ?? ref;
 }

@@ -19,6 +19,7 @@ import type {
   Operations,
   OutgoingLink,
   OutputOf,
+  PageStanding,
   PublicAccess,
   PublicPageRow,
   SearchHit,
@@ -185,7 +186,8 @@ export type LiveQueries = {
 
 // Databases (shapes of @lydie/store's view queries)
 
-export type DatabaseSummaryRow = Database & { title: string; parentId: string | null };
+export type DatabaseSummaryRow = Database &
+  Required<PageStanding> & { title: string; parentId: string | null };
 
 // Without `me`: the backend fills in its own user (`BackendInfo.userId`).
 export type DatabaseViewParams = Omit<ViewParams, "me">;

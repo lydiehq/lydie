@@ -14,6 +14,7 @@ import type {
   DocumentBody,
   Favorite,
   LydieEvent,
+  PageStanding,
   SearchHit,
   TreeEntry,
   UnlinkedMention,
@@ -40,6 +41,8 @@ import type { VersionRecord, VersionStore } from "../versions.ts";
 
 export type MemoryState = {
   docs: Map<string, Document>;
+  // Where the server says hosted pages stand; nothing writes it here.
+  spaces: Map<string, PageStanding>;
   bodies: Map<string, DocumentBody & { workspaceId: string; updatedAt: string }>;
   links: Map<string, LinkRow>;
   blocks: Map<string, Block[]>;
@@ -89,6 +92,7 @@ const newestActivity = (a: Activity, b: Activity) =>
 function emptyState(): MemoryState {
   return {
     docs: new Map(),
+    spaces: new Map(),
     bodies: new Map(),
     links: new Map(),
     blocks: new Map(),
@@ -137,6 +141,9 @@ export function createMemoryPorts(): MemoryPorts {
     docs: {
       async get(id) {
         return clone(state.docs.get(id) ?? null);
+      },
+      async spaces(ids) {
+        return new Map(ids.map((id) => [id, clone(state.spaces.get(id) ?? {})]));
       },
       async children(workspaceId, parentId, options) {
         return [...state.docs.values()]

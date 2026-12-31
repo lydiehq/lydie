@@ -184,6 +184,7 @@ export {
   MAX_AUTOMATION_ACTIONS,
   MAX_AUTOMATIONS,
   operatorsFor,
+  ownedBy,
   ownedId,
   renameOptionInView,
   pageLayoutOf,

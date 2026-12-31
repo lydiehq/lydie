@@ -91,7 +91,7 @@ export function toDocument(row: Row): Document {
 }
 
 // Hosted pages' space; null locally (the columns are empty there).
-const spaceOf = (row: Row) => ({
+export const spaceOf = (row: Row) => ({
   teamspaceId: str(row.teamspace_id),
   privateOwnerId: str(row.private_owner_id),
 });

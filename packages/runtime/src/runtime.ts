@@ -4,6 +4,7 @@ import {
   LYDIE_VERSION,
   LydieError,
   operations as defaultRegistry,
+  personBehind,
   redactInput,
 } from "@lydie/contract";
 import type {
@@ -646,7 +647,7 @@ export function createRuntime<R extends Registry = Operations>(
     const depth = run?.depth ?? 0;
     const chain = run?.chain ?? [];
     const now = new Date(frame.now);
-    const when = { me: personOf(frame.actor), now: now.getTime(), today: automationToday(now) };
+    const when = { me: personBehind(frame.actor), now: now.getTime(), today: automationToday(now) };
     let offered = false;
     const stopped: { id: string; name: string }[] = [];
     for (const databaseId of new Set(changes.map((c) => c.databaseId))) {
@@ -697,7 +698,7 @@ export function createRuntime<R extends Registry = Operations>(
       return await runActions(actions, source, {
         tx: frame.tx,
         now: frame.now,
-        me: personOf(frame.actor),
+        me: personBehind(frame.actor),
         exec: (id, input) => apply(frame, id, input, {}, true),
       });
     } finally {
@@ -1055,13 +1056,6 @@ function parseOutput(op: AnyOperation, output: unknown): unknown {
     });
   }
   return result.data;
-}
-
-// The person behind an actor: an agent acts for one; the system for nobody.
-function personOf(actor: Actor): string | null {
-  if (actor.type === "user") return actor.id;
-  if (actor.type === "agent") return actor.onBehalfOf;
-  return null;
 }
 
 // The day an automation runs, on the device that runs it.

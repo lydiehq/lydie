@@ -61,6 +61,7 @@ import {
   HISTORY_COLUMNS,
   keyPath,
   PROPERTY_COLUMNS,
+  spaceOf,
   THREAD_COLUMNS,
   toActivity,
   toAttachment,
@@ -248,6 +249,14 @@ function docsRead(tx: LockContext): DocsRead {
         [at],
       );
       return { lower, upper: at };
+    },
+    async spaces(ids) {
+      const rows = await tx.getAll<Row>(
+        `SELECT id, teamspace_id, private_owner_id FROM documents
+         WHERE id IN (SELECT value FROM json_each(?))`,
+        [json(ids)],
+      );
+      return new Map(rows.map((row) => [String(row.id), spaceOf(row)]));
     },
     async getMany(ids) {
       if (ids.length === 0) return [];
