@@ -10,8 +10,8 @@ import { fileNote, memoryStorage, SyncClient } from "@lydie/relay";
 import type { Placement, SyncStorage } from "@lydie/relay";
 import type { TestRelay } from "@lydie/relay/testing";
 
-import { FolderPeer, materialise, memoryPeerStorage } from "../src/index.ts";
-import type { Agreed, PeerStorage } from "../src/index.ts";
+import { FolderPeer, materialise } from "../src/index.ts";
+import type { Agreed } from "../src/index.ts";
 
 export const WORKSPACE_ID = "0193a7c0-0000-7000-8000-00000000c0de";
 
@@ -81,21 +81,16 @@ type Kept = {
   dir: string;
   files: VaultFiles;
   pages: SyncStorage;
-  agreed: PeerStorage;
   options: DeviceOptions;
 };
 
 type Life = Pick<Device, "vault" | "client" | "peer"> & { end(): void };
 
 // What a process that is gone was still to store never lands.
-function whileAlive<T extends { save(change: never): Promise<void> }>(
-  storage: T,
-  isAlive: () => boolean,
-): T {
-  const save = storage.save.bind(storage) as (change: unknown) => Promise<void>;
+function whileAlive(storage: SyncStorage, isAlive: () => boolean): SyncStorage {
   return {
-    ...storage,
-    save: (change: unknown) => (isAlive() ? save(change) : new Promise<void>(() => {})),
+    load: () => storage.load(),
+    save: (change) => (isAlive() ? storage.save(change) : Promise.reject(new Error("killed"))),
   };
 }
 
@@ -105,8 +100,8 @@ function keep(name: string, relay: TestRelay, options: DeviceOptions): Kept {
   const folder = join(dir, name);
   if (options.disk) mkdirSync(folder);
   const files = inTurn(options.disk ? nodeVaultFiles(folder) : memoryVaultFiles());
-  const [pages, agreed] = [memoryStorage(), memoryPeerStorage()];
-  return { name, relay, dir, files, pages, agreed, options };
+  const pages = memoryStorage();
+  return { name, relay, dir, files, pages, options };
 }
 
 async function openClient(kept: Kept, isAlive: () => boolean): Promise<SyncClient> {
@@ -134,7 +129,6 @@ async function start(
   const peer = new FolderPeer({
     vault,
     client,
-    storage: whileAlive(kept.agreed, () => life.isAlive),
     onError,
     ...(agreed ? { agreed } : {}),
     ...(placement ? { placement: placement(client) } : {}),

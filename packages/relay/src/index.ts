@@ -12,6 +12,7 @@ export * from "./protocol.ts";
 export * from "./seal.ts";
 export { memoryStorage } from "./storage.ts";
 export type {
+  Kept,
   Stored,
   StoredChange,
   StoredItem,

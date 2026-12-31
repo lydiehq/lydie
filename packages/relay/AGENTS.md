@@ -51,6 +51,9 @@ SyncClient.open(storage, options)      // starts from what is stored, and stores
   // level(id): Level | null (null: the relay has not said), mayWrite(id), raise(id, model), tooOldFor(id)
   // atomic(run): all of its changes are stored or none, also when they are sent after a restart
   // append(logId, { op, target, payload }), records(logId), drafts(logId): records not stored yet
+  // storesFirst (false): a change is sent only once it is stored; the folder peer sets it
+  // keep(key, value), takeKept(prefix): what goes with the documents, stored in one write with what
+  //   changes in them in the same task
   // unsent(id): how many changes to a document, of any kind, the relay has not taken
   // subscribe(listener): ClientEvent; or one listener each: onRemote, onGone, onPresence, onTooOld,
   //   onSnapshotRefused, onStopped,

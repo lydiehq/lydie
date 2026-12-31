@@ -15,7 +15,8 @@ import {
 import type { ClientEvent, Place, Placement, Refusal, SyncClient } from "@lydie/relay";
 
 import type { Agreed } from "./materialise.ts";
-import type { Owed, PeerChange, PeerStorage, Row } from "./storage.ts";
+import { landedOf, Rows } from "./rows.ts";
+import type { Row } from "./rows.ts";
 import { Workspace } from "./workspace.ts";
 
 export type FolderPeerOptions = {
@@ -23,12 +24,9 @@ export type FolderPeerOptions = {
   client: SyncClient;
   // Where pages sit. Default: the workspace's tree document.
   placement?: Placement;
-  // What `materialise` just wrote into the folder. Without it, and with nothing stored, everything
-  // in the folder is new here.
+  // What `materialise` just wrote into the folder. Without it, what the client's storage has of an
+  // earlier run counts, and with nothing there everything in the folder is new here.
   agreed?: Agreed;
-  // Where what the folder and the workspace agreed on is kept between runs. Without it a restarted
-  // device counts as a new one.
-  storage?: PeerStorage;
   onError?: (error: unknown) => void;
 };
 
@@ -55,15 +53,7 @@ export class FolderPeer {
   private readonly placement: Placement;
   private readonly workspace: Workspace;
   private readonly onError: (error: unknown) => void;
-  private readonly storage: PeerStorage | null;
-  private rows = new Map<string, Row>();
-  private owed = new Map<string, Owed>();
-  // Changed since they were last stored.
-  private dirtyRows = new Set<string>();
-  private dirtyOwed = new Set<string>();
-  private saving: Promise<void> = Promise.resolve();
-  // What the client said before `rows` was loaded; null afterwards.
-  private early: ClientEvent[] | null = [];
+  private readonly rows: Rows;
   // The index gave what `materialise` wrote sort keys of its own.
   private isFresh: boolean;
   // Pages the relay is known to have.
@@ -86,10 +76,10 @@ export class FolderPeer {
     this.placement = options.placement ?? treePlacement(options.client);
     this.workspace = new Workspace(this.client, this.placement);
     this.onError = options.onError ?? ((error) => console.error("[relay-folder]", error));
-    this.storage = options.storage ?? null;
+    this.rows = new Rows(this.client, options.agreed);
+    for (const id of this.client.ids()) if (this.client.level(id) !== null) this.stored.add(id);
+    this.client.storesFirst = true;
     this.isFresh = options.agreed !== undefined;
-    for (const [id, document] of options.agreed ?? [])
-      this.setRow(id, { kind: "shared", document });
     this.folder = this.vault.bridge.attachPeer(
       (ids) => {
         if (this.touched) for (const id of ids) this.touched.add(id);
@@ -99,10 +89,7 @@ export class FolderPeer {
     );
     this.closers = [
       () => this.folder.detach(),
-      this.client.subscribe((event) => {
-        if (this.early) this.early.push(event);
-        else this.heard(event);
-      }),
+      this.client.subscribe((event) => this.heard(event)),
       this.placement.subscribe(() => {
         this.workspace.moved();
         this.retry("unplaced");
@@ -126,7 +113,7 @@ export class FolderPeer {
     this.state = { kind: "stopped" };
     for (const close of this.closers.splice(0)) close();
     await running;
-    await this.save();
+    await this.client.save();
   }
 
   private wake(): void {
@@ -142,77 +129,13 @@ export class FolderPeer {
       while (this.state === running && running.again) {
         running.again = false;
         try {
-          await this.load();
           await this.folder.run((folder) => this.turn(folder));
-          await this.save();
         } catch (error) {
           this.onError(error);
         }
       }
       if (this.state === running) this.state = { kind: "idle" };
     })();
-  }
-
-  private async load(): Promise<void> {
-    if (!this.early) return;
-    const stored = this.isFresh ? null : await this.storage?.load();
-    if (stored) {
-      this.rows = stored.rows;
-      this.owed = stored.owed;
-    }
-    for (const id of this.client.ids()) if (this.client.level(id) !== null) this.stored.add(id);
-    const early = this.early;
-    this.early = null;
-    for (const event of early) this.heard(event);
-  }
-
-  // What the client holds is stored first: an agreement on a change that is then lost would undo
-  // the change in the folder.
-  private save(): Promise<void> {
-    const rows = [...this.dirtyRows];
-    const owed = [...this.dirtyOwed];
-    this.dirtyRows.clear();
-    this.dirtyOwed.clear();
-    return this.store(rows, owed, () => this.client.save());
-  }
-
-  private store(rows: string[], owed: string[], first?: () => Promise<void>): Promise<void> {
-    const { storage } = this;
-    if (!storage || (!rows.length && !owed.length)) return this.saving;
-    const change: PeerChange = {
-      rows: new Map(rows.map((id) => [id, this.rows.get(id) ?? null])),
-      owed: new Map(owed.map((key) => [key, this.owed.get(key) ?? null])),
-    };
-    const saved = this.saving.then(async () => {
-      try {
-        await first?.();
-        await storage.save(change);
-      } catch (error) {
-        for (const id of rows) this.dirtyRows.add(id);
-        for (const key of owed) this.dirtyOwed.add(key);
-        throw error;
-      }
-    });
-    this.saving = saved.catch(() => {});
-    return saved;
-  }
-
-  private setRow(id: string, row: Row | null): void {
-    if (row) this.rows.set(id, row);
-    else this.rows.delete(id);
-    this.dirtyRows.add(id);
-  }
-
-  private agreedOn(id: string): PeerDocument | null {
-    const row = this.rows.get(id);
-    return row?.kind === "shared" ? row.document : null;
-  }
-
-  private owe(owed: Owed): string {
-    const key = crypto.randomUUID();
-    this.owed.set(key, owed);
-    this.dirtyOwed.add(key);
-    return key;
   }
 
   private mayEdit(id: string): boolean {
@@ -265,7 +188,7 @@ export class FolderPeer {
     this.wake();
   }
 
-  // The client no longer has these changes, so what is to become of them is stored at once.
+  // Changes the client no longer has.
   private handedBack(refusal: Refusal): void {
     const { doc: id, reason } = refusal;
     if (refusal.kind !== "document" || !isPage(id)) return;
@@ -277,34 +200,28 @@ export class FolderPeer {
         id,
       );
       if (folder) return;
-      this.report(this.store([], [this.owe({ id, text, conflicts: [] })]));
+      this.rows.owe({ id, text, conflicts: [] });
       return;
     }
     // A page made here that the relay never had: its file is all there is of it. One that was only
     // refused along with something else is offered again.
     if (reason === "atomic" || reason === "fenced") {
-      this.setRow(id, null);
+      this.rows.set(id, null);
       this.touched?.add(id);
     } else {
-      this.setRow(id, { kind: "local", why: "refused" });
+      this.rows.set(id, { kind: "local", why: "refused" });
     }
-    this.report(this.store([id], []));
   }
 
   private gone(id: string): void {
     this.stored.delete(id);
     this.workspace.changed(id);
-    const document = this.agreedOn(id);
+    const document = this.rows.agreedOn(id);
     if (!document) {
       this.touched?.add(id);
       return;
     }
-    this.setRow(id, { kind: "taken", document, left: document.trashed });
-    this.report(this.store([id], []));
-  }
-
-  private report(done: Promise<void>): void {
-    done.catch((error: unknown) => this.onError(error));
+    this.rows.set(id, { kind: "taken", document, left: document.trashed });
   }
 
   private async turn(folder: PeerFolder): Promise<void> {
@@ -316,12 +233,16 @@ export class FolderPeer {
       const leaving = this.leaving();
       wanted = [...this.missing(), ...leaving.values()];
       if (!wanted.length) return;
+      // Started again without a change that is in its folder, this device would take it for its own.
+      for (const d of wanted) if (!leaving.has(d.id)) this.rows.coming(d);
+      await this.client.save();
       const result = await folder.apply(wanted);
       for (const d of wanted) {
         const landed = result.landed.get(d.id);
         const title = landed?.title ?? d.title;
         if (landed?.place) this.landed({ ...d, title }, leaving.has(d.id));
         else if (landed?.text) this.landedText(d);
+        else this.rows.settle(d.id);
         if (result.status === "applied" && (!landed?.place || title !== d.title)) {
           this.refused.set(d.id, askedFor(d));
         }
@@ -337,16 +258,16 @@ export class FolderPeer {
   private landed(document: PeerDocument, isLeaving: boolean): void {
     const row = this.rows.get(document.id);
     if (row?.kind === "taken") {
-      this.setRow(document.id, { kind: "taken", document, left: isLeaving || document.trashed });
+      this.rows.set(document.id, { kind: "taken", document, left: isLeaving || document.trashed });
     } else if (row?.kind !== "local") {
-      this.setRow(document.id, { kind: "shared", document });
-    }
+      this.rows.set(document.id, { kind: "shared", document });
+    } else this.rows.settle(document.id);
   }
 
   private landedText({ id, text }: PeerDocument): void {
     const row = this.rows.get(id);
-    if (row?.kind !== "shared" && row?.kind !== "taken") return;
-    this.setRow(id, { ...row, document: { ...row.document, text } });
+    if (row?.kind !== "shared" && row?.kind !== "taken") return this.rows.settle(id);
+    this.rows.set(id, { ...row, document: { ...row.document, text } });
   }
 
   // Pages that are here again after they were taken from this device, or that others have too.
@@ -356,8 +277,8 @@ export class FolderPeer {
       if (!row || !this.client.has(id)) continue;
       if (row.kind === "taken") {
         const document = { ...row.document, trashed: row.left };
-        this.setRow(id, { kind: "shared", document });
-      } else if (row.kind === "local") this.setRow(id, null);
+        this.rows.set(id, { kind: "shared", document });
+      } else if (row.kind === "local") this.rows.set(id, null);
       else continue;
       this.touched?.add(id);
     }
@@ -373,7 +294,7 @@ export class FolderPeer {
     let read;
     try {
       if (this.isFresh) {
-        await folder.setOrder([...this.rows.keys()].flatMap((id) => this.agreedOn(id) ?? []));
+        await folder.setOrder([...this.rows.ids()].flatMap((id) => this.rows.agreedOn(id) ?? []));
       }
       read = await folder.read(asked ?? undefined);
     } catch (error) {
@@ -387,8 +308,14 @@ export class FolderPeer {
     this.isFresh = false;
     const { documents } = read;
     const stuck = new Set(read.stuck);
+    for (const [id, row] of this.rows.interrupted) {
+      const now = documents.get(id);
+      if (now) this.rows.set(id, { kind: "shared", document: landedOf(row, now) });
+      else this.rows.settle(id);
+    }
+    this.rows.interrupted.clear();
     const changed: PeerDocument[] = [];
-    for (const id of asked ?? new Set([...documents.keys(), ...this.rows.keys()])) {
+    for (const id of asked ?? new Set([...documents.keys(), ...this.rows.ids()])) {
       const now = documents.get(id);
       const row = this.rows.get(id);
       // A page the relay has is never made anew from its file: the two would add up.
@@ -398,12 +325,12 @@ export class FolderPeer {
       if (stuck.has(id) || isAwaited) this.touched.add(id);
       else if (row?.kind === "taken") this.captureTaken(row, now);
       else if (row?.kind === "local") {
-        if (!now) this.setRow(id, null);
+        if (!now) this.rows.set(id, null);
         else if (row.why === "unplaced" || (row.why === "refused" && asked)) changed.push(now);
       } else if (!now) this.captureGone(id, row);
       else {
-        if (row?.kind === "shared" && !this.client.has(id)) this.setRow(id, null);
-        const before = this.agreedOn(id);
+        if (row?.kind === "shared" && !this.client.has(id)) this.rows.set(id, null);
+        const before = this.rows.agreedOn(id);
         if (!before || !same(before, now)) changed.push(now);
       }
     }
@@ -423,7 +350,7 @@ export class FolderPeer {
     changed.sort((a, b) => depths.get(a.id)! - depths.get(b.id)!);
     const movedInto = new Map<string, PeerDocument[]>();
     for (const d of changed) {
-      const before = this.agreedOn(d.id);
+      const before = this.rows.agreedOn(d.id);
       if (!before || d.trashed || d.parentId === null || before.parentId === d.parentId) continue;
       const others = movedInto.get(d.parentId);
       if (others) others.push(d);
@@ -433,16 +360,16 @@ export class FolderPeer {
     for (const now of changed) {
       const { id } = now;
       if (this.client.has(id)) {
-        this.captureDocument(this.agreedOn(id), now);
+        this.captureDocument(this.rows.agreedOn(id), now);
       } else if (this.mayPlace(id) && (now.trashed || this.isShared(now.parentId))) {
         // A page is nowhere without its place, and what moved into it has no other.
         this.client.atomic(() => {
           this.captureNew(now);
-          for (const d of movedInto.get(id) ?? []) this.capturePlace(this.agreedOn(d.id), d);
+          for (const d of movedInto.get(id) ?? []) this.capturePlace(this.rows.agreedOn(d.id), d);
         });
         created = true;
       } else {
-        this.setRow(id, { kind: "local", why: "unplaced" });
+        this.rows.set(id, { kind: "local", why: "unplaced" });
       }
     }
     // What was under one of them may have a place now.
@@ -473,7 +400,7 @@ export class FolderPeer {
     const database = now.database === undefined ? before?.database : now.database;
     const document: PeerDocument = { ...now };
     if (database !== undefined) document.database = database;
-    this.setRow(id, { kind: "shared", document });
+    this.rows.set(id, { kind: "shared", document });
     this.removed.delete(id);
     this.workspace.changed(id);
     this.arrived.add(id);
@@ -486,10 +413,10 @@ export class FolderPeer {
     this.refused.clear();
     this.arrived.add(id);
     if (row.document.trashed) {
-      this.setRow(id, { kind: "emptied" });
+      this.rows.set(id, { kind: "emptied" });
       return;
     }
-    this.setRow(id, null);
+    this.rows.set(id, null);
     if (!this.client.has(id) || !this.mayPlace(id)) return;
     this.removed.set(id, row.document);
     this.place(id, { trashed: true });
@@ -498,11 +425,11 @@ export class FolderPeer {
   // Edits the page never got are kept beside its file, which then leaves the folder. After that
   // what happens to the file is this device's own.
   private captureTaken(row: Row & { kind: "taken" }, now: PeerDocument | undefined): void {
-    if (!now) return this.setRow(row.document.id, null);
+    if (!now) return this.rows.set(row.document.id, null);
     if (row.left) return;
     const { id, text } = now;
-    if (text !== null && text !== row.document.text) this.owe({ id, text, conflicts: [] });
-    this.setRow(id, { kind: "taken", document: now, left: now.trashed });
+    if (text !== null && text !== row.document.text) this.rows.owe({ id, text, conflicts: [] });
+    this.rows.set(id, { kind: "taken", document: now, left: now.trashed });
   }
 
   private capturePlace(before: PeerDocument | null, now: PeerDocument): void {
@@ -533,7 +460,7 @@ export class FolderPeer {
     const isEdited =
       text !== null && text !== base?.text && text !== page.text && withId(text, id) !== page.text;
     if (!base || !this.mayEdit(id)) {
-      if (isEdited) this.owe({ id, text, conflicts: [] });
+      if (isEdited) this.rows.owe({ id, text, conflicts: [] });
     } else {
       this.client.change(id, (ydoc) => {
         if (base.title !== now.title && !now.trashed) setTitle(ydoc, now.title);
@@ -541,7 +468,7 @@ export class FolderPeer {
           const from = base.text ?? (page.folder ? page.text : "");
           const change = applyFile(ydoc, from, text);
           if (change.status === "conflict") {
-            this.owe({ id, text, conflicts: change.conflicts });
+            this.rows.owe({ id, text, conflicts: change.conflicts });
           }
         }
         // A note that was never agreed on was never here, not removed.
@@ -565,7 +492,7 @@ export class FolderPeer {
   // to a page this device may not write is for whoever made it, so it stays here.
   private async keepOwed(folder: PeerFolder): Promise<boolean> {
     let made = false;
-    for (const [key, { id, text, conflicts }] of [...this.owed]) {
+    for (const [key, { id, text, conflicts }] of [...this.rows.owed]) {
       const row = this.rows.get(id);
       const isLeaving = row?.kind === "taken" && !row.left;
       if (this.client.awaits(id) || isLeaving) continue;
@@ -576,7 +503,7 @@ export class FolderPeer {
           // Its own file is still to be written.
           if (copy === null && isShared && row?.kind !== "emptied") continue;
           if (copy !== null && !this.mayEdit(id)) {
-            this.setRow(copy, { kind: "local", why: "copy" });
+            this.rows.set(copy, { kind: "local", why: "copy" });
           }
           made ||= copy !== null;
         } catch (error) {
@@ -584,8 +511,7 @@ export class FolderPeer {
           continue;
         }
       }
-      this.owed.delete(key);
-      this.dirtyOwed.add(key);
+      this.rows.paid(key);
     }
     return made;
   }
@@ -623,13 +549,13 @@ export class FolderPeer {
     if (this.workspace.stale) {
       for (const id of this.workspace.places().keys()) this.arrived.add(id);
     }
-    const unkept = new Set([...this.owed.values()].map((o) => o.id));
+    const unkept = new Set([...this.rows.owed.values()].map((o) => o.id));
     const out: PeerDocument[] = [];
     for (const id of this.arrived) {
       if (this.client.awaits(id)) continue;
       const wanted = this.workspace.document(id);
       const row = this.rows.get(id);
-      const here = this.agreedOn(id);
+      const here = this.rows.agreedOn(id);
       if (!wanted || (here ? same(here, wanted) : wanted.trashed && row?.kind === "emptied")) {
         this.arrived.delete(id);
         continue;

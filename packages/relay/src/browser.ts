@@ -1,9 +1,16 @@
 import * as Y from "yjs";
 
 import type { PageLevel } from "./protocol.ts";
-import type { Stored, StoredItem, StoredRecord, StoredUpdate, SyncStorage } from "./storage.ts";
+import type {
+  Kept,
+  Stored,
+  StoredItem,
+  StoredRecord,
+  StoredUpdate,
+  SyncStorage,
+} from "./storage.ts";
 
-const TABLES = ["updates", "sent", "seen", "items", "records", "levels"] as const;
+const TABLES = ["updates", "sent", "seen", "items", "records", "levels", "kept"] as const;
 
 // A page that is closing loses a transaction that still waits for an answer, so a save only writes
 // and commits at once: `sent` lists ids instead of changing their rows, and each connection has its
@@ -15,10 +22,10 @@ export function indexedDbStorage(name: string): SyncStorage {
 
   const open = () =>
     (opening ??= new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open(`${name}-relay`, 2);
+      const request = indexedDB.open(`${name}-relay`, 3);
       request.onupgradeneeded = () => {
         const db = request.result;
-        // Version 1 was never in a build for people.
+        // Versions 1 and 2 were never in a build for people.
         for (const table of [...db.objectStoreNames]) db.deleteObjectStore(table);
         db.createObjectStore("updates", { keyPath: "id" }).createIndex("doc", "doc");
         db.createObjectStore("sent");
@@ -27,6 +34,7 @@ export function indexedDbStorage(name: string): SyncStorage {
         const records = db.createObjectStore("records", { keyPath: ["doc", "record.seq"] });
         records.createIndex("doc", "doc");
         db.createObjectStore("levels", { keyPath: "page" });
+        db.createObjectStore("kept", { keyPath: "key" });
       };
       request.onsuccess = () => {
         const db = request.result;
@@ -74,8 +82,9 @@ export function indexedDbStorage(name: string): SyncStorage {
       const items = others.items.getAll();
       const records = others.records.getAll();
       const levels = others.levels.getAll();
+      const kept = others.kept.getAll();
       const rows = updates.getAll();
-      const result: Stored = { seen: 0, updates: [], items: [], records: [], levels: [] };
+      const result: Stored = { seen: 0, updates: [], items: [], records: [], levels: [], kept: [] };
       rows.onsuccess = () => {
         const isSent = new Set(taken.result);
         const byDoc = new Map<string, StoredUpdate[]>();
@@ -107,6 +116,7 @@ export function indexedDbStorage(name: string): SyncStorage {
         result.items = items.result as StoredItem[];
         result.records = records.result as StoredRecord[];
         result.levels = levels.result as PageLevel[];
+        result.kept = kept.result as Kept[];
         result.seen = Math.max(0, ...(heads.result as number[]));
         seen.clear();
         seen.put(result.seen, connection);
@@ -116,7 +126,7 @@ export function indexedDbStorage(name: string): SyncStorage {
     },
     async save(change) {
       const begun = begin(current ?? (await open()));
-      const { tx, done, updates, sent, seen, items, records, levels } = begun;
+      const { tx, done, updates, sent, seen, items, records, levels, kept } = begun;
       const write = () => {
         for (const id of change.drop) {
           updates.delete(id);
@@ -127,6 +137,10 @@ export function indexedDbStorage(name: string): SyncStorage {
         for (const item of change.items) items.put(item);
         for (const row of change.records) records.put(row);
         for (const row of change.levels) levels.put(row);
+        for (const row of change.kept) {
+          if (row.value === null) kept.delete(row.key);
+          else kept.put(row);
+        }
         seen.put(change.seen, connection);
         tx.commit();
       };

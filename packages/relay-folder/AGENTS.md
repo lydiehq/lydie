@@ -14,18 +14,17 @@ imports the bridge from `@lydie/bridge-fs/browser`, so it runs where the bridge 
 ## Public API
 
 ```ts
-new FolderPeer({ vault, client, placement?, agreed?, storage?, onError? })
+new FolderPeer({ vault, client, placement?, agreed?, onError? })
                       // settle() resolves once folder and pages agree; settled; stop()
 materialise({ client, files, workspaceId, placement? }): Promise<Agreed>
                       // writes the workspace into an empty folder in one pass, without opening a page.
                       // Open the folder as a vault, then pass the result to FolderPeer as `agreed`.
-PeerStorage { load(): StoredPeer | null, save(change) }   // all of a change or nothing; memoryPeerStorage()
 ```
 
 - The first device opens its folder and starts a peer without `agreed`: everything in it is
   published. Another device materialises, opens the folder, and starts a peer with `agreed`.
-- A device that starts again opens its client from its storage and the same vault, and passes the same
-  `storage` and no `agreed`. The only implementation is in memory: an app brings its own.
+- A device that starts again opens its client from its storage (`SyncClient.open`) and the same vault,
+  and passes no `agreed`: what they agreed on is in the client's storage.
 - `Placement` (`@lydie/relay`) is where pages sit: `all()`, `set(id, change)`, `subscribe(fn)`, and
   if it can say so `ready()` and `mayPlace(id)`. The peer knows nothing of what is behind it; the
   default is `treePlacement(client)`. What `all()` says is followed, also when it is not what was `set`.
@@ -44,8 +43,10 @@ PeerStorage { load(): StoredPeer | null, save(change) }   // all of a change or 
 - Titles are shared as people gave them, `rows` has the file's name. Two pages called "Plan" are
   "Plan" and "Plan 1" on every device, and nobody shares the number as a rename.
 - What the folder refuses (`refused`) is asked again only after something in the folder changed.
-- After a turn `rows` is stored, always after `client.save()`: an agreement on a change the client then
-  lost would undo that change in the folder. What the client hands back or loses is stored at once.
+- **Killed at any moment** (`rows.ts`), a device must not take a change for a new one, or it is made
+  twice. So `rows` is stored by the client (`SyncClient.keep`) in one write with the pages, a change is
+  sent only once it is stored (`client.storesFirst`), and what others wrote is stored, with a note that
+  it is coming, before it goes into the folder. A row must be set in the task that changes its page.
 - The bridge's own last agreed text is no substitute for the one in `rows`: the bridge brings it up to
   the file as it opens, before the peer can see what another program changed meanwhile.
 
@@ -91,6 +92,8 @@ PeerStorage { load(): StoredPeer | null, save(change) }   // all of a change or 
 
 ## Known limits
 
+- Killed between writing a conflict copy and storing that it did, a device makes the copy again, and one
+  that was to stay here is shared.
 - Every page made here is a push of its own, so publishing a large folder is as many pushes as it
   has pages.
 - With the tree document one refused place takes back every place change still waiting, since they are

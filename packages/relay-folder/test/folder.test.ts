@@ -6,6 +6,7 @@ import type { Place, Placement } from "@lydie/relay";
 import { TestRelay } from "@lydie/relay/testing";
 
 import { materialise } from "../src/index.ts";
+import { landedOf } from "../src/rows.ts";
 import { cleanup, joinDevice, publish, quiesce, WORKSPACE_ID } from "./device.ts";
 import type { Device, DeviceOptions } from "./device.ts";
 import { fuzz } from "./fuzz.ts";
@@ -431,6 +432,32 @@ describe("a device that stops and starts again", () => {
     },
   );
 
+  test("killed as soon as the relay has its edit, and another's is in its folder: each is there once", async () => {
+    const { relay, a, b, settle } = await devices({ "Mine.md": "mine\n", "Theirs.md": "theirs\n" });
+    const more = (text: string) => `${text}\nmore\n`;
+    const until = async (done: () => boolean | Promise<boolean>) => {
+      while (!(await done())) await new Promise((resolve) => setImmediate(resolve));
+    };
+    const { head } = relay;
+    await b.edit("Mine.md", more);
+    await until(() => relay.head > head);
+    await b.stop({ killed: true });
+    await b.start();
+    b.online();
+    await settle();
+    await a.edit("Theirs.md", more);
+    await until(async () => (await b.files.readText("Theirs.md"))!.includes("more"));
+    await b.stop({ killed: true });
+    await b.start();
+    b.online();
+    await settle();
+    for (const d of [a, b]) {
+      const folder = await d.folder();
+      expect(body(folder["Mine.md"])).toBe("mine\n\nmore\n");
+      expect(body(folder["Theirs.md"])).toBe("theirs\n\nmore\n");
+    }
+  });
+
   test("still knows what is only here and what was taken from it", async () => {
     const { relay, a, b, settle } = await devices({ "Read.md": "read\n", "Taken.md": "taken\n" });
     relay.setLevel("b", idAt(a, "Read"), "view");
@@ -449,6 +476,23 @@ describe("a device that stops and starts again", () => {
     expect(await b.folder()).toEqual(ours);
     expect(await a.folder()).toEqual(theirs);
     expect(relay.refusals).toBe(0);
+  });
+});
+
+describe("an earlier run ended while a change was on its way into the folder", () => {
+  const page = { id: "p", parentId: null, title: "Note", sortKey: "a", trashed: false };
+  const document = { ...page, text: "one\n\ntwo\n" };
+  const coming = { ...page, title: "New", text: "one\n\ntwo\n\ntheirs\n" };
+  const row = { kind: "coming" as const, document, coming };
+
+  test("it had landed, and another program went on from it", () => {
+    const now = { ...coming, sortKey: "b", text: "mine one\n\ntwo\n\ntheirs\n" };
+    expect(landedOf(row, now)).toEqual(coming);
+  });
+
+  test("it had not", () => {
+    const now = { ...document, text: "one\n\ntwo\n\nmine\n" };
+    expect(landedOf(row, now)).toEqual(document);
   });
 });
 

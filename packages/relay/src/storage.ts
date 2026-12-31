@@ -23,6 +23,9 @@ export type StoredItem = { id: string; doc: string; group: string | null } & (
 
 export type StoredRecord = { doc: string; record: LogRecord };
 
+// What someone beside the client keeps with it (`SyncClient.keep`). null: forget it.
+export type Kept = { key: string; value: string | null };
+
 export type StoredChange = {
   seen: number;
   // Documents to forget, before anything is added.
@@ -38,6 +41,7 @@ export type StoredChange = {
   records: StoredRecord[];
   // What this device may do with these pages.
   levels: PageLevel[];
+  kept: Kept[];
 };
 
 // Ids of unsent updates and items sort in the order they were made.
@@ -47,6 +51,7 @@ export type Stored = {
   items: StoredItem[];
   records: StoredRecord[];
   levels: PageLevel[];
+  kept: Kept[];
 };
 
 // Where a device keeps its documents between runs. `save` stores all of a change or nothing: `seen`
@@ -63,6 +68,7 @@ export function memoryStorage(): SyncStorage {
   const items = new Map<string, StoredItem>();
   const records = new Map<string, StoredRecord>();
   const levels = new Map<string, Level>();
+  const kept = new Map<string, string>();
   return {
     async load() {
       return {
@@ -71,6 +77,7 @@ export function memoryStorage(): SyncStorage {
         items: [...items.values()],
         records: [...records.values()],
         levels: [...levels].map(([page, level]) => ({ page, level })),
+        kept: [...kept].map(([key, value]) => ({ key, value })),
       };
     },
     async save(change) {
@@ -91,6 +98,10 @@ export function memoryStorage(): SyncStorage {
       for (const item of change.items) items.set(item.id, item);
       for (const row of change.records) records.set(`${row.doc}\n${row.record.seq}`, row);
       for (const { page, level } of change.levels) levels.set(page, level);
+      for (const { key, value } of change.kept) {
+        if (value === null) kept.delete(key);
+        else kept.set(key, value);
+      }
       seen = Math.max(seen, change.seen);
     },
   };
@@ -119,7 +130,7 @@ export type Edit = {
 type Unsaved = { edits: Edit[]; received: Uint8Array[]; note: Uint8Array | null };
 
 const SAVE_MS = 200;
-const RETRY_MS = 1_000;
+export const RETRY_MS = 1_000;
 
 const merge = (updates: Uint8Array[]) =>
   updates.length === 1 ? updates[0]! : Y.mergeUpdates(updates);
@@ -130,6 +141,7 @@ export class Saver {
   private items = new Map<string, StoredItem>();
   private records = new Map<string, StoredRecord>();
   private levels = new Map<string, Level>();
+  private kept = new Map<string, string | null>();
   private sentRows: string[] = [];
   private dropped = new Set<string>();
   private goneDocs = new Set<string>();
@@ -204,6 +216,11 @@ export class Saver {
     this.moved();
   }
 
+  keep({ key, value }: Kept) {
+    this.kept.set(key, value);
+    this.moved();
+  }
+
   gone(doc: string) {
     this.docs.delete(doc);
     for (const [key, row] of this.records) if (row.doc === doc) this.records.delete(key);
@@ -265,11 +282,13 @@ export class Saver {
         record: { ...record },
       })),
       levels: [...this.levels].map(([page, level]) => ({ page, level })),
+      kept: [...this.kept].map(([key, value]) => ({ key, value })),
     };
     this.docs = new Map();
     this.items = new Map();
     this.records = new Map();
     this.levels = new Map();
+    this.kept = new Map();
     this.sentRows = [];
     this.dropped = new Set();
     this.goneDocs = new Set();

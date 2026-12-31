@@ -191,6 +191,60 @@ describe("what a device keeps between runs", () => {
   });
 });
 
+test("what is kept is stored in one write with the changes of its task, and handed over once", async () => {
+  const storage = memoryStorage();
+  const changes: string[] = [];
+  const watched: SyncStorage = {
+    load: () => storage.load(),
+    save(change) {
+      changes.push(`${change.add.length} ${change.kept.map((k) => k.key).join()}`);
+      return storage.save(change);
+    },
+  };
+  const client = await SyncClient.open(watched);
+  append(client.doc(PAGE), "One.");
+  client.keep("mine:a", "1");
+  await client.save();
+  client.keep("mine:b", "2");
+  client.keep("mine:a", null);
+  await client.save();
+  expect(changes).toEqual(["1 mine:a", "0 mine:b,mine:a"]);
+  const again = await SyncClient.open(storage);
+  expect([...again.takeKept("mine:")]).toEqual([["mine:b", "2"]]);
+  expect(again.takeKept("mine:").size).toBe(0);
+});
+
+test("with `storesFirst` the relay gets a change only once it is stored, those of a dropped connection too", async () => {
+  const relay = new TestRelay();
+  const storage = memoryStorage();
+  const held: (() => void)[] = [];
+  let holds = false;
+  const slow: SyncStorage = {
+    load: () => storage.load(),
+    async save(change) {
+      if (holds) await new Promise<void>((resolve) => held.push(resolve));
+      await storage.save(change);
+    },
+  };
+  const { client } = await device(relay, "ada", slow);
+  client.storesFirst = true;
+  holds = true;
+  append(client.doc(PAGE), "One.");
+  await until(() => held.length === 1, "the first save");
+  append(client.doc(PAGE), "Two.");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(relay.head).toBe(0);
+  client.disconnect();
+  client.connect(relay.transport("ada"));
+  await until(() => client.state === "online", "the connection");
+  expect(relay.head).toBe(0);
+  holds = false;
+  for (const release of held.splice(0)) release();
+  await client.whenIdle();
+  const { client: late } = await device(relay, "bob");
+  expect(fileText(late.doc(PAGE))).toBe("One.\n\nTwo.\n");
+});
+
 describe("what a device may do", () => {
   test("it knows its level before it writes, is told of a change, and remembers it offline", async () => {
     const relay = new TestRelay();

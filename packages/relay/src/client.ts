@@ -18,7 +18,7 @@ import type {
 } from "./protocol.ts";
 import { squeeze, squeezeSnapshot, unsqueeze } from "./seal.ts";
 import type { Seal } from "./seal.ts";
-import { rowId, Saver } from "./storage.ts";
+import { RETRY_MS, rowId, Saver } from "./storage.ts";
 import type { Edit, StoredItem, SyncStorage } from "./storage.ts";
 import type { Link, Transport } from "./transport.ts";
 
@@ -82,8 +82,11 @@ type QueuedRecord = Extract<StoredItem, { kind: "record" }>;
 type QueuedModel = Extract<StoredItem, { kind: "model" }>;
 
 // Local changes waiting to be sent or acknowledged. With a `group` they are stored all or none.
+// `isClosed`: takes no more changes; `isStored`: all it has is in the storage.
 type Batch = {
   group: string | null;
+  isClosed: boolean;
+  isStored: boolean;
   edits: Map<string, Edit[]>;
   records: QueuedRecord[];
   models: QueuedModel[];
@@ -91,6 +94,8 @@ type Batch = {
 
 const newBatch = (group: string | null): Batch => ({
   group,
+  isClosed: false,
+  isStored: false,
   edits: new Map(),
   records: [],
   models: [],
@@ -135,6 +140,9 @@ type Closed = { updates: Uint8Array[]; note: Uint8Array | null };
 // acknowledged when the connection drops is sent again, which Yjs makes harmless.
 export class SyncClient {
   seen = 0;
+  // Sends a change only once it is stored. For a device that keeps its changes elsewhere too, as a
+  // folder does: started again without one the relay has, it would make the change a second time.
+  storesFirst = false;
   onRemote: ((docs: Set<string>) => void) | null = null;
   onGone: ((docs: string[]) => void) | null = null;
   onRefused: ((refusals: Refusal[]) => void) | null = null;
@@ -150,6 +158,7 @@ export class SyncClient {
   private logs = new Map<string, LogRecord[]>();
   // By page, for every page the relay has told this device of.
   private levels = new Map<string, Level>();
+  private kept = new Map<string, string>();
   private queue: Batch[] = [];
   private grouping: Batch | null = null;
   private inflight = new Map<number, { batch: Batch; bytes: number }>();
@@ -164,6 +173,7 @@ export class SyncClient {
   private transport: Transport | null = null;
   private nextRef = 1;
   private flushing = false;
+  private storing = false;
   private waiters: (() => void)[] = [];
   private readonly seal: Seal | null;
   private readonly noteOf: ClientOptions["note"];
@@ -221,6 +231,7 @@ export class SyncClient {
     for (const { page, level } of stored.levels) {
       if (level !== "none") client.levels.set(page, level);
     }
+    for (const { key, value } of stored.kept) if (value !== null) client.kept.set(key, value);
     client.saver = new Saver(storage, () => client.seen);
     return client;
   }
@@ -304,6 +315,20 @@ export class SyncClient {
   // Resolves when everything so far is stored; at once without a storage.
   save(): Promise<void> {
     return this.saver?.flush() ?? Promise.resolve();
+  }
+
+  // Stores something beside the documents, in one write with what changes in them until the end of
+  // this task. null forgets it.
+  keep(key: string, value: string | null): void {
+    this.saver?.keep({ key, value });
+  }
+
+  // What an earlier run kept under keys that start with `prefix`. It is handed over once.
+  takeKept(prefix: string): Map<string, string> {
+    const out = new Map<string, string>();
+    for (const [key, value] of this.kept) if (key.startsWith(prefix)) out.set(key, value);
+    for (const key of out.keys()) this.kept.delete(key);
+    return out;
   }
 
   private out(doc: string, bytes: Uint8Array): Uint8Array {
@@ -448,7 +473,7 @@ export class SyncClient {
   private batch(): Batch {
     if (this.grouping) return this.grouping;
     const last = this.queue.at(-1);
-    if (last?.group === null) return last;
+    if (last?.group === null && !last.isClosed) return last;
     const batch = newBatch(null);
     this.queue.push(batch);
     return batch;
@@ -493,11 +518,12 @@ export class SyncClient {
     this.due.clear();
     this.queue = [];
     for (const batch of waiting) {
-      const last = this.queue.at(-1);
-      if (last?.group !== null || batch.group !== null) {
+      if (batch.group !== null) {
         this.queue.push(batch);
         continue;
       }
+      let last = this.queue.at(-1);
+      if (last?.group !== null) this.queue.push((last = newBatch(null)));
       for (const [doc, edits] of batch.edits) addTo(last.edits, doc, edits);
       last.records.push(...batch.records);
       last.models.push(...batch.models);
@@ -528,6 +554,7 @@ export class SyncClient {
       for (const sent of this.inflight.values()) bytes += sent.bytes;
       if (bytes >= this.maxMessageBytes) return;
       const batch = this.queue[0]!;
+      if (this.storesFirst && this.saver && !batch.isStored) return this.storeQueue(this.saver);
       const push = this.cut(batch);
       this.queue = this.queue.filter((b) => b !== batch || !isEmpty(b));
       if (!push) continue;
@@ -536,6 +563,24 @@ export class SyncClient {
       this.inflight.set(ref, { batch: push.batch, bytes: message.byteLength });
       this.link.send(message);
     }
+  }
+
+  private storeQueue(saver: Saver) {
+    if (this.storing) return;
+    this.storing = true;
+    const batches = this.queue.filter((batch) => !batch.isStored);
+    for (const batch of batches) batch.isClosed = true;
+    const after = (then: () => void) => () => {
+      this.storing = false;
+      then();
+    };
+    void saver.flush().then(
+      after(() => {
+        for (const batch of batches) batch.isStored = true;
+        this.flush();
+      }),
+      after(() => void setTimeout(() => this.flush(), RETRY_MS)),
+    );
   }
 
   // Moves as much of a batch as one message takes into a batch of its own, sealed and ready. What
