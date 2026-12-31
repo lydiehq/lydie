@@ -98,6 +98,28 @@ export function createUploader(options: UploaderOptions): Uploader {
     }
   }
 
+  // The server refuses a request over its limit whole. In smaller parts all but the change that is too
+  // large by itself get through: that one would be refused every time, and hold up what comes after it.
+  async function sendInParts(
+    entries: readonly AppliedOperation[],
+    signal?: AbortSignal,
+  ): Promise<UploadResult[]> {
+    try {
+      return await sendWithRetry(entries, signal);
+    } catch (error) {
+      if (!isApiError(error) || error.status !== 413) throw error;
+      const [entry] = entries;
+      if (entry && entries.length === 1) {
+        return [{ id: entry.id, operation: entry.operation, status: "rejected", error: TOO_LARGE }];
+      }
+      const half = Math.ceil(entries.length / 2);
+      return [
+        ...(await sendInParts(entries.slice(0, half), signal)),
+        ...(await sendInParts(entries.slice(half), signal)),
+      ];
+    }
+  }
+
   return {
     send,
     async drain(signal) {
@@ -110,7 +132,7 @@ export function createUploader(options: UploaderOptions): Uploader {
         // go out oldest first in batches that stay under the size cap.
         for (const batch of bySize(listed, batchBytes)) {
           signal?.throwIfAborted();
-          const results = await sendWithRetry(batch, signal);
+          const results = await sendInParts(batch, signal);
           options.onResults?.(results);
           const outcome = settle(batch, results);
           // Only now do entries leave the queue. A crash before this line re-sends them, and the
@@ -159,6 +181,11 @@ export function bySize(
   if (current.length > 0) out.push(current);
   return out;
 }
+
+const TOO_LARGE: ErrorBody = {
+  code: "payload_too_large",
+  message: "This change is larger than Lydie Cloud takes at once.",
+};
 
 const CONFLICT: ErrorBody = {
   code: "conflict",

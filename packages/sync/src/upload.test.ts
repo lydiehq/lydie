@@ -238,6 +238,26 @@ describe("uploader", () => {
     expect(new Set(core.applied.map((e) => e.id)).size).toBe(700);
   });
 
+  test("a change larger than the server takes is set aside with a reason, and the others go", async () => {
+    const { core, oplog, uploader, rejected } = setup(5);
+    const entries = await oplog.list();
+    const large = entries[2]!;
+    // As the core, or a proxy before it, refuses a body over its limit.
+    core.hook = ({ path, body }) =>
+      path === "/v1/sync/upload" &&
+      (body as { operations: { id: string }[] }).operations.some((e) => e.id === large.id)
+        ? new Response("Payload Too Large", { status: 413 })
+        : undefined;
+    expect(await uploader.drain()).toMatchObject({ uploaded: 4, rejected: 1 });
+    expect(core.applied.map((e) => e.id)).toEqual(
+      entries.filter((e) => e !== large).map((e) => e.id),
+    );
+    expect(rejected).toMatchObject([
+      { operationId: large.id, input: large.input, reason: { code: "payload_too_large" } },
+    ]);
+    expect(oplog.entries).toHaveLength(0);
+  });
+
   test("never spins when the server answers fewer entries than sent", async () => {
     const { core, oplog, uploader } = setup(3);
     core.hook = ({ path, body }) => {
