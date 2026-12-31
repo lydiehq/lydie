@@ -165,6 +165,7 @@ function SearchView({ tab }: ViewProps) {
         className="mx-auto flex min-h-0 w-full max-w-[720px] grow flex-col gap-3 px-6 pt-10"
         data-testid="search-view"
       >
+        <h1 className="sr-only">Search</h1>
         <SearchField
           aria-label="Search documents"
           placeholder="Search all documents"
