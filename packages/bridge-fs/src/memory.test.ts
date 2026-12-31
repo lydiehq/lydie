@@ -472,6 +472,29 @@ describe("external changes", () => {
     expect(await workspaceOf(vault)).toEqual(before);
   });
 
+  test("a delete the watcher dropped while it reported another change is found", async () => {
+    const files = memoryVaultFiles({ "Edited.md": "before\n", "Gone.md": "going\n" });
+    const dropping: VaultFiles = {
+      ...files,
+      watch: (listener) =>
+        files.watch((changes) => {
+          const kept = changes.filter((c) => c.type === "rescan" || c.path !== "Gone.md");
+          if (kept.length) listener(kept);
+        }),
+    };
+    nowhere = join(tempDir(), "not-on-disk");
+    const vault = await openTestVault(nowhere, {
+      files: dropping,
+      watch: { debounceMs: 5, renameWindowMs: 20 },
+    });
+    await files.write("Edited.md", "after\n");
+    await files.remove("Gone.md");
+    await vault.bridge.idle();
+    const edited = (await idOf(vault, "Edited"))!;
+    expect((await vault.store.getDoc(edited))?.body?.markdown).toBe("after\n");
+    expect(await titles(vault)).toEqual(["Edited"]);
+  });
+
   test("what the index itself writes changes nothing when it is reported", async () => {
     // Two notes claiming one id: the second gets another, recorded in `.lydie/ids.json`.
     const id = "01a20519-62f0-70b6-9fd3-549920864b73";
