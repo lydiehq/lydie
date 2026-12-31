@@ -1792,6 +1792,37 @@ describe("summaries", () => {
 });
 
 // Limits are a quarter over the work of 2.0.0-alpha.15 and -alpha.16, which was the same.
+describe("opening a collection", () => {
+  test("its first rows are read while the pointer rests on it, and the table asks for no others", async () => {
+    await page.waitForFunction(() => Boolean((window as any).__lydie?.host));
+    await page.evaluate(async () => {
+      const w = window as any;
+      const { backend } = w.__lydie.host;
+      const { workspaceId } = backend.info;
+      const { database } = await backend.ops.database.create({ workspaceId, title: "Seeds" });
+      await backend.ops.database.createRow({ databaseId: database.id, title: "Beans" });
+      w.__asked = [];
+      const live = backend.live.bind(backend);
+      backend.live = (name: string, params: any) => {
+        const handle = live(name, params);
+        if (name === "database.view" && params.databaseId === database.id)
+          w.__asked.push({ key: JSON.stringify(params), handle });
+        return handle;
+      };
+    });
+    const asked = () =>
+      page.evaluate(() => [...new Set((window as any).__asked.map((a: any) => a.key))].sort());
+    await page.getByRole("treeitem").filter({ hasText: "Seeds" }).first().hover();
+    await page.waitForFunction(() =>
+      (window as any).__asked.some(({ handle }: any) => !handle.getSnapshot().isLoading),
+    );
+    const ahead = await asked();
+    await page.getByRole("treeitem").filter({ hasText: "Seeds" }).first().click();
+    await rowNamed("Beans").waitFor();
+    expect(await asked()).toEqual(ahead);
+  });
+});
+
 describe("the work a table of 2,000 pages does", () => {
   test("scrolling, a cell edit and a filter change stay within what they need", async () => {
     await installWorkCounter(page);
