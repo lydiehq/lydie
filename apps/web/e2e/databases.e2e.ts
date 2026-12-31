@@ -1367,26 +1367,41 @@ describe("inline collections and properties", () => {
     );
     const table = focused().getByTestId("inline-database").getByRole("grid", { name: "Table" });
     await table.locator("[role=row][data-row-id]").first().waitFor();
+    // Null for a table that went while it was looked at: it is drawn twice while its page opens.
     const places = () =>
       table.evaluate((el) => {
-        const top = el.closest("[data-scroll-root]")!.getBoundingClientRect().top;
-        const header = el.querySelector("[aria-rowindex='1']")!.getBoundingClientRect();
-        const box = el.getBoundingClientRect();
-        return { header: header.top - top, top: box.top - top };
+        const top = el.closest("[data-scroll-root]")?.getBoundingClientRect().top;
+        const header = el.querySelector("[aria-rowindex='1']")?.getBoundingClientRect().top;
+        if (top === undefined || header === undefined) return null;
+        return { header: header - top, top: el.getBoundingClientRect().top - top };
       });
-    const scrollTo = (into: number) =>
-      table.evaluate((el, into) => {
-        const root = el.closest("[data-scroll-root]")!;
-        root.scrollTop += el.getBoundingClientRect().top - root.getBoundingClientRect().top + into;
-      }, into);
+    type Places = NonNullable<Awaited<ReturnType<typeof places>>>;
+    const scrolledTo = (into: number, label: string, ok: (now: Places) => boolean) =>
+      until(
+        async () => {
+          await table.evaluate((el, into) => {
+            const root = el.closest("[data-scroll-root]");
+            if (!root) return;
+            const by = el.getBoundingClientRect().top - root.getBoundingClientRect().top + into;
+            if (Math.abs(by) > 1) root.scrollTop += by;
+          }, into);
+          const now = await places();
+          return now !== null && Math.abs(now.top + into) <= 1 && ok(now);
+        },
+        10_000,
+        label,
+      );
+    const onTable = ({ header, top }: Places) => Math.abs(header - top) <= 1;
 
-    const before = await places();
-    expect(before.header).toBeCloseTo(before.top, 0);
-    expect(before.top).toBeGreaterThan(50);
-
-    await scrollTo(400);
-    await until(async () => Math.abs((await places()).header) <= 1, 3000, "the header at the top");
-    expect((await places()).top).toBeCloseTo(-400, 0);
+    await until(
+      async () => {
+        const now = await places();
+        return now !== null && now.top > 50 && onTable(now);
+      },
+      10_000,
+      "the header on its table",
+    );
+    await scrolledTo(400, "the header at the top", ({ header }) => Math.abs(header) <= 1);
     await page.screenshot({ path: "/tmp/lydie-databases-e2e-pinned.png" });
     // Pressed where it is now, over rows that are under it.
     await table.getByRole("button", { name: "Name property" }).click();
@@ -1395,14 +1410,8 @@ describe("inline collections and properties", () => {
 
     // Past the table it leaves with the last row.
     const height = (await table.boundingBox())!.height;
-    await scrollTo(height + 100);
-    await until(async () => (await places()).header < -100, 3000, "the header gone");
-    await scrollTo(-100);
-    await until(
-      async () => Math.abs((await places()).header - (await places()).top) <= 1,
-      3000,
-      "the header back on its table",
-    );
+    await scrolledTo(height + 100, "the header gone", ({ header }) => header < -100);
+    await scrolledTo(-100, "the header back on its table", onTable);
   });
 
   test("properties panel: a page's frontmatter and a row's schema", async () => {
