@@ -177,13 +177,16 @@ export function Margin({ editor, items, active, draft, open, dispatch }: Props) 
     };
   }, [editor]);
 
-  const register = (id: string) => (el: HTMLElement | null) => {
-    const previous = boxes.current.get(id);
-    if (previous && previous !== el) resized.current?.unobserve(previous);
-    if (el) {
-      boxes.current.set(id, el);
-      resized.current?.observe(el);
-    } else boxes.current.delete(id);
+  // The ref of a card, a marker or the draft, which names itself in `data-box`.
+  const register = (el: HTMLElement | null) => {
+    if (!el) return;
+    const id = el.dataset.box!;
+    boxes.current.set(id, el);
+    resized.current?.observe(el);
+    return () => {
+      resized.current?.unobserve(el);
+      if (boxes.current.get(id) === el) boxes.current.delete(id);
+    };
   };
 
   // Narrow pages: the open card and a new one float under their passage (a thread on the page
@@ -227,7 +230,7 @@ export function Margin({ editor, items, active, draft, open, dispatch }: Props) 
             {items.map(({ thread, resolved }) => {
               const label = `Comment by ${thread.by}`;
               return (
-                <div key={thread.id} ref={register(thread.id)} className={box}>
+                <div key={thread.id} ref={register} data-box={thread.id} className={box}>
                   <WithTooltip label={label} placement="left">
                     <button
                       type="button"
@@ -290,7 +293,8 @@ export function Margin({ editor, items, active, draft, open, dispatch }: Props) 
         {draft && (
           <section
             key={`draft-${draft.key}`}
-            ref={register("draft")}
+            ref={register}
+            data-box="draft"
             aria-label="New comment"
             className={`${box} rounded-xl bg-elevated p-3 shadow-popover`}
           >
@@ -302,7 +306,8 @@ export function Margin({ editor, items, active, draft, open, dispatch }: Props) 
           return (
             <div
               key={thread.id}
-              ref={register(thread.id)}
+              ref={register}
+              data-box={thread.id}
               onClick={() => {
                 if (!isOpen) open(thread.id);
               }}
