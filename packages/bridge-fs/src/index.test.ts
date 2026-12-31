@@ -280,6 +280,6 @@ describe("indexing in the background", () => {
     const folder = fixtureVault({});
     const vault = await openTestVault(folder, { indexInBackground: true, gettingStarted: true });
     expect(vault.status().state).toBe("ready");
-    expect(await vault.store.listTree(vault.workspaceId)).not.toEqual([]);
+    expect(vault.gettingStartedId).not.toBeNull();
   });
 });
