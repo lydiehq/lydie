@@ -373,6 +373,48 @@ describe("someone else's browser", () => {
     await page.getByRole("button", { name: new RegExp(`^Workspace: ${own.name}`) }).waitFor();
   });
 
+  test("after someone's session ended there, the next person gets neither their workspace nor their copy", async () => {
+    const ada = await person("ended-ada");
+    const bob = await person("ended-bob");
+    const theirs = await workspace(ada, `Ended ${run}`);
+    const page = await openWorkspace(await newContext(), ada, theirs);
+    const copies = () =>
+      page.evaluate(async () => {
+        const root = await navigator.storage.getDirectory();
+        const dir = (await root.getDirectoryHandle("powersync")) as any;
+        const names: string[] = [];
+        for await (const name of dir.keys()) names.push(name);
+        return names.filter((name) => name.includes("hosted"));
+      });
+    const [copy] = await copies();
+    expect(copy).toBeDefined();
+    const session = await page.evaluate(
+      () =>
+        Object.entries(localStorage).find(([k]) => k.startsWith("lydie:secret:lydie.session"))![1],
+    );
+    const ended = await fetch(`${CORE_URL}/auth/sign-out`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${(JSON.parse(session) as { token: string }).token}`,
+        origin: "http://localhost:3000",
+        "content-type": "application/json",
+      },
+      body: "{}",
+    });
+    expect(ended.ok).toBe(true);
+    await page.reload();
+    const banner = page.getByRole("status").filter({ hasText: "You are signed out" });
+    await banner.getByRole("button", { name: "Sign in" }).click({ timeout: 30_000 });
+    const dialog = page.getByRole("dialog", { name: /Sign in/ });
+    await dialog.getByLabel("Email").fill(bob.email);
+    await dialog.getByLabel("Password").fill(PASSWORD);
+    await dialog.getByRole("button", { name: "Sign in", exact: true }).click();
+
+    await page.getByText("That workspace is not one of yours").waitFor({ timeout: 30_000 });
+    expect(await page.getByText("You no longer have access").count()).toBe(0);
+    await until(async () => !(await copies()).includes(copy!), 30_000, "Ada's copy to be removed");
+  });
+
   test("signing in at a link to a workspace that is not one's own says so and opens no part of it", async () => {
     const ada = await person("link-ada");
     const bob = await person("link-bob");
