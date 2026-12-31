@@ -41,7 +41,7 @@ for (const name of ["constructor", "toString", "valueOf", "hasOwnProperty"]) {
       (await ops.database.createRow({ databaseId: database.id, title, values })).id;
     const [empty, full] = [await row("Empty"), await row("Full", { [id]: name })];
     await ops.database.updateView({ id: views[0]!.id, config: { groupBy: { propertyId: id } } });
-    const { groups } = await ops.database.query({ databaseId: database.id });
+    const { groups } = await ops.database.query({ databaseId: database.id, viewId: views[0]!.id });
     expect(groups.map((group) => [group.key, group.count])).toEqual([
       [name, 1],
       [null, 1],
@@ -52,7 +52,7 @@ for (const name of ["constructor", "toString", "valueOf", "hasOwnProperty"]) {
       type: "formula",
       config: { expression: `note["${name}"]` },
     });
-    const { rows } = await ops.database.query({ databaseId: database.id });
+    const { rows } = await ops.database.query({ databaseId: database.id, viewId: views[0]!.id });
     expect(rows.map((each) => [each.title, each.computed[said.id] ?? null])).toEqual([
       ["Full", name],
       ["Empty", null],

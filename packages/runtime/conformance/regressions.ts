@@ -66,6 +66,39 @@ export function regressions(s: SeedIds): Regression[] {
       ],
     },
     {
+      name: "database.query: every row, unless a view is asked for",
+      about:
+        "What the first view hides is there for who names no view, or gives one with other settings.",
+      steps: [
+        run("database.create", { workspaceId: "ws1", id: NEW(1), title: "Films", viewId: NEW(2) }),
+        ...["Alien", "Brazil", "Cube"].map((title, i) =>
+          run("database.createRow", { databaseId: NEW(1), id: NEW(3 + i), title }),
+        ),
+        run("database.updateView", {
+          id: NEW(2),
+          config: {
+            filter: { type: "condition", propertyId: "Name", op: "eq", value: "Brazil" },
+            limit: 1,
+          },
+        }),
+        ...(
+          [
+            [{}, 3],
+            [{ view: { type: "table" } }, 3],
+            [{ view: { config: { sorts: [{ propertyId: "Name", direction: "desc" }] } } }, 3],
+            [{ viewId: NEW(2) }, 1],
+            [{ viewId: NEW(2), view: { config: { filter: null, limit: null } } }, 3],
+          ] as const
+        ).map(([asked, total]) =>
+          run(
+            "database.query",
+            { databaseId: NEW(1), today: "2027-01-05", ...asked },
+            { output: { total } },
+          ),
+        ),
+      ],
+    },
+    {
       name: "unique ids: a key with a quote and a backslash",
       about:
         "A new row gets a number no other row has, whatever characters the property's key has.",

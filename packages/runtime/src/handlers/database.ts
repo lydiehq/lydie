@@ -1777,7 +1777,8 @@ export const databaseHandlers: Handlers<Operations> = {
 
   async "database.query"(ctx, input) {
     const def = await definitionOf(ctx.tx, input.databaseId);
-    const saved = input.viewId ? resolveView(def.views, input.viewId) : def.views[0];
+    // A saved view narrows the answer only for who names it.
+    const saved = input.viewId ? resolveView(def.views, input.viewId) : undefined;
     const patch = resolveViewConfig(input.view?.config, def.properties);
     const config = ViewConfig.parse({ ...saved?.config, ...patch });
     const window = resolveWindow(input.window, def.properties);

@@ -296,8 +296,8 @@ export const databaseQuery = defineQuery({
   id: "database.query",
   summary: "Query a database",
   description:
-    "Returns one window of a view's rows (filtered, sorted, grouped), with the total and group " +
-    "counts. Pass viewId for a saved view, or view for an ad-hoc one (both: view overrides). " +
+    "Returns one window of rows, with the total and group counts: every row, unless viewId (a " +
+    "saved view) or view (an ad-hoc one; both: view overrides) filters, sorts or groups them. " +
     "Properties in filters, sorts and groups are named by id, key or name. Page with window " +
     "(offset, limit; hasMore says whether rows remain). uniqueId values are numbers (shown as " +
     'prefix-number, e.g. LYD-12); filters take 12 or "LYD-12".',

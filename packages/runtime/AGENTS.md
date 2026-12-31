@@ -445,7 +445,8 @@ properties) are operations and do go on the stack; typing in a title should pass
   database with the previous values. `exact` skips checks, options and relation syncing.
 - Option renames/deletes, key changes and type conversions rewrite rows through the same path
   (`rewriteRows`), so each is one undo step that restores the exact previous values.
-- `database.query` uses `databases.query` when the backend has it (SQL in @lydie/store) and otherwise
+- `database.query` answers with every row unless `viewId` or `view` narrows it: no saved view applies
+  unasked (LYD-724). It uses `databases.query` when the backend has it (SQL in @lydie/store) and otherwise
   `runView` over `docs.children` (memory ports, and the core until it implements the port).
 - View semantics live in `database/view.ts` (top comment); @lydie/store's SQL must match them
   (`store/src/database.test.ts` runs 126 view cases on both).
