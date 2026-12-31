@@ -1,5 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 // Hosted mode against the live core: sign-up, the hand-off of local notes,
 // two browsers syncing and editing together, offline edits, and team management and sharing.
@@ -342,6 +345,135 @@ describe("hosted mode", () => {
     await waitForHosted(b);
     await b.getByText("That workspace is not one of yours").waitFor({ timeout: 10_000 });
     await until(async () => new URL(b.url()).pathname.startsWith(workspace), 10_000, "back home");
+  });
+});
+
+// A Notion export as it is made since 2025 (plugins/import-notion/test/today.ts), of one collection:
+// an address, a phone number, a unique ID, and a button, which only the CSV has.
+async function notionExport(): Promise<string> {
+  const id = (digit: string) => digit.repeat(32);
+  const page = (title: string, properties: string, body: string) =>
+    `<html><head><title>${title}</title></head><body><article class="page sans"><header><h1 class="page-title">${title}</h1><table class="properties"><tbody>${properties}</tbody></table></header><div class="page-body">${body}</div></article></body></html>`;
+  const property = (type: string, icon: string, name: string, value: string) =>
+    `<tr class="property-row property-row-${type}"><th><span class="icon property-icon"><img src="https://app.notion.com/icons/${icon}_gray.svg"/></span>${name}</th><td>${value}</td></tr>`;
+  const person = (title: string, email: string, phone: string, number: string) =>
+    page(
+      title,
+      property("email", "at", "Email", `<a href="mailto:${email}" class="url-value">${email}</a>`) +
+        property(
+          "phone_number",
+          "phone",
+          "Phone",
+          `<a href="tel:${phone}" class="url-value">${phone}</a>`,
+        ) +
+        property("auto_increment_id", "number", "ID", number),
+      `<p>About ${title}.</p>`,
+    );
+  const files = {
+    [`Contacts ${id("b")}.csv`]: [
+      "\uFEFFName,Email,Phone,ID,Call",
+      "Ada,ada@example.com,+45 12 34 56 78,CON-1,",
+      "Grace,grace@example.com,+1 555 010 0199,CON-7,",
+    ].join("\r\n"),
+    [`Contacts/Ada ${id("1")}.html`]: person("Ada", "ada@example.com", "+45 12 34 56 78", "CON-1"),
+    [`Contacts/Grace ${id("2")}.html`]: person(
+      "Grace",
+      "grace@example.com",
+      "+1 555 010 0199",
+      "CON-7",
+    ),
+  };
+  const dir = await mkdtemp(join(tmpdir(), "lydie-notion-"));
+  try {
+    for (const [path, text] of Object.entries(files)) await Bun.write(join(dir, path), text);
+    const zipped = Bun.spawnSync(["zip", "-qr", "-", "."], { cwd: dir });
+    if (!zipped.success) throw new Error(zipped.stderr.toString());
+    return zipped.stdout.toString("base64");
+  } finally {
+    await rm(dir, { recursive: true });
+  }
+}
+
+async function importFromNotion(page: Page, zip: string) {
+  const settings = await openSettingsPage(page, "Import and export");
+  await settings.getByRole("button", { name: "Import from Notion" }).click();
+  const dialog = page.getByRole("dialog", { name: "Import from Notion" });
+  const chooser = page.waitForEvent("filechooser");
+  await dialog.getByRole("button", { name: "Choose file…" }).click();
+  await (
+    await chooser
+  ).setFiles({
+    name: "Export.zip",
+    mimeType: "application/zip",
+    buffer: Buffer.from(zip, "base64"),
+  });
+  await dialog.getByTestId("import-summary").waitFor();
+  await dialog.getByRole("button", { name: "Import", exact: true }).click();
+  await dialog.getByTestId("import-done").waitFor({ timeout: 30_000 });
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await closeSettings(page);
+}
+
+// The collection "Contacts" as this window has it: its properties, and each row's values and text.
+function contacts(page: Page) {
+  return page.evaluate(async () => {
+    const { backend } = (window as any).__lydie.host;
+    const { workspaceId } = backend.info;
+    const all = await backend.query("database.list", { workspaceId });
+    const found = all.find((d: { title: string }) => d.title === "Contacts");
+    if (!found) return null;
+    const [{ properties }] = await backend.query("database.get", { id: found.id });
+    const rows = await backend.query("doc.children", { workspaceId, parentId: found.id });
+    const own = properties.filter((p: any) => p.type !== "title");
+    return {
+      properties: own.map((p: any) =>
+        [p.name, p.type, p.config?.prefix].filter(Boolean).join(" "),
+      ) as string[],
+      rows: Object.fromEntries(
+        rows.map((row: any) => [
+          row.title,
+          own.map((p: any) => row.properties[p.key] ?? row.properties[p.id] ?? null),
+        ]),
+      ) as Record<string, unknown[]>,
+    };
+  });
+}
+
+const CONTACTS = {
+  properties: ["Email email", "Phone phone", "ID uniqueId CON"],
+  rows: {
+    Ada: ["ada@example.com", "+45 12 34 56 78", 1],
+    Grace: ["grace@example.com", "+1 555 010 0199", 7],
+  },
+};
+
+describe("importing from Notion", () => {
+  test("a collection is the same in a folder, in the cloud and on a second device", async () => {
+    const zip = await notionExport();
+    // A browser's own workspace is a folder of files.
+    const folder = await newPage();
+    await importFromNotion(folder, zip);
+    expect(await contacts(folder)).toEqual(CONTACTS);
+    await folder.reload();
+    await folder.getByTestId("app-shell").waitFor({ timeout: 30_000 });
+    expect(await contacts(folder)).toEqual(CONTACTS);
+
+    const email = uniqueEmail("notion");
+    const cloud = await newPage();
+    await signUpAndHandOff(cloud, email);
+    await importFromNotion(cloud, zip);
+    expect(await contacts(cloud)).toEqual(CONTACTS);
+    await waitSynced(cloud);
+    expect(await contacts(cloud)).toEqual(CONTACTS);
+
+    const second = await newPage();
+    await signInAndOpen(second, email, "My notes");
+    await until(
+      async () => Object.keys((await contacts(second))?.rows ?? {}).length === 2,
+      30_000,
+      "the rows on the second device",
+    );
+    expect(await contacts(second)).toEqual(CONTACTS);
   });
 });
 
