@@ -54,8 +54,11 @@ export type Extracted = {
   blockIds: BlockIdRef[];
   // Plain text of the body for search (comments and markup removed).
   text: string;
+  // The same as its reader sees it, for searching: links, pages and collections by what they are called.
+  words: string;
 };
 
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const BLOCK_ID_TRAILING = /(?:^|[ \t])\^([A-Za-z0-9-]+)[ \t]*$/;
 const BLOCK_ID_ALONE = /^\^([A-Za-z0-9-]+)$/;
 
@@ -87,6 +90,7 @@ export function extract(source: string): Extracted {
   const headings: HeadingInfo[] = [];
   const blockIds: BlockIdRef[] = [];
   const texts: string[] = [];
+  const words: string[] = [];
   const doc = result.doc;
   for (let i = 0; i < doc.childCount && i < spans.length; i++) {
     const node = doc.child(i);
@@ -121,6 +125,8 @@ export function extract(source: string): Extracted {
       });
     }
     if (text) texts.push(own ? text.replace(BLOCK_ID_TRAILING, "") : text);
+    const shown = wordsOf(node);
+    if (shown) words.push(own ? shown.replace(BLOCK_ID_TRAILING, "") : shown);
   }
   return {
     properties: result.properties,
@@ -131,6 +137,7 @@ export function extract(source: string): Extracted {
     tags: [...tags],
     blockIds,
     text: texts.join("\n"),
+    words: words.join("\n"),
   };
 }
 
@@ -213,6 +220,25 @@ export function plainText(node: Node): string {
     return out;
   }
   return childTexts(node).join("\n");
+}
+
+// The words of a block as its reader sees them: a link and a page or a collection shown there by what they
+// are called, never by an id.
+function wordsOf(node: Node): string {
+  const { name } = node.type;
+  if (name === "wikiLink" || name === "embed") {
+    const a = node.attrs as Record<"target" | "heading" | "alias", string | null>;
+    const target = (a.target ?? "").replace(/\.base$/i, "");
+    // An embed's alias is a size, and a file shows itself.
+    if (name === "embed" ? /\.[a-z0-9]{1,8}$/i.test(target) : a.alias)
+      return name === "embed" ? "" : a.alias!;
+    return [UUID.test(target) ? "" : target, a.heading].filter(Boolean).join(" > ");
+  }
+  if (node.isText || node.isAtom || !node.childCount) return plainText(node);
+  const parts: string[] = [];
+  node.forEach((child) => void parts.push(wordsOf(child)));
+  const title = name === "callout" ? (node.attrs.title as string | null) : null;
+  return [title, ...parts].filter(Boolean).join(node.isTextblock ? "" : "\n");
 }
 
 function childTexts(node: Node): string[] {

@@ -283,3 +283,20 @@ describe("indexing in the background", () => {
     expect(vault.gettingStartedId).not.toBeNull();
   });
 });
+
+test("search shows a folder's notes as their reader sees them, read from disk and saved here (LYD-792)", async () => {
+  const vault = await openTestVault(
+    fixtureVault({
+      "Kitchen.md":
+        "## Contacts\n\nAsk [[Expenses.base#Renovation|the budget]] or **Ada**.\n\n| Tap | 120 |\n| --- | --- |\n",
+    }),
+  );
+  const excerpt = async (query: string) =>
+    (await vault.store.search(vault.workspaceId, query)).map(({ snippet }) => snippet);
+  expect(await excerpt("budget")).toEqual([
+    "Contacts\nAsk the <mark>budget</mark> or Ada.\nTap\n120",
+  ]);
+  const { id } = (await vault.store.search(vault.workspaceId, "tap"))[0]!;
+  await vault.runtime.ops.doc.updateBody({ id, markdown: "- [ ] Call `the` *plumber*\n" });
+  expect(await excerpt("plumber")).toEqual(["Call the <mark>plumber</mark>"]);
+});

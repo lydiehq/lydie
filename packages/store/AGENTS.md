@@ -16,6 +16,9 @@ Licence: AGPL-3.0-only.
   `ps_data*` tables (only derived-table triggers and data migrations of synced tables touch those).
 - Driver-specific imports stay in their entry points: `@powersync/node` and `better-sqlite3` only in
   `src/node.ts`, `@powersync/web` only in `src/web.ts`. The iOS app's driver is its own (`apps/ios/js/database.ts`).
+- The search index has the words of a page, which `bodies.put` and `putMany` take as `words` (LYD-792). One
+  saved without them is indexed as Markdown and marked; `Store.indexPlainText(textOf)`, which every app calls
+  after opening, gives those their words in small batches (`src/plain-text.ts`).
 - Schema changes follow "Migrations" below. Derived tables (`search_fts`, `search_map`, `doc_keys`) must
   stay rebuildable from the rows; bump `DERIVED_VERSION` in `src/derived.ts` when changing them.
 - The SQLite ports and the memory ports in `@lydie/runtime/memory` must agree: `parity.test.ts` runs
@@ -297,7 +300,8 @@ Rules for migration authors (`src/migrations.ts`):
    `UPDATE … SET data = json_set(data, …)`), not the view: writing the view would queue the change for
    upload. Local-only tables may be written through the view.
 5. Never flip a table between local-only and synced in place; add a new table and copy (plan §1).
-6. Derived objects: change `derived.ts` and bump `DERIVED_VERSION`; they are rebuilt from the rows inside
+6. Derived objects: change `derived.ts` and bump `DERIVED_VERSION`, with a step from the last version where a
+   rebuild would keep a large workspace from opening (`upgradeFrom7`); otherwise they are rebuilt from the rows inside
    the migration transaction. Do not migrate them by hand.
 7. Test the upgrade in `migrations.test.ts` from the oldest released version ("upgrade a database
    as the first release (version 10) left it"): extend that test, or add a fixture written by a

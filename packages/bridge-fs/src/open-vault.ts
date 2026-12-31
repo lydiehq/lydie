@@ -292,6 +292,7 @@ export async function openVaultWith(setup: VaultSetup): Promise<Vault> {
     ...(setup.onError ? { onEventError: setup.onError } : {}),
   });
   bridge.attach(runtime);
+  void store.indexPlainText((markdown) => extractBody(markdown).words ?? markdown);
 
   // `init`: make the folder a repository if it is not one. Only when someone turns git on, never
   // on open (a folder copied to a device without its `.git`).

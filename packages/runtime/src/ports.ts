@@ -128,17 +128,26 @@ export type BodiesRead = {
 // there is nothing to replace. A backend may ignore it.
 export type FreshOptions = { fresh?: boolean };
 
+// `words`: as a reader sees them, for the index of a store that keeps one. Without them it indexes the Markdown.
+export type BodyOptions = FreshOptions & { words?: string };
+
 export type BodiesWrite = {
   put(
     id: string,
     workspaceId: string,
     body: DocumentBody,
     updatedAt: string,
-    options?: FreshOptions,
+    options?: BodyOptions,
   ): Promise<void>;
   // Several bodies in a constant number of round trips (indexing a folder).
   putMany?(
-    bodies: readonly { id: string; workspaceId: string; body: DocumentBody; updatedAt: string }[],
+    bodies: readonly {
+      id: string;
+      workspaceId: string;
+      body: DocumentBody;
+      updatedAt: string;
+      words?: string;
+    }[],
   ): Promise<void>;
 };
 

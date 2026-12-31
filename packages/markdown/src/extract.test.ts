@@ -103,6 +103,21 @@ describe("extract", () => {
     expect(parse(out).doc.eq(parse(source).doc)).toBe(true);
   });
 
+  test.each([
+    [
+      "See [[Expenses.base#Kitchen]] and [[Plan|the plan]].\n",
+      "See Expenses > Kitchen and the plan.",
+    ],
+    ["Ask [Ada](https://example.com/ada) about `code()`.\n", "Ask Ada about code()."],
+    ["![[Expenses.base#Kitchen]]\n\n![[pic.png|300]]\n\nEnd\n", "Expenses > Kitchen\nEnd"],
+    ["[[01973200-0000-7000-8000-00000000000a]] and\n", " and"],
+    ["| A | B |\n| --- | --- |\n| [[C]] | **d** |\n", "A\nB\nC\nd"],
+    ["> [!note] Title\n> ## Inside\n>\n> - one\n", "Title\nInside\none"],
+    ["```js\nlet a;\n```\n\n$x^2$ ^id\n", "let a;\nx^2"],
+  ])("the words of %j are what its reader sees", (source, words) => {
+    expect(extract(source).words).toBe(words);
+  });
+
   test("rewriteLinks touches only target bytes", () => {
     const out = rewriteLinks(note, (l) =>
       l.target.startsWith("Target") ? l.target.replace("Target", "Renamed") : undefined,

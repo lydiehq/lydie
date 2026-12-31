@@ -567,6 +567,7 @@ async function composeHosted(options: {
         lifecycle: pageLifecycle,
       });
       performance.measure("lydie:open-hosted", { start: t0 });
+      void parts.store.indexPlainText((markdown) => markdownExtract(markdown).words ?? markdown);
       const backend = createLocalBackend({
         store: parts.store,
         runtime: parts.runtime,

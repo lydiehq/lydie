@@ -127,7 +127,8 @@ async function perform(runtime: Runtime, action: Action): Promise<unknown> {
       return runtime.history[action.do](action.stack);
     case "execute": {
       const execute = runtime.execute as unknown as Loose;
-      return comparable(action, await execute(action.operation, action.input, options(action.as)));
+      const output = await execute(action.operation, action.input, options(action.as));
+      return comparable(action, output, action.excerpts);
     }
     case "transaction":
       return runtime.transaction(
@@ -161,12 +162,17 @@ function saysItsOwn(registry: Registry, action: Action): boolean {
 }
 
 // Outputs without what a store may answer in its own way: the rank and excerpts of a search.
-function comparable({ operation }: Call, output: unknown): unknown {
+function comparable({ operation }: Call, output: unknown, excerpts = false): unknown {
   const value = JSON.parse(JSON.stringify(output)) as never;
   switch (operation) {
     case "doc.search": {
-      const { hits } = value as { hits: { id: string; title: string }[] };
-      return { hits: hits.map(({ id, title }) => ({ id, title })).sort(byJson) };
+      const { hits } = value as { hits: { id: string; title: string; snippet: string }[] };
+      const found = hits.map(({ id, title, snippet }) => ({
+        id,
+        title,
+        ...(excerpts ? { snippet } : {}),
+      }));
+      return { hits: found.sort(byJson) };
     }
     case "doc.unlinkedMentions": {
       const { mentions } = value as { mentions: { source: unknown }[] };

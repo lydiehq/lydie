@@ -435,6 +435,11 @@ function bodiesRead(tx: LockContext): BodiesRead {
 function bodiesWrite(tx: LockContext): BodiesWrite {
   return {
     async put(id, workspaceId, body, updatedAt, options) {
+      if (options?.words !== undefined)
+        await tx.execute("INSERT OR REPLACE INTO search_words(doc_id, words) VALUES (?, ?)", [
+          id,
+          options.words,
+        ]);
       if (!options?.fresh) {
         const updated = await tx.execute(
           `UPDATE document_bodies SET workspace_id = ?, markdown = ?, version = ?, updated_at = ?
@@ -460,6 +465,13 @@ function bodiesWrite(tx: LockContext): BodiesWrite {
           updatedAt: b.updatedAt,
         })),
       );
+      const given = bodies.flatMap(({ id, words }) => (words === undefined ? [] : [{ id, words }]));
+      if (given.length > 0)
+        await tx.execute(
+          `INSERT OR REPLACE INTO search_words(doc_id, words)
+           SELECT value ->> 'id', value ->> 'words' FROM json_each(?)`,
+          [json(given)],
+        );
       // Existing bodies are updated, the others inserted: two statements for any number.
       await tx.execute(
         `UPDATE document_bodies SET workspace_id = u.workspace_id, markdown = u.markdown,

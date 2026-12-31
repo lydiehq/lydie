@@ -278,8 +278,13 @@ async function writeBody(
 ): Promise<{ version: string; unlinked: LinkTargets }> {
   const version = bodyVersion(markdown);
   const options = fresh ? { fresh } : undefined;
-  await ctx.tx.bodies.put(doc.id, doc.workspaceId, { markdown, version }, ctx.now, options);
-  const unlinked = await indexBody(ctx, doc, ctx.extract(markdown), { ...options, targets });
+  const extracted = ctx.extract(markdown);
+  const body = { markdown, version };
+  await ctx.tx.bodies.put(doc.id, doc.workspaceId, body, ctx.now, {
+    ...options,
+    words: extracted.words ?? extracted.text,
+  });
+  const unlinked = await indexBody(ctx, doc, extracted, { ...options, targets });
   ctx.emit("doc.bodyUpdated", doc.workspaceId, { id: doc.id, version }, { title: doc.title });
   const versions = ctx.versions;
   if (versions?.record) {

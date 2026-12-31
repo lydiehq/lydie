@@ -42,7 +42,8 @@ export type As = {
 };
 
 export type Action =
-  | ({ do: "execute"; as?: As } & Call)
+  // `excerpts`: a search whose excerpts are compared too, for pages of at most sixteen words.
+  | ({ do: "execute"; as?: As; excerpts?: true } & Call)
   | { do: "transaction"; label: string; operations: Call[]; as?: As }
   | { do: "undo" | "redo"; stack?: string }
   | { do: "wait"; ms: number };

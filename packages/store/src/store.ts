@@ -18,6 +18,7 @@ import { coalescedRerun, DEFAULT_COALESCE_MS } from "./coalesce.ts";
 import { createViews } from "./live-view.ts";
 import type { LiveView } from "./live-view.ts";
 import { migrate } from "./migrations.ts";
+import { indexPlainText } from "./plain-text.ts";
 import { createDbPort, createSearchPort } from "./ports.ts";
 import { queries } from "./queries.ts";
 import type { StoreQuery, TreeOptions } from "./queries.ts";
@@ -183,6 +184,9 @@ export type Store = {
   // emptying a local store's upload queue), started `maintenanceDelayMs` after open. Settles
   // when it is done, or at `close()` if it never started. Never rejects.
   readonly maintenance: Promise<void>;
+  // Gives the pages the search index still has as Markdown their words, after `maintenance`. Resolves with
+  // how many there were, or stops at `close()`. Never rejects.
+  indexPlainText(textOf: (markdown: string) => string): Promise<number>;
 
   close(): Promise<void>;
 };
@@ -305,6 +309,9 @@ export async function createStore(
 
   let maintenanceTimer: ReturnType<typeof setTimeout> | null = null;
   let skipMaintenance = () => {};
+  let stopped = false;
+  let stopPause = () => {};
+  let indexing: Promise<number> | null = null;
   const maintenance = new Promise<void>((resolve) => {
     skipMaintenance = resolve;
     maintenanceTimer = setTimeout(() => {
@@ -662,14 +669,31 @@ export async function createStore(
 
     maintenance,
 
+    indexPlainText(textOf) {
+      indexing ??= maintenance
+        .then(() =>
+          indexPlainText(db, {
+            textOf,
+            isStopped: () => stopped,
+            onPause: (stop) => (stopPause = stop),
+          }),
+        )
+        // The disk is full: the next open goes on.
+        .catch(() => 0);
+      return indexing;
+    },
+
     close() {
       closing ??= (async () => {
+        stopped = true;
         if (maintenanceTimer) {
           clearTimeout(maintenanceTimer);
           maintenanceTimer = null;
           skipMaintenance();
         }
         await maintenance;
+        stopPause();
+        await indexing;
         changes.close();
         status.close();
         await db.close();

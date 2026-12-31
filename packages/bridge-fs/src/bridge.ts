@@ -982,11 +982,12 @@ export class Bridge {
           // A chunk in a few statements: per-row statements are round trips to the database
           // worker, which dominated a first open.
           await tx.bodies.putMany!(
-            prepared.map(({ id, content, doc }) => ({
+            prepared.map(({ id, content, x, doc }) => ({
               id,
               workspaceId: ws,
               body: { markdown: content.body, version: bodyVersion(content.body) },
               updatedAt: doc.updatedAt,
+              words: x.words ?? x.text,
             })),
           );
           await tx.links.replaceFromMany!(

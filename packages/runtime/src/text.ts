@@ -167,8 +167,10 @@ export type Extracted = {
   blocks: ExtractedBlock[];
   headings: ExtractedHeading[];
   tags: string[];
-  // Plain text, for search and previews.
+  // Plain text, for previews and for finding a quote in.
   text: string;
+  // The words a reader sees, for searching: also in code, and links by what they are called. Default: `text`.
+  words?: string;
 };
 
 export type Extract = (markdown: string) => Extracted;
@@ -240,13 +242,19 @@ function chunks(text: string): Chunk[] {
   return out;
 }
 
-function plain(line: string): string {
+// What a link without words of its own is called.
+const shownTarget = (target: string) => target.replace(/\.base(?=#|$)/i, "").replace("#", " > ");
+
+function plain(line: string, called = (target: string) => target): string {
   return line
     .replace(BLOCK_ID, "")
     .replace(HEADING, "$2")
     .replace(LIST_ITEM, "")
     .replace(/^\s*>\s?/, "")
-    .replace(/!?\[\[([^\]|]*?)(?:\|([^\]]*))?\]\]/g, (_, t: string, alias?: string) => alias ?? t)
+    .replace(
+      /!?\[\[([^\]|]*?)(?:\|([^\]]*))?\]\]/g,
+      (_, t: string, alias?: string) => alias ?? called(t),
+    )
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/[*_~=`]+/g, "")
     .trim();
@@ -285,7 +293,10 @@ export function extract(markdown: string): Extracted {
       blocks.push({
         id,
         type: chunk.type,
-        text: chunk.lines.map(plain).filter(Boolean).join(" "),
+        text: chunk.lines
+          .map((line) => plain(line))
+          .filter(Boolean)
+          .join(" "),
         order,
       });
     }
@@ -325,7 +336,22 @@ export function extract(markdown: string): Extracted {
     blocks,
     headings,
     tags: [...tags],
-    text: text.split("\n").map(plain).filter(Boolean).join("\n"),
+    text: text
+      .split("\n")
+      .map((line) => plain(line))
+      .filter(Boolean)
+      .join("\n"),
+    words: withoutFrontmatter
+      .split("\n")
+      .filter((line) => !/^ {0,3}(?:`{3,}|~{3,})|^[\s|:-]*-[\s|:-]*$/.test(line))
+      .map((line) =>
+        plain(
+          line.replace(/^\s*\||\|\s*$/g, "").replace(/\s*\|\s*(?![^[]*\]\])/g, "\n"),
+          shownTarget,
+        ),
+      )
+      .filter(Boolean)
+      .join("\n"),
   };
 }
 

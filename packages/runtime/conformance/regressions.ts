@@ -28,6 +28,14 @@ const run = (operation: string, input: unknown, must?: Must, as?: As): Checked =
   ...(must ? { must } : {}),
 });
 
+const finds = (query: string, hits: readonly object[]): Checked => ({
+  do: "execute",
+  operation: "doc.search",
+  input: { workspaceId: "ws1", query },
+  excerpts: true,
+  must: { output: { hits } },
+});
+
 const undo = (must?: Must): Checked => ({ do: "undo", ...(must ? { must } : {}) });
 const redo = (must?: Must): Checked => ({ do: "redo", ...(must ? { must } : {}) });
 
@@ -106,6 +114,38 @@ export function regressions(s: SeedIds): Regression[] {
         run("database.query", { databaseId: s.db, today: "2027-01-05" }, { output: {} }),
         run("doc.setProperties", { id: s.write, set: { Client: [true, s.bolt] } }),
         run("database.query", { databaseId: s.db, today: "2027-01-05" }, { output: {} }),
+      ],
+    },
+    {
+      name: "search: excerpts are the words a reader sees",
+      about:
+        "Links by what they are called, headings, marks, tables and code without their signs, and the " +
+        "words inside all of them found. After an edit too.",
+      steps: [
+        ...[
+          "## Contacts\n\nAsk [[Expenses.base#Kitchen renovation]] or **Ada**.\n",
+          "| Item | Cost |\n| --- | --- |\n| Tap | 120 |\n",
+          "Run `tiles(4)` with [the guide](https://example.com/hidden).\n\n```sh\norder sink\n```\n",
+        ].map((markdown, i) =>
+          run("doc.create", {
+            workspaceId: "ws1",
+            id: NEW(i + 1),
+            title: `Page ${i + 1}`,
+            markdown,
+          }),
+        ),
+        ...(
+          [
+            ["renovation", 1, "Contacts\nAsk Expenses > Kitchen <mark>renovation</mark> or Ada."],
+            ["tap", 2, "Item\nCost\n<mark>Tap</mark>\n120"],
+            ["tiles", 3, "Run <mark>tiles</mark>(4) with the guide.\norder sink"],
+            ["sink", 3, "Run tiles(4) with the guide.\norder <mark>sink</mark>"],
+          ] as const
+        ).map(([query, n, snippet]) => finds(query, [{ id: NEW(n), title: `Page ${n}`, snippet }])),
+        finds("hidden", []),
+        run("doc.updateBody", { id: NEW(2), markdown: "# Now *about* taps\n" }),
+        run("doc.rename", { id: NEW(2), title: "Renamed" }),
+        finds("about", [{ id: NEW(2), title: "Renamed", snippet: "Now <mark>about</mark> taps" }]),
       ],
     },
     {
