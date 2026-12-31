@@ -1185,14 +1185,7 @@ describe("account security", () => {
     await verify.getByLabel("Backup code").fill(backup[0]!);
     await verify.getByRole("button", { name: "Verify" }).click();
     await verify.waitFor({ state: "detached" });
-    await b.getByRole("button", { name: /^Workspace:/ }).click();
-    await b
-      .getByTestId("workspace-list")
-      .getByRole("button")
-      .filter({ hasText: "My notes" })
-      .filter({ hasNotText: "This browser" })
-      .first()
-      .click();
+    // Signing in opens the person's cloud workspace.
     await waitForHosted(b);
     await item(b, "After two-step").first().waitFor({ timeout: 30_000 });
 

@@ -56,7 +56,7 @@ afterAll(async () => {
   server?.stop();
 });
 
-// A fresh browser: sign in and open the workspace by name.
+// A fresh browser: sign in, which opens the workspace.
 async function signInAndOpen(email: string, workspaceName: string): Promise<Page> {
   await fetch(`${CORE_URL}/dev/rate-limits/reset`, { method: "POST" }).catch(() => {});
   const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
@@ -72,16 +72,9 @@ async function signInAndOpen(email: string, workspaceName: string): Promise<Page
   await dialog.getByLabel("Password").fill(PASSWORD);
   await dialog.getByRole("button", { name: "Sign in" }).click();
   await dialog.waitFor({ state: "detached" });
-  await page.getByRole("button", { name: /^Workspace:/ }).click();
-  await page
-    .getByTestId("workspace-list")
-    .getByRole("button")
-    .filter({ hasText: workspaceName })
-    .filter({ hasNotText: "This browser" })
-    .first()
-    .click();
-  await page.getByTestId("app-shell").waitFor({ timeout: 30_000 });
+  // Signing in opens the person's cloud workspace: the only one a guest has.
   await page.getByTestId("sync-status").waitFor({ timeout: 30_000 });
+  await page.getByRole("button", { name: `Workspace: ${workspaceName}, Lydie Cloud` }).waitFor();
   return page;
 }
 
