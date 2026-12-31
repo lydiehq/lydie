@@ -38,9 +38,9 @@ export function RejectedList({
   return (
     <div className="flex flex-col gap-1" data-testid="rejected-changes">
       <div className="flex items-center justify-between">
-        <span className="text-xs font-medium text-gray-700">
+        <h3 className="text-xs font-medium text-gray-700">
           {plural(rejected.length, "change")} not saved
-        </span>
+        </h3>
         <Button size="xs" variant="ghost" onPress={() => onDismiss()}>
           Dismiss all
         </Button>
@@ -78,7 +78,7 @@ export function SyncDetailsBody({ details }: { details: SyncDetails }) {
   return (
     <div className="flex flex-col gap-3 p-3 text-sm" data-testid="sync-details">
       <div className="flex items-center justify-between">
-        <span className="font-medium text-gray-900">{LABELS[details.state]}</span>
+        <h2 className="font-medium text-gray-900">{LABELS[details.state]}</h2>
         <span className="text-xs text-gray-500">
           Last synced{" "}
           {details.lastSyncedAt ? formatRelativeTime(details.lastSyncedAt, { now }) : "never"}
