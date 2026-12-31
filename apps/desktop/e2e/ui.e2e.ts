@@ -8,6 +8,8 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { _electron as electron } from "playwright-core";
 import type { ElectronApplication, Page } from "playwright-core";
 
@@ -47,6 +49,7 @@ describe("desktop UI on a folder", () => {
     await writeFile(join(folder, "Projects", "Plan.md"), "Plan.\n");
     await writeFile(join(folder, "Archive", "Plan.md"), "Old plan.\n");
     await writeFile(join(folder, "Links.md"), "Links:\n");
+    await writeFile(join(folder, "Recipe.md"), "Two eggs.\n");
     app = await electron.launch({
       executablePath: electronBinary,
       args: [mainScript, `--open-folder=${folder}`],
@@ -178,6 +181,93 @@ describe("desktop UI on a folder", () => {
     expect(text).toContain(" [[Daily log]]");
     expect(text).toMatch(/\[\[(Projects|Archive)\/Plan\]\]/);
     await setSettings({ linkFormat: null, linkPath: null });
+  });
+
+  // An agent on the local MCP endpoint, as Claude Code or Cursor connects to it.
+  async function asAgent(work: (client: Client) => Promise<void>) {
+    const turn = (enabled: boolean) =>
+      page.evaluate(
+        (enabled) =>
+          (window as any).lydiePlatform.services.request("lydie-vault", "mcpSetEnabled", {
+            enabled,
+          }),
+        enabled,
+      ) as Promise<{ url: string; tokenPath: string }>;
+    const { url, tokenPath } = await turn(true);
+    const token = (await readFile(tokenPath, "utf8")).trim();
+    const client = new Client({ name: "claude-code", version: "1.0.0" });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(url), {
+        requestInit: { headers: { Authorization: `Bearer ${token}` } },
+      }),
+    );
+    try {
+      await work(client);
+    } finally {
+      await client.close();
+      await turn(false);
+    }
+  }
+
+  it("History takes back what an agent wrote, and undo takes that back", async () => {
+    const reads = async (text: string) => {
+      const disk = await poll(
+        () => readFile(join(folder, "Recipe.md"), "utf8"),
+        (now) => now === text,
+        10_000,
+      );
+      expect(disk).toBe(text);
+    };
+    const tree = page.getByRole("tree", { name: "Documents" });
+    await tree.getByRole("treeitem").filter({ hasText: "Recipe" }).first().click();
+    const editor = page.locator("[data-testid=tab-view][data-focused] [data-doc-content]");
+    await editor.getByText("Two eggs.").click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" Some milk.", { delay: 10 });
+    await reads("Two eggs. Some milk.\n");
+
+    const id = await page.evaluate(async () => {
+      const { backend } = (window as any).__lydie.host;
+      const { workspaceId } = backend.info;
+      const pages = await backend.query("doc.tree", { workspaceId });
+      return pages.find((page: { title: string }) => page.title === "Recipe").id as string;
+    });
+    await asAgent(async (client) => {
+      const result = await client.callTool({
+        name: "update_doc",
+        arguments: { id, edits: [{ oldStr: "Two eggs.", newStr: "Nine eggs." }] },
+      });
+      expect(result.isError).toBeFalsy();
+    });
+    await reads("Nine eggs. Some milk.\n");
+    await editor.getByText("Nine eggs. Some milk.").waitFor();
+
+    await page.evaluate(() => (window as any).__lydie.host.app.runCommand("versions.show"));
+    const versions = page.getByTestId("versions-panel").getByTestId("version");
+    const mine = versions.filter({ hasText: "Edited by You" });
+    await versions.filter({ hasText: "Edited by Claude Code" }).waitFor();
+    await mine.getByRole("button").first().click();
+    const changes = mine.getByTestId("version-changes");
+    await changes.waitFor();
+    const words = async (tag: "del" | "ins") =>
+      (await changes.locator(tag).allInnerTexts()).map((text) => text.trim());
+    expect([await words("del"), await words("ins")]).toEqual([["Two"], ["Nine"]]);
+    await page.screenshot({ path: join(tmpdir(), "lydie-desktop-history.png") });
+
+    await mine.getByRole("button", { name: "Restore this version" }).click();
+    await page
+      .getByRole("alertdialog")
+      .or(page.getByRole("dialog"))
+      .getByRole("button", { name: "Restore", exact: true })
+      .click();
+    await reads("Two eggs. Some milk.\n");
+    await editor.getByText("Two eggs. Some milk.").waitFor();
+    await versions.filter({ hasText: "Restored by You" }).waitFor();
+
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press("ControlOrMeta+z");
+    await reads("Nine eggs. Some milk.\n");
+    await editor.getByText("Nine eggs. Some milk.").waitFor();
   });
 
   it("tabs close, reopen and switch by keyboard, and a tab goes back and forward", async () => {
