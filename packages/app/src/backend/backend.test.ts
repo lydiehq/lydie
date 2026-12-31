@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createLocalServiceChannel } from "@lydie/platform";
 import type { DatabaseViewItem, LiveHandle, LiveState } from "@lydie/plugin-api";
 import { createRuntime } from "@lydie/runtime";
-import type { Exports } from "@lydie/runtime";
+import type { Blob, Exports } from "@lydie/runtime";
 import { createMemoryPorts } from "@lydie/runtime/memory";
 import { openNodeStore } from "@lydie/store/node";
 
@@ -33,14 +33,15 @@ async function openLocal(
     resolveRemoteUrl?: (id: string) => Promise<string | null>;
     remoteSearch?: Parameters<typeof createLocalBackend>[0]["remoteSearch"];
     exports?: Exports;
+    blobPut?: Blob["put"];
     info?: Parameters<typeof createLocalBackend>[0]["info"];
   } = {},
 ) {
-  const { exports, ...backendExtra } = extra;
+  const { exports, blobPut, ...backendExtra } = extra;
   const store = await openNodeStore({ path: tempDatabase() });
   await store.workspaces.put({ id: WS, name: "Test" });
   const hub = createEventHub();
-  const { blob } = createMemoryPorts();
+  const blob = { ...createMemoryPorts().blob, ...(blobPut ? { put: blobPut } : {}) };
   const runtime = createRuntime({
     registry: handledOperations(),
     ...store.ports,
@@ -409,6 +410,21 @@ for (const [kind, open] of [
       expect(url).toStartWith("blob:");
       URL.revokeObjectURL(url!);
       expect(await backend.attachments.url("0197ffff-ffff-ffff-ffff-ffffffffffff")).toBeNull();
+    });
+
+    test("attachments: a file the browser has no room for says so", async () => {
+      const backend = await open({
+        blobPut: () => Promise.reject(new DOMException("Too much", "QuotaExceededError")),
+      });
+      const adding = backend.attachments.add({
+        workspaceId: WS,
+        filename: "a.txt",
+        contentType: "text/plain",
+        data: new TextEncoder().encode("bytes"),
+      });
+      expect(await adding.catch(String)).toBe(
+        "LydieError: This device is out of storage space. Free up some space, then try again.",
+      );
     });
 
     test("doc.links: links as written, resolved live", async () => {

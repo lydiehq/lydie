@@ -1,3 +1,4 @@
+import { isStorageFull } from "@lydie/contract";
 import { syncStateOf } from "@lydie/store";
 import type { Store, StoreStatus } from "@lydie/store";
 import type { SyncStatus as SyncStatusOfPowerSync } from "@powersync/common";
@@ -222,9 +223,6 @@ export function deriveStatus(facts: EngineFacts): SyncStatus {
     outdated: facts.session === "signed-in" && facts.started && facts.outdated === true,
   };
 }
-
-const isStorageFull = (error: string | null) =>
-  error !== null && /database or disk is full|SQLITE_FULL/i.test(error);
 
 // PowerSync's timestamps can be whole seconds, so the comparison is too.
 function syncedSince(lastSyncedAt: string | null, since: number): boolean {

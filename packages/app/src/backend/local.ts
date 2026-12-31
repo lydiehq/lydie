@@ -1,4 +1,4 @@
-import { cutText, isLydieError, LydieError } from "@lydie/contract";
+import { cutText, isLydieError, LydieError, plainStorageError } from "@lydie/contract";
 import type {
   Attachment,
   DatabaseDefinition,
@@ -608,7 +608,11 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
     attachments: {
       async add(input, opOptions) {
         if (!options.blob) throw new LydieError("internal", "Attachments are not available here");
-        return addAttachment(runtime, options.blob, input, toExecuteOptions(opOptions));
+        try {
+          return await addAttachment(runtime, options.blob, input, toExecuteOptions(opOptions));
+        } catch (error) {
+          throw plainStorageError(error);
+        }
       },
       async url(id) {
         const found = await backend.readAttachment(id);

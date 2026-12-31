@@ -145,7 +145,8 @@ InverseStep { op, input }, HistoryEntry, HistorySession, Warning, BodyEdit
 //   DocumentGrantRow, DocumentAccess, AccessLevelValue, ACCESS_LEVELS
 
 // Errors: { error: { code, message, hint?, details? } }
-ErrorCode, ErrorEnvelope, LydieError(code, message, { hint?, details? }), isLydieError
+ErrorCode, ErrorEnvelope, LydieError(code, message, { hint?, details? }), isLydieError,
+isStorageFull(error), plainStorageError(error) // the device is full: said so a person can act on it
 
 // Versioning and the operation log
 LYDIE_VERSION ("2026-11-12"), LYDIE_VERSION_HEADER, versionChanges, VersionChange,

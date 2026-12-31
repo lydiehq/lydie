@@ -1,4 +1,4 @@
-import { actorRef } from "@lydie/contract";
+import { actorRef, plainStorageError } from "@lydie/contract";
 import type { Activity, Document } from "@lydie/contract";
 import { linkKey } from "@lydie/runtime";
 import type {
@@ -1211,8 +1211,8 @@ export function createDbPort(db: CommonPowerSyncDatabase, options: DbPortOptions
   const uploadQueue = options.uploadQueue ?? true;
   return {
     read: (fn) => db.readTransaction((tx) => fn(readApi(tx))),
-    write: (fn) =>
-      db.writeTransaction((tx) => {
+    write: (fn) => {
+      const written = db.writeTransaction((tx) => {
         let savepoints = 0;
         const api: DbTx = {
           docs: { ...docsRead(tx), ...docsWrite(tx) },
@@ -1243,7 +1243,11 @@ export function createDbPort(db: CommonPowerSyncDatabase, options: DbPortOptions
           },
         };
         return fn(api);
-      }),
+      });
+      return written.catch((error: unknown) => {
+        throw plainStorageError(error);
+      });
+    },
   };
 }
 
