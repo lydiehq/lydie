@@ -84,6 +84,10 @@ export async function* exportWorkspace(
       : {}),
     ...(options.sections ? { sections: options.sections } : {}),
   });
+  // Pages in other places than in the folder (sections, a name that is taken there): the links in
+  // the files' front matter name the old ones.
+  const isElsewhere =
+    folder !== undefined && snapshot.documents.some((d) => plan.keyOf(d.id) !== folder.keyOf(d.id));
   const total = plan.entries.length;
   let done = 0;
   const written = new Set<string>();
@@ -95,7 +99,9 @@ export async function* exportWorkspace(
         if (entry.optional && markdown === "") break;
         const modified = updatedAt.get(entry.documentId);
         // Of the frontmatter the database holds only what can be a property.
-        const head = (await folder?.headOf(entry.documentId)) ?? entry.head;
+        const head =
+          (await folder?.headOf(entry.documentId, isElsewhere ? entry.properties : undefined)) ??
+          entry.head;
         let text = head + markdown;
         if (options.rewriteLinks && MAY_REWRITE_LINKS.test(markdown)) {
           text = options.rewriteLinks(

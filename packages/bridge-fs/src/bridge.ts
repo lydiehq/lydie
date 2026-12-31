@@ -3782,12 +3782,22 @@ export class Bridge {
       settings: () => this.options.settings?.() ?? {},
       pathOf: (id: string) =>
         this.meta.files.attachments[id]?.path ?? this.found.get(id)?.path ?? null,
+      keyOf: (id: string) => this.entries.get(id)?.key ?? null,
       hasNote: (id: string) => this.entries.get(id)?.file ?? false,
-      headOf: async (id: string): Promise<string | null> => {
+      headOf: async (id: string, properties?: Properties): Promise<string | null> => {
         const entry = this.entries.get(id);
         if (!entry?.file) return null;
         const text = (await readFileState(this.files, filePath(entry.key)))?.text;
-        return text == null ? null : headWithId(readContent(text), id);
+        if (text == null) return null;
+        const content = readContent(text);
+        if (properties && content.frontmatterError === null) {
+          const values = mergeFrontmatter(content.frontmatter, properties);
+          if (Object.keys(values).length > 0) {
+            content.prefix = headFor(content.prefix, values, dominantEol(text));
+            content.frontmatter = values;
+          }
+        }
+        return headWithId(content, id);
       },
     },
     put: async (key: string, data: Uint8Array): Promise<void> => {

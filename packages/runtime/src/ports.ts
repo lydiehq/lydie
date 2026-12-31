@@ -20,6 +20,7 @@ import type {
   LydieEvent,
   OutgoingLink,
   PageStanding,
+  Properties,
   SchemaRewrite,
   SearchHit,
   ThreadRow,
@@ -510,12 +511,15 @@ export type SourceFolder = {
   attachmentsFolder(): string;
   // Settings kept in `.lydie/workspace.json`, those at their default left out.
   settings(): Record<string, unknown>;
+  // Where a document's file or folder is, without `.md`.
+  keyOf(documentId: string): string | null;
   // Where an attachment's file is.
   pathOf(attachmentId: string): string | null;
   // Whether a document has a file (a folder can be one without).
   hasNote(documentId: string): boolean;
   // A document's frontmatter block as its file has it, with its id. null: none to be had.
-  headOf(documentId: string): Promise<string | null>;
+  // `properties`: what those the database holds are to say instead.
+  headOf(documentId: string, properties?: Properties): Promise<string | null>;
 };
 
 export type BlobEntry = { key: string; modifiedAt: number };

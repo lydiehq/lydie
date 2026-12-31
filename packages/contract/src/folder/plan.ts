@@ -70,7 +70,15 @@ export type FolderSections = {
 export type FolderEntry =
   // `head + body`. `optional`: a database's own note, written only when it has a body or
   // properties (a database is a folder; it gets a note only then, as in the bridge).
-  | { kind: "note"; path: string; documentId: string; head: string; optional: boolean }
+  // `properties`: as the file names them, relation and file values as links to where those are here.
+  | {
+      kind: "note";
+      path: string;
+      documentId: string;
+      head: string;
+      properties: Properties;
+      optional: boolean;
+    }
   | { kind: "text"; path: string; text: string }
   // Bytes of an attachment (the first row with these bytes; the others share the file).
   | { kind: "attachment"; path: string; attachment: Attachment }
@@ -258,9 +266,7 @@ export function planFolder(snapshot: FolderSnapshot): FolderPlan {
       kind: "note",
       path: `${key}.md`,
       documentId: id,
-      // Written when it is read, a note at a time: the YAML of every page at once is seconds of work.
-      get head() {
-        if (!hasHead) return "";
+      get properties() {
         const properties: Properties = { ...doc.properties };
         for (const p of (doc.parentId && databases.get(doc.parentId)?.properties) || []) {
           if (p.deletedAt || (p.type !== "relation" && p.type !== "files")) continue;
@@ -268,7 +274,12 @@ export function planFolder(snapshot: FolderSnapshot): FolderPlan {
           if (value === undefined || value === null) continue;
           properties[p.key] = toFileValue(p, value, { linkFor });
         }
-        return frontmatterBlock(writeId ? { id, ...properties } : properties);
+        return properties;
+      },
+      // Written when it is read, a note at a time: the YAML of every page at once is seconds of work.
+      get head() {
+        if (!hasHead) return "";
+        return frontmatterBlock(writeId ? { id, ...this.properties } : this.properties);
       },
       optional: isFolder && !hasHead,
     });
