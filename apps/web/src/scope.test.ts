@@ -40,7 +40,12 @@ describe("the workspace a window opens", () => {
   });
 
   test("the URL's workspace, else the one opened last, else this browser's", async () => {
-    expect(await decide(null, null)).toEqual({ scope: LOCAL, wanted: null, notice: null });
+    expect(await decide(null, null)).toEqual({
+      scope: LOCAL,
+      wanted: null,
+      notice: null,
+      isLastForeign: false,
+    });
     expect((await decide(null, hosted(A))).scope).toEqual(hosted(A));
     expect((await decide(hosted("beta"), hosted(A))).scope).toEqual(hosted(B));
     expect((await decide(hosted(B), hosted(A))).scope).toEqual(hosted(B));
@@ -52,6 +57,7 @@ describe("the workspace a window opens", () => {
       scope: LOCAL,
       wanted: hosted("acme"),
       notice: null,
+      isLastForeign: false,
     });
     expect((await decide(null, hosted(A), { signedIn: false })).wanted).toEqual(hosted(A));
     // Signed in afterwards, the slug kept as the preference resolves.
@@ -72,8 +78,17 @@ describe("the workspace a window opens", () => {
       resolve: async () => undefined,
     });
     expect(offline.scope).toEqual(hosted(X));
-    // The workspace opened last is not looked up: it opens offline.
-    expect((await decide(null, hosted(X))).scope).toEqual(hosted(X));
+  });
+
+  test("the workspace someone else opened last is not opened for the next person, by any address", async () => {
+    // X is theirs, and its slug "elsewhere".
+    const foreign = { scope: LOCAL, wanted: null, isLastForeign: true };
+    expect(await decide(null, hosted(X))).toEqual({ ...foreign, notice: null });
+    expect(await decide(hosted("elsewhere"), hosted(X))).toMatchObject(foreign);
+    expect((await decide(hosted("beta"), hosted(X))).scope).toEqual(hosted(B));
+    const offline = { linked: null, preferred: hosted(X), signedIn: async () => true };
+    const unasked = await decideScope({ ...offline, resolve: async () => undefined });
+    expect(unasked).toMatchObject({ scope: hosted(X), isLastForeign: false });
   });
 });
 

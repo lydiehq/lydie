@@ -375,7 +375,7 @@ export async function composeBrowser(
   const { scope } = decision;
   let { wanted } = decision;
   const notice = decision.notice ?? undefined;
-  if (notice && scope.kind === "local" && preferred?.kind === "hosted") await scopes.set(scope);
+  if (decision.isLastForeign) await scopes.set(scope);
   // The synced database `early.ts` opened, for the hosted composition to take once.
   let earlyHosted = early.store?.mode === "synced" ? early.store : null;
   const takeEarlyHosted = () => {
