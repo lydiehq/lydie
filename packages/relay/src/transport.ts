@@ -78,8 +78,9 @@ export function webSocket(url: string, { token, counts }: WebSocketOptions = {})
           counts.messagesUp++;
           counts.frames?.push(own);
         }
-        if (isOpen) ws!.send(own);
-        else queue.push(own);
+        // While it closes nothing gets through any more, and the client sends it again.
+        if (!isOpen) queue.push(own);
+        else if (ws!.readyState === WebSocket.OPEN) ws!.send(own);
       },
       close: () => (ws ? ws.close() : end()),
     };

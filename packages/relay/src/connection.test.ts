@@ -87,6 +87,32 @@ for (const [code, state, shown] of [
   });
 }
 
+test("what is typed while the socket closes goes over the next one, without an error", async () => {
+  const relay = new TestRelay();
+  const wire = relay.serve();
+  cleanup.push(() => void wire.stop());
+  const sockets: WebSocket[] = [];
+  const Native = globalThis.WebSocket;
+  globalThis.WebSocket = class extends Native {
+    constructor(url: string | URL) {
+      super(url);
+      sockets.push(this);
+    }
+    override send(data: Parameters<WebSocket["send"]>[0]) {
+      if (this.readyState !== Native.OPEN) throw new Error("sent on a closing socket");
+      super.send(data);
+    }
+  };
+  cleanup.push(() => void (globalThis.WebSocket = Native));
+  const { client } = keep(webSocket(`${wire.url}/?user=ada`));
+  await client.whenIdle();
+  sockets[0]!.close();
+  client.presence(PAGE, new Uint8Array([1]));
+  append(client.doc(PAGE), "Typed as it closed.");
+  await until(() => sockets.length > 1 && client.idle, "the next connection");
+  expect(relay.head).toBe(1);
+});
+
 test("nobody signed in is signed out without a connection", async () => {
   const { client } = keep(webSocket("ws://localhost:1", { token: async () => null }));
   await until(() => client.state === "signed-out", "it");
