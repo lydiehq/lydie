@@ -192,6 +192,15 @@ describe("no-op round trip", () => {
 });
 
 describe("indexing in the background", () => {
+  test("a new folder opens without waiting for the first screen, which comes after it", async () => {
+    const vault = await openTestVault(fixtureVault({}), {
+      indexInBackground: true,
+      indexAfter: new Promise(() => {}),
+    });
+    expect(await vault.store.listTree(vault.workspaceId)).toEqual([]);
+    await vault.close();
+  });
+
   test("the database is there at once; writes and open documents wait for the index", async () => {
     const files: Record<string, string> = {};
     for (let i = 0; i < 6; i++)

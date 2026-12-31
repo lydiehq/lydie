@@ -340,12 +340,15 @@ export async function openVaultWith(setup: VaultSetup): Promise<Vault> {
   let index: IndexReport | null = null;
   let gettingStartedId: string | null = null;
   let closing = false;
+  // A fresh folder is indexed at once, and its Getting started page must be known. So opening waits for
+  // the index, which cannot wait for a screen that comes after opening.
+  const inBackground = setup.indexInBackground === true && !fresh;
   // The index, then version history, the repair of unique ids and the Getting started page, which need it.
   async function finishOpening(): Promise<IndexReport> {
     const done = await bridge.open({
       watch: setup.watch !== false,
-      background: setup.indexInBackground === true && !fresh,
-      ...(setup.indexInBackground && setup.indexAfter ? { after: setup.indexAfter } : {}),
+      background: inBackground,
+      ...(inBackground && setup.indexAfter ? { after: setup.indexAfter } : {}),
     });
     index = done;
     if (closing) return done;
@@ -387,8 +390,7 @@ export async function openVaultWith(setup: VaultSetup): Promise<Vault> {
   }
 
   let indexed: Promise<IndexReport>;
-  // A fresh folder is indexed at once, and its Getting started page must be known.
-  if (setup.indexInBackground && !fresh) {
+  if (inBackground) {
     await bridge.load();
     indexed = finishOpening();
     // Seen by whoever waits for it; not an unhandled rejection meanwhile.
