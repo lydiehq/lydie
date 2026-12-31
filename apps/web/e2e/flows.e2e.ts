@@ -512,6 +512,20 @@ describe("block handle", () => {
     expect(await lines()).toEqual(["First", "/", "/", "Second"]);
   });
 
+  test("is centred on a divider", async () => {
+    await createDoc(page, "Divided", "Above");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("---", { delay: 10 });
+    await page.keyboard.type("Below", { delay: 10 });
+    const rule = (await activeEditor(page).locator("hr").boundingBox())!;
+    const middle = rule.y + rule.height / 2;
+    await page.mouse.move(5, middle);
+    await page.mouse.move(rule.x + 40, middle, { steps: 8 });
+    const handle = await handleBox();
+    expect(Math.abs(handle.y + handle.height / 2 - middle)).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: "/tmp/lydie-divider-handle.png" });
+  });
+
   test("drags every block of a selection from the handle of one of them", async () => {
     await createDoc(page, "Selection", "One");
     for (const text of ["Two", "Three", "Four"]) {

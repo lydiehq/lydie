@@ -343,8 +343,17 @@ function lineHeightOf(dom: Element | null) {
 // unpadded, so its handle is measured from the column's edge, not a padded box's. A bare embed (a
 // collection) spans the page (editor-content.css) and its title is text, in the text column
 // (`[data-embed-column]`): its handle sits where a paragraph's does, a block padding (the title's
-// right margin) left of the text column.
+// right margin) left of the text column. A divider's handle, a line of text tall, is centred on it.
 function handleAnchor(dom: Element | null) {
+  if (dom?.tagName === "HR") {
+    return {
+      getBoundingClientRect: () => {
+        const box = dom.getBoundingClientRect();
+        const height = lineHeightOf(dom) ?? box.height;
+        return new DOMRect(box.left, box.top + (box.height - height) / 2, box.width, height);
+      },
+    };
+  }
   const table = dom?.querySelector(":scope > table");
   const embed = !table && dom?.querySelector("[data-embed-bare]");
   if (dom && embed) {
