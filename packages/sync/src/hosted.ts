@@ -12,7 +12,7 @@ import { createHostedSearch } from "./search.ts";
 import type { HostedSearch } from "./search.ts";
 import { createSession, hostedDatabaseName } from "./session.ts";
 import type { Session, SessionState, SessionUser, WindowScope } from "./session.ts";
-import { createHostedSync, toBackendStatus } from "./sync.ts";
+import { createHostedSync, toBackendStatus, withPageText } from "./sync.ts";
 import type { BackendStatusShape, HostedSync, SyncStatus } from "./sync.ts";
 import { createObservable } from "./types.ts";
 import type {
@@ -229,7 +229,7 @@ export async function createHostedBackendParts<R>(
     user,
     versions: createHostedVersions(session.api),
   });
-  const sync = createHostedSync({
+  const engine = createHostedSync({
     store,
     api: session.api,
     session: session.state,
@@ -256,10 +256,20 @@ export async function createHostedBackendParts<R>(
       })
     : null;
 
+  const sync: HostedSync = collab
+    ? {
+        ...engine,
+        status: withPageText(engine.status, collab.hasUnsentText, (status) =>
+          status.state === "synced" ? { ...status, state: "syncing" } : status,
+        ),
+      }
+    : engine;
+
+  // Of the rows alone: what this starts sends the text of pages.
   const isSynced = (status: SyncStatus) => status.state === "synced" && !status.awaitingFirstSync;
   const synced: Observable<boolean> = {
-    get: () => isSynced(sync.status.get()),
-    subscribe: (listener) => sync.status.subscribe((next) => listener(isSynced(next))),
+    get: () => isSynced(engine.status.get()),
+    subscribe: (listener) => engine.status.subscribe((next) => listener(isSynced(next))),
   };
   const offSynced = collab
     ? [

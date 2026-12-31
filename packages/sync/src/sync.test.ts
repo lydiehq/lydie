@@ -14,6 +14,7 @@ import {
   OUTDATED_MESSAGE,
   STALLED_MESSAGE,
   toBackendStatus,
+  withPageText,
 } from "./sync.ts";
 import { createObservable } from "./types.ts";
 
@@ -43,6 +44,23 @@ const facts = {
 };
 
 describe("status model", () => {
+  test("rows that are synced are still syncing while a page's text is not sent; no other state changes", () => {
+    const rows = createObservable("synced");
+    const hasUnsentText = createObservable(false);
+    const status = withPageText(rows, hasUnsentText, (s) => (s === "synced" ? "syncing" : s));
+    const heard: string[] = [];
+    const off = status.subscribe((s) => heard.push(s));
+    expect(status.get()).toBe("synced");
+    hasUnsentText.set(true);
+    rows.set("offline");
+    rows.set("synced");
+    hasUnsentText.set(false);
+    expect(heard).toEqual(["syncing", "offline", "syncing", "synced"]);
+    off();
+    rows.set("error");
+    expect(heard).toHaveLength(4);
+  });
+
   test("derives one state from session, PowerSync and the upload queue", () => {
     expect(deriveStatus(facts).state).toBe("synced");
     expect(

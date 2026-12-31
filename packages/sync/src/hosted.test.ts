@@ -137,6 +137,44 @@ test("the window's status names the changes the server refused, until they are d
   await parts.close();
 });
 
+test("every status of the window says syncing while a page's text is not sent", async () => {
+  const core = createFakeCore();
+  const secrets = memorySecrets();
+  const session = createSession({ baseUrl: "http://core.test", secrets, fetch: core.fetch });
+  await session.signIn({ email: "ada@x.dev", password: "password1234" });
+  const { store } = await openTestStore("synced");
+  const db = Object.create(store.db) as Store["db"];
+  db.connect = async () => {};
+  db.disconnect = async () => {};
+  const status = createObservable({ ...store.status.get(), sync: "synced" as const });
+  const parts = await createHostedBackendParts({
+    scope: { kind: "hosted", workspaceId: "ws-1" },
+    baseUrl: "http://core.test",
+    version: "2026-11-12",
+    secrets,
+    session,
+    openStore: async () => ({ ...store, db, status }),
+    createRuntime: () => null,
+    yjs: () => createMemoryYjsPersistence(),
+  });
+  await parts.start();
+  const said = () => [
+    parts.status.get().state,
+    parts.sync.status.get().state,
+    parts.backendStatus.get().sync,
+  ];
+  await waitFor(() => said()[0] === "synced", { what: "the rows" });
+  let isTold = false;
+  parts.backendStatus.subscribe(() => (isTold = true));
+  // No server has this page, so its text goes nowhere.
+  const doc = parts.collab!.open("page");
+  await doc.loaded;
+  doc.ydoc.getText("body").insert(0, "typed");
+  await waitFor(() => isTold && said()[0] !== "synced", { what: "the text" });
+  expect(said()).toEqual(["syncing", "syncing", "syncing"]);
+  await parts.close();
+});
+
 describe("forgetUnreadableWhenSynced", () => {
   test("catching up again during a pass runs another pass after it", async () => {
     const releases: Array<() => void> = [];

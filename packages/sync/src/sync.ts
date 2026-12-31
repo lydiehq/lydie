@@ -112,6 +112,29 @@ export function toBackendStatus(
   };
 }
 
+// The engine knows of rows and files only: this has a status say "syncing" for "synced" while a page's
+// text is not with the server either. What waits for the rows alone reads the engine's own.
+export function withPageText<T>(
+  status: { get(): T; subscribe(listener: () => void): () => void },
+  hasUnsentText: Observable<boolean>,
+  toSyncing: (status: T) => T,
+): Observable<T> {
+  let last: { from: T; value: T } | null = null;
+  const get = () => {
+    const from = status.get();
+    if (!hasUnsentText.get()) return from;
+    if (last?.from !== from) last = { from, value: toSyncing(from) };
+    return last!.value;
+  };
+  return {
+    get,
+    subscribe(listener) {
+      const offs = [status, hasUnsentText].map((source) => source.subscribe(() => listener(get())));
+      return () => offs.forEach((off) => off());
+    },
+  };
+}
+
 type EngineFacts = {
   session: SessionState["status"];
   store: StoreStatus;

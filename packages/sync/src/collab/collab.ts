@@ -164,6 +164,8 @@ export type Collab = {
   // resolves it before then: callers bound the wait.
   warm(docId: string, holdMs?: number): void | Promise<void>;
   readonly status: Observable<CollabPoolStatus>;
+  // An open document has had changes for a moment that the server has not confirmed.
+  readonly hasUnsentText: Observable<boolean>;
   // The document of a page that is open and has its body, to read; does not open it.
   peek(docId: string): Y.Doc | null;
   setUser(user: CollabUser): void;
@@ -195,6 +197,9 @@ type Token = { url: string; token: string; expiresAt: number };
 
 // Taking the mark "unsent" off waits for this long without typing: it was put back at the next letter.
 const SENT_MARK_MS = 2_000;
+
+// What is typed is confirmed well within this: to say each letter is on its way would only flicker.
+const UNSENT_GRACE_MS = 1_000;
 
 // Writes in a row that fail before it is said: one may fail for reasons that pass at once.
 const UNSAFE_AFTER = 3;
@@ -319,7 +324,25 @@ export function createCollab(options: CollabOptions): Collab {
     const documents: Record<string, CollabDocState> = {};
     for (const [id, entry] of entries) documents[id] = entry.state.get();
     status.set({ connection, documents });
+    watchUnsent();
   };
+
+  const hasUnsentText = createObservable(false);
+  const unsentSince = new Map<string, number>();
+  let unsentTimer: ReturnType<typeof setTimeout> | null = null;
+  function watchUnsent() {
+    if (unsentTimer) clearTimeout(unsentTimer);
+    unsentTimer = null;
+    for (const id of unsentSince.keys()) if (!entries.get(id)?.dirty) unsentSince.delete(id);
+    if (closed) return;
+    const now = Date.now();
+    for (const { id, dirty } of entries.values()) {
+      if (dirty && !unsentSince.has(id)) unsentSince.set(id, now);
+    }
+    const left = Math.min(...unsentSince.values()) + UNSENT_GRACE_MS - now;
+    hasUnsentText.set(left <= 0);
+    if (left > 0 && left < Infinity) unsentTimer = setTimeout(watchUnsent, left);
+  }
 
   // Tokens (15 min; refreshed a minute early, and at once after the server refuses one)
 
@@ -1020,6 +1043,7 @@ export function createCollab(options: CollabOptions): Collab {
 
   return {
     status,
+    hasUnsentText,
     open: (docId) => open(docId),
     warm(docId, holdMs = 10_000) {
       if (closed) return;
@@ -1114,6 +1138,7 @@ export function createCollab(options: CollabOptions): Collab {
     close() {
       closing ??= (async () => {
         closed = true;
+        if (unsentTimer) clearTimeout(unsentTimer);
         leaving.abort();
         unsentListeners.clear();
         offSignedIn?.();

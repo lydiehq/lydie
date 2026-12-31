@@ -10,6 +10,7 @@ export {
   pushPendingWhenSynced,
   runHandoff,
   SignInRequiredError,
+  withPageText,
 } from "@lydie/sync";
 export { createIndexedDbYjsPersistence, pageLifecycle, xhrPut } from "@lydie/sync/browser";
 export { markdownToYjsInPieces } from "./to-yjs.ts";

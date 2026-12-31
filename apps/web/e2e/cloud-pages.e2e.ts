@@ -4,7 +4,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import { SQL } from "bun";
-import type { Browser, BrowserContext, Page } from "playwright";
+import type { Browser, BrowserContext, Page, WebSocketRoute } from "playwright";
 
 import { activeEditor, launch, MOD, until } from "./helpers.ts";
 import { CORE_URL, coreIsUp, startSettingsServer } from "./settings-server.ts";
@@ -350,6 +350,64 @@ describe("the text of a cloud page", () => {
       30_000,
       "what was typed afterwards",
     );
+  });
+});
+
+describe("the sync label", () => {
+  test("says syncing, never synced, while only the connection for page text is down", async () => {
+    const ada = await person("label-ada");
+    const space = await workspace(ada, "Labels");
+    const id = await space.page("Notes", "Before.\n");
+    const context = await newContext();
+    const sockets = new Set<WebSocketRoute>();
+    let isCut = false;
+    await context.routeWebSocket(/:4191/, (socket) => {
+      if (isCut) return void socket.close();
+      sockets.add(socket);
+      socket.connectToServer();
+    });
+    const page = await openWorkspace(context, ada, space);
+    await open(page, "Notes");
+    const editor = activeEditor(page);
+    await editor.getByText("Before.").waitFor({ timeout: 30_000 });
+    const label = page.getByTestId("sync-status");
+    const says = (state: string) =>
+      until(async () => (await label.getAttribute("data-state")) === state, 30_000, state);
+    await editor.click();
+    await page.keyboard.press(`${MOD}+End`);
+    await page.keyboard.type(" Sent.");
+    await until(async () => (await serverText(ada, id)).includes("Sent."), 30_000, "the text");
+    await says("synced");
+    expect(sockets.size).toBeGreaterThan(0);
+
+    isCut = true;
+    for (const socket of sockets) await socket.close();
+    await page.keyboard.type(" Held.");
+    await says("syncing");
+    expect(await label.textContent()).toContain("Syncing");
+    // The rows still come and go.
+    await page.evaluate((input) => (window as any).__lydie.host.backend.ops.doc.rename(input), {
+      id,
+      title: "Notes, renamed",
+    });
+    const titleThere = async () =>
+      (await ada.call<{ document: { title: string } }>("GET", `/v1/documents/${id}`)).document
+        .title;
+    await until(async () => (await titleThere()) === "Notes, renamed", 30_000, "the new title");
+    await until(
+      () =>
+        page.evaluate(
+          () => (window as any).__lydie.host.backend.status.get().pendingOperations === 0,
+        ),
+      30_000,
+      "an empty queue",
+    );
+    expect(await label.getAttribute("data-state")).toBe("syncing");
+    expect(await serverText(ada, id)).not.toContain("Held.");
+
+    isCut = false;
+    await until(async () => (await serverText(ada, id)).includes("Held."), 60_000, "the rest");
+    await says("synced");
   });
 });
 
