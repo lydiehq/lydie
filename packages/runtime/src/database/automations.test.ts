@@ -844,3 +844,25 @@ it("a relation that gets its first page sets off an automation that waits for on
   const sets = (after: string[]) => triggers(automations![0]!, change(after), [w.project], clock);
   expect([sets([w.atlas.id]), sets([])]).toEqual([true, false]);
 });
+
+it("a saved automation adds nothing to a collection of another workspace", async () => {
+  const ctx = setup();
+  const { ops, ports } = ctx;
+  const w = await workspace(ctx);
+  await automate(ctx, w.db, [
+    {
+      id: aid(1),
+      name: "Add",
+      trigger: { type: "pageAdded" },
+      actions: [{ type: "addPage", databaseId: w.projects.database.id, title: "New" }],
+    },
+  ]);
+  const inProjects = () =>
+    [...ports.state.docs.values()].filter((d) => d.parentId === w.projects.database.id).length;
+  await ops.database.createRow({ databaseId: w.db, title: "One" });
+  expect(inProjects()).toBe(2);
+
+  ports.state.databases.get(w.projects.database.id)!.workspaceId = "ws2";
+  await ops.database.createRow({ databaseId: w.db, title: "Two" });
+  expect(inProjects()).toBe(2);
+});

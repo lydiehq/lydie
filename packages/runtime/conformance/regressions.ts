@@ -66,6 +66,80 @@ export function regressions(s: SeedIds): Regression[] {
       ],
     },
     {
+      name: "workspaces: an id from another workspace is not found",
+      about: "Relations, templates and automations name only what is in their own workspace.",
+      steps: [
+        run("database.create", { workspaceId: "ws1", id: NEW(1), title: "Here" }),
+        run("database.createRow", { databaseId: NEW(1), id: NEW(2), title: "Row" }),
+        run("database.create", { workspaceId: "ws2", id: NEW(3), title: "There" }),
+        run("database.createRow", { databaseId: NEW(3), id: NEW(4), title: "Other" }),
+        run("doc.updateBody", { id: NEW(4), markdown: "Text\n" }),
+        ...[false, true].map((twoWay) =>
+          run(
+            "database.addProperty",
+            {
+              databaseId: NEW(1),
+              name: "There",
+              type: "relation",
+              config: { relation: { databaseId: NEW(3), twoWay } },
+            },
+            { error: { code: "not_found" } },
+          ),
+        ),
+        run(
+          "database.update",
+          {
+            id: NEW(1),
+            automations: [
+              {
+                id: NEW(20),
+                name: "Add",
+                trigger: { type: "pageAdded" },
+                actions: [{ type: "addPage", databaseId: NEW(3), title: "New" }],
+              },
+            ],
+          },
+          { error: { code: "invalid_input" } },
+        ),
+        run("database.update", { id: NEW(1), templateIds: [NEW(4)], defaultTemplateId: NEW(4) }),
+        run("database.listTemplates", { databaseId: NEW(1) }, { output: { templates: [] } }),
+        run(
+          "database.createRow",
+          { databaseId: NEW(1), title: "Row 2", templateId: NEW(4) },
+          { error: { code: "not_found" } },
+        ),
+        run("database.addProperty", {
+          databaseId: NEW(1),
+          id: NEW(5),
+          name: "Rows",
+          type: "relation",
+          config: { relation: { databaseId: NEW(1) } },
+        }),
+        run("doc.setProperties", { id: NEW(2), set: { Rows: [NEW(4)] } }),
+        run(
+          "database.query",
+          {
+            databaseId: NEW(1),
+            today: "2027-01-05",
+            view: {
+              config: {
+                sorts: [{ propertyId: NEW(5) }],
+                groupBy: { propertyId: NEW(5) },
+                filter: { type: "condition", propertyId: NEW(5), op: "isEmpty" },
+              },
+            },
+          },
+          { output: { total: 1, groups: [{ key: null, count: 1 }] } },
+        ),
+        run(
+          "database.query",
+          { databaseId: NEW(1), today: "2027-01-05" },
+          { output: { total: 1 } },
+        ),
+        run("database.changePropertyType", { id: NEW(5), type: "text" }),
+      ],
+    },
+    {
       name: "unique ids: a key with a quote and a backslash",
       about:
         "A new row gets a number no other row has, whatever characters the property's key has.",
