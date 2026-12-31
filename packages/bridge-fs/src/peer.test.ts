@@ -87,6 +87,23 @@ test("a collection restored with a folder that moved meanwhile names where it is
   );
 });
 
+test("a note moved out of its folder while closed is the same note, where a peer is to come", async () => {
+  const id = "0193a7c0-0000-7000-8000-0000000000aa";
+  const note = `---\nid: ${id}\n---\nnote\n`;
+  const files = memoryVaultFiles({ "Note.md": note, "Note/Child.md": "child\n" });
+  const options = { files, databasePath: join(tempDir(), "workspace.sqlite"), hasPeer: true };
+  const folder = join(tempDir(), "not-on-disk");
+  const before = await openTestVault(folder, options);
+  const child = idOf(before, "Note/Child");
+  await before.close();
+  await files.move("Note.md", "Moved.md");
+  const vault = await openTestVault(folder, options);
+  expect(vault.bridge.pathOf(id)).toBe("Moved.md");
+  expect(idOf(vault, "Note")).not.toBe(id);
+  const doc = (await vault.store.getDoc(child))!.document;
+  expect([doc.id, doc.parentId]).toEqual([child, idOf(vault, "Note")]);
+});
+
 describe("a sync peer's change", () => {
   const changed = (vault: Vault, id: string, text: string) => {
     const peer = vault.bridge.attachPeer(() => {});

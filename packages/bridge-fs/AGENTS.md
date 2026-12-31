@@ -392,7 +392,8 @@ as they are when what they name moves. `run(task)` holds the queue and gives the
 - `setOrder(documents)`: sort keys for documents just indexed, directly. `keepConflict(...)`: a
   conflict copy, as for local conflicts; it resolves the copy's id.
 
-While a peer is attached, and only then:
+While a peer is attached, or the folder was opened with `hasPeer` (which one that will have a peer needs,
+since it is indexed before one can attach), and only then:
 
 - A note another program moved while its folder stayed is still that note, by its `id:`; the folder
   it left becomes a new document (`splitNotes`). In local mode the file is the new document.

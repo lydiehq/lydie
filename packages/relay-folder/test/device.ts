@@ -123,6 +123,7 @@ async function start(
     databasePath: join(kept.dir, "workspace.sqlite"),
     watch: watch && { debounceMs: 5, renameWindowMs: 40 },
     extractWorker: null,
+    hasPeer: true,
     onError,
   });
   vault.bridge.onConflict((conflict) => told.conflicts.push(conflict));

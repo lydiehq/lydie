@@ -29,6 +29,9 @@ materialise({ client, files, workspaceId, placement? }): Promise<Agreed>
   if it can say so `ready()` and `mayPlace(id)`. The peer knows nothing of what is behind it; the
   default is `treePlacement(client)`. What `all()` says is followed, also when it is not what was `set`.
 
+- Open the vault with `hasPeer: true`. Without it a note moved out of its folder while the app was closed
+  becomes a second page with the same text.
+
 ## How it works
 
 - `rows` has what is known of each document (`Row`): `shared`, as the folder and the workspace last

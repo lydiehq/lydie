@@ -197,6 +197,8 @@ export type BridgeOptions = {
   // How new links are written (folder setting `linkFormat`, default "wiki"). Relation and file
   // values in frontmatter stay `[[wikilinks]]` either way: Obsidian resolves only those there.
   linkFormat?: LinkFormat;
+  // A sync peer will be attached: what moved while the folder was closed is found as one needs it.
+  hasPeer?: boolean;
   watch?: WatchOptions;
   // The actor that editor saves run as.
   actor: Actor;
@@ -400,6 +402,10 @@ export class Bridge {
   onConflict(listener: (conflict: FileConflict) => void): () => void {
     this.conflictListeners.add(listener);
     return () => this.conflictListeners.delete(listener);
+  }
+
+  private get hasPeer(): boolean {
+    return this.syncPeer !== null || this.options.hasPeer === true;
   }
 
   private settled(ids: readonly string[]): void {
@@ -1186,7 +1192,7 @@ export class Bridge {
       const entry = obs.read?.fileId ? byFile.get(obs.read.fileId) : undefined;
       if (entry && !obs.read?.content.id && gone.has(entry.id)) pair(entry, obs, true);
     }
-    if (this.syncPeer) this.splitNotes(same, remaining, moved, observed);
+    if (this.hasPeer) this.splitNotes(same, remaining, moved, observed);
     // Folders follow their contents: walk up from each moved pair while both sides are unpaired
     // folders at the same relative position.
     const goneByKey = new Map([...gone.values()].map((e) => [e.key, e]));
@@ -2184,7 +2190,7 @@ export class Bridge {
   private async newlyGone(plan: Plan, gone: Set<string>): Promise<boolean> {
     const before = gone.size;
     for (const e of plan.removed) if (e.file) gone.add(e.id);
-    if (this.syncPeer) {
+    if (this.hasPeer) {
       for (const { entry, obs } of plan.same) if (entry.file && !obs.file) gone.add(entry.id);
     }
     // New files that would have been paired with a document (by content or id, as `plan` does) had
