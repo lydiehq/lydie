@@ -27,17 +27,19 @@ final class RowsTests: XCTestCase {
         XCTAssert(button.waitForExistence(timeout: 5), "the menu offers \(action)")
         button.tap()
     }
+    // `waitForExistence` first looks after a second, and two of these have to fit in the six a toast lasts.
+    private func isThere(_ element: XCUIElement) -> Bool { element.exists || element.waitForExistence(timeout: 5) }
     private func trash(_ title: String) {
-        // By a swipe: XCTest waits a minute after a menu closes, longer than a toast lasts.
+        // By a swipe: XCTest waits a minute after a menu closes.
         row(title).swipeLeft()
         let button = app.buttons["Move to trash"].firstMatch
-        XCTAssert(button.waitForExistence(timeout: 5), "the swipe offers it")
+        XCTAssert(isThere(button), "the swipe offers it")
         button.tap()
         // It has something written in it, so it is asked for.
         let yes = app.alerts.buttons["Move to trash"]
-        XCTAssert(yes.waitForExistence(timeout: 5), "the question")
+        XCTAssert(isThere(yes), "the question")
         yes.tap()
-        XCTAssert(row(title).waitForNonExistence(timeout: 5), "\(title) is gone")
+        XCTAssert(!row(title).exists || row(title).waitForNonExistence(timeout: 5), "\(title) is gone")
     }
 
     func testACardAndARowOfferTheSame() {
