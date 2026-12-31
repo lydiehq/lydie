@@ -14,5 +14,5 @@ are in `packages/plume-rs/room-cases` or, by name, in the engine rounds' `rooms-
 - "Turn into" over a range that begins inside a word cuts an emoji in two. No menu gives such a range; `turned-into-from-inside-a-word`.
 - In the web editor in Chrome, what an input method shows is there twice when someone else changes the line it composes in, or takes away the callout around it. Every such change; recordings in `packages/plume-web/e2e/ledger.json`. Waits for a trial on a real keyboard.
 - Someone else's change leaves other blocks selected than were, on the phone. 1 in 86,670 rooms; `others-blocks-are-selected-than-were-640137212` and `-654439904`.
-- An undo puts a line back in another order for everyone else (yjs#857). About 1 in 10,000 rooms; `room-cases`.
+- An undo puts a line's words back in another order for everyone else, and for the one who undid when the page is opened again (yjs#857). About 1 in 10,000 rooms; `room-cases`.
 - Two updates that came out of order wait for each other until the next one, in released web editors (yjs#851). Fewer than 1 in 17,000 rooms; `room-cases`.

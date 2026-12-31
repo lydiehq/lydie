@@ -1,0 +1,100 @@
+{
+  "about": "An undo brings text back in another order for the others, and the two copies stay different (yjs#857).",
+  "fault": "the documents differ",
+  "room": {
+    "definition": "hosted",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "footnoteDefinition",
+          "content": [
+            {
+              "type": "heading"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "mathInline",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "LOénaïve1️⃣ 1️⃣HELLOhelloTwo wordsnaïve*b"
+                }
+              ]
+            },
+            {
+              "type": "footnoteReference"
+            }
+          ]
+        },
+        {
+          "type": "mathBlock",
+          "content": [
+            {
+              "type": "text",
+              "text": "LLOHELLOnaïveone, two 1️⃣각ᆨ (b.app)\n😀\nmailto:.\nüber.dehello각ᆨ￼"
+            }
+          ]
+        }
+      ]
+    },
+    "kinds": ["native", "old web"],
+    "turns": [
+      {
+        "who": 0,
+        "op": {
+          "do": "type",
+          "text": "["
+        }
+      },
+      {
+        "who": 1,
+        "edit": "steps",
+        "seed": 447558657
+      },
+      {
+        "who": 1,
+        "edit": "undo",
+        "seed": 1092686989
+      },
+      {
+        "who": 1,
+        "edit": "steps",
+        "seed": 1407721699
+      },
+      {
+        "who": 1,
+        "edit": "undo",
+        "seed": 514617160
+      },
+      {
+        "who": 1,
+        "edit": "redo",
+        "seed": 863866081
+      },
+      {
+        "from": 0,
+        "to": 1
+      },
+      {
+        "who": 1,
+        "edit": "steps",
+        "seed": 1301432350
+      },
+      {
+        "who": 1,
+        "edit": "undo",
+        "seed": 1143293515
+      },
+      {
+        "who": 1,
+        "edit": "steps",
+        "seed": 1329390461
+      }
+    ]
+  }
+}
