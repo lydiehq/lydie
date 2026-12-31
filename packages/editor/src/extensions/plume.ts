@@ -242,10 +242,11 @@ const PLUME_KEYS: Record<string, "all" | string[]> = {
   orderedList: "all",
   taskList: "all",
   blockquote: ["Mod-Shift-b", "Backspace"],
-  codeBlock: ["Mod-Alt-c", "Enter", "Backspace"],
-  listItem: ["Enter"],
-  taskItem: ["Enter"],
-  listKeymap: ["Backspace", "Delete"],
+  codeBlock: "all",
+  // Mod-Delete is TipTap's still, and Mod-Backspace in `listKeymap`.
+  listItem: ["Enter", "Tab", "Shift-Tab"],
+  taskItem: ["Enter", "Tab", "Shift-Tab"],
+  listKeymap: ["Backspace", "Delete", "Tab"],
 };
 
 const PLUME_COMMANDS: Record<string, Record<string, string>> = {
