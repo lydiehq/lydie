@@ -115,6 +115,7 @@ export async function runUndone(
       };
     const after = world;
     const healing = lookedUpAgain(before, after);
+    const undone = withCaptureOptions(action, before, after);
     if (!player.runtime.history.canUndo(stack)) {
       before = after;
       continue;
@@ -124,7 +125,7 @@ export async function runUndone(
       const now = visible(await player.state(), healing);
       const what = error
         ? `${kind} refused: ${error.message ?? error.code}`
-        : firstDifference(visible(kind === "undo" ? before : after, healing), now);
+        : firstDifference(visible(kind === "undo" ? undone : after, healing), now);
       if (!what) continue;
       const failure = { kind, step, operation: nameOf(action), what };
       if (!isKnown(failure)) return { actions, failure };
@@ -156,6 +157,32 @@ function strayRelationLinks(state: Required<State>): string | null {
   const missing = [...want].find((link) => !got.has(link));
   const extra = [...got].find((link) => !want.has(link));
   return missing ? `lacks ${missing}` : extra ? `has ${extra}` : null;
+}
+
+// The option a capture's type needed stays when the capture is undone: others may use it by then.
+function withCaptureOptions(
+  action: Action,
+  before: Required<State>,
+  after: Required<State>,
+): Required<State> {
+  const steps =
+    action.do === "execute" ? [action] : action.do === "transaction" ? action.operations : [];
+  const types: unknown[] = steps.flatMap(({ operation, input }) =>
+    operation === "inbox.capture" ? ((input as Row).type ?? []) : [],
+  );
+  if (types.length === 0) return before;
+  const optionsOf = (row: Row | undefined) =>
+    ((row?.config as Row | undefined)?.options ?? []) as Row[];
+  const properties = before.properties.map((row) => {
+    if (row.key !== "Type" || row.type !== "select") return row;
+    const old = optionsOf(row);
+    const added = optionsOf(after.properties.find((p) => p.id === row.id)).filter(
+      (option) => types.includes(option.name) && !old.some((o) => o.name === option.name),
+    );
+    if (added.length === 0) return row;
+    return { ...row, config: { ...(row.config as Row), options: [...old, ...added] } };
+  });
+  return { ...before, properties };
 }
 
 const linkOf = (link: Row) => [link.sourceId, link.sourceProperty, link.targetRef].join(" ");
@@ -194,12 +221,13 @@ export function visible(state: Required<State>, healing: ReadonlySet<string> = n
       .filter((d) => live.has(d.id))
       .map((d) => d.id),
   );
-  const ordered = (rows: Row[]) => {
+  const ordered = (rows: Row[], within = "databaseId") => {
     const out: Record<string, string[]> = {};
     const sorted = [...rows].sort((a, b) =>
       `${String(a.sortKey)} ${String(a.id)}` < `${String(b.sortKey)} ${String(b.id)}` ? -1 : 1,
     );
-    for (const row of sorted) (out[row.databaseId as string] ??= []).push(row.id as string);
+    for (const row of sorted)
+      (out[String(row[within] ?? row.workspaceId)] ??= []).push(row.id as string);
     return out;
   };
   const parts = (rows: Row[]) => kept(rows).filter((row) => databases.has(row.databaseId));
@@ -215,7 +243,9 @@ export function visible(state: Required<State>, healing: ReadonlySet<string> = n
   }
   for (const list of Object.values(links)) list.sort();
   return {
-    documents: keyed(kept(state.documents), ["parentId", "title", "sortKey", "properties"]),
+    documents: keyed(kept(state.documents), ["parentId", "title", "properties"]),
+    // Their keys are seen by nobody: siblings that shared one stay apart once something is put between them.
+    pageOrder: ordered(kept(state.documents), "parentId"),
     bodies: keyed(
       state.bodies.filter((b) => live.has(b.id) && b.markdown !== ""),
       ["markdown"],

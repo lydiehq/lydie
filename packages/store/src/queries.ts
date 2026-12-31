@@ -1,4 +1,4 @@
-import { splitUniqueId } from "@lydie/contract";
+import { splitUniqueId, UNIQUE_ID_SCORE } from "@lydie/contract";
 import type {
   Attachment,
   Backlink,
@@ -721,7 +721,7 @@ export function search(
     ? `SELECT id, title, snippet, min(score) AS score FROM (
          SELECT d.id AS id, d.title AS title,
                 '<mark>' || json_extract(p.config, '$.prefix') || '-' || ? || '</mark>' AS snippet,
-                -1e9 AS score
+                ${UNIQUE_ID_SCORE} AS score
          FROM database_properties p
          JOIN databases b ON b.id = p.database_id AND b.deleted_at IS NULL
          JOIN doc_props d ON d.parent_id = p.database_id

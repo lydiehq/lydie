@@ -1,4 +1,4 @@
-import { actorRef } from "@lydie/contract";
+import { actorRef, plainStorageError } from "@lydie/contract";
 import type { Activity, Document } from "@lydie/contract";
 import { linkKey } from "@lydie/runtime";
 import type {
@@ -39,6 +39,7 @@ import type {
 } from "@lydie/runtime";
 import type { CommonPowerSyncDatabase, LockContext } from "@powersync/common";
 
+import type { KeptViews } from "./arranged.ts";
 import {
   backlinks,
   blockBacklinks,
@@ -269,6 +270,14 @@ function docsRead(tx: LockContext): DocsRead {
       );
       return new Map(rows.map((row) => [String(row.id), spaceOf(row)]));
     },
+    async withSortKey(workspaceId, parentId, sortKey) {
+      const rows = await tx.getAll<Row>(
+        `SELECT ${DOCUMENT_COLUMNS} FROM documents
+         WHERE workspace_id = ? AND parent_id IS ? AND deleted_at IS NULL AND sort_key = ? ORDER BY id`,
+        [workspaceId, parentId, sortKey],
+      );
+      return rows.map(toDocument);
+    },
     async getMany(ids) {
       if (ids.length === 0) return [];
       const rows = await tx.getAll<Row>(
@@ -427,6 +436,11 @@ function bodiesRead(tx: LockContext): BodiesRead {
 function bodiesWrite(tx: LockContext): BodiesWrite {
   return {
     async put(id, workspaceId, body, updatedAt, options) {
+      if (options?.words !== undefined)
+        await tx.execute("INSERT OR REPLACE INTO search_words(doc_id, words) VALUES (?, ?)", [
+          id,
+          options.words,
+        ]);
       if (!options?.fresh) {
         const updated = await tx.execute(
           `UPDATE document_bodies SET workspace_id = ?, markdown = ?, version = ?, updated_at = ?
@@ -452,6 +466,13 @@ function bodiesWrite(tx: LockContext): BodiesWrite {
           updatedAt: b.updatedAt,
         })),
       );
+      const given = bodies.flatMap(({ id, words }) => (words === undefined ? [] : [{ id, words }]));
+      if (given.length > 0)
+        await tx.execute(
+          `INSERT OR REPLACE INTO search_words(doc_id, words)
+           SELECT value ->> 'id', value ->> 'words' FROM json_each(?)`,
+          [json(given)],
+        );
       // Existing bodies are updated, the others inserted: two statements for any number.
       await tx.execute(
         `UPDATE document_bodies SET workspace_id = u.workspace_id, markdown = u.markdown,
@@ -858,7 +879,7 @@ async function patchRow(
   await tx.execute(`UPDATE ${table} SET ${sets} WHERE id = ?`, [...values, id]);
 }
 
-function databases(tx: LockContext): DatabasesRead & DatabasesWrite {
+function databases(tx: LockContext, kept?: KeptViews): DatabasesRead & DatabasesWrite {
   const live = (includeDeleted?: boolean) => (includeDeleted ? "" : "AND deleted_at IS NULL");
   return {
     async get(id) {
@@ -906,7 +927,8 @@ function databases(tx: LockContext): DatabasesRead & DatabasesWrite {
       return row ? toView(row) : null;
     },
     people: (workspaceId) => peopleOf((sql, params) => tx.getAll<Row>(sql, params), workspaceId),
-    query: (q) => runViewQuery((sql, params) => tx.getAll<Row>(sql, params), q),
+    query: (q) =>
+      runViewQuery((sql, params) => tx.getAll<Row>(sql, params), q, kept ? { kept } : {}),
     async insert(d) {
       await tx.execute(
         `INSERT INTO databases (${DATABASE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -1184,7 +1206,7 @@ function operationLog(tx: LockContext, enabled: boolean): OperationLog {
   };
 }
 
-function readApi(tx: LockContext): DbRead {
+function readApi(tx: LockContext, kept?: KeptViews): DbRead {
   return {
     docs: docsRead(tx),
     bodies: bodiesRead(tx),
@@ -1195,7 +1217,7 @@ function readApi(tx: LockContext): DbRead {
     favorites: favorites(tx),
     history: history(tx),
     activity: activity(tx),
-    databases: databases(tx),
+    databases: databases(tx, kept),
     workspaces: workspaces(tx),
     search: createSearchPort(tx),
   };
@@ -1205,14 +1227,16 @@ export type DbPortOptions = {
   // Append applied operations to the upload queue (`operation_log`). Default true; a local-only
   // store (no sync peer, `mode: "local"`) turns it off.
   uploadQueue?: boolean;
+  // Views read before. For reads only: what a write sees may be rolled back.
+  kept?: KeptViews;
 };
 
 export function createDbPort(db: CommonPowerSyncDatabase, options: DbPortOptions = {}): Db {
   const uploadQueue = options.uploadQueue ?? true;
   return {
-    read: (fn) => db.readTransaction((tx) => fn(readApi(tx))),
-    write: (fn) =>
-      db.writeTransaction((tx) => {
+    read: (fn) => db.readTransaction((tx) => fn(readApi(tx, options.kept))),
+    write: (fn) => {
+      const written = db.writeTransaction((tx) => {
         let savepoints = 0;
         const api: DbTx = {
           docs: { ...docsRead(tx), ...docsWrite(tx) },
@@ -1243,7 +1267,11 @@ export function createDbPort(db: CommonPowerSyncDatabase, options: DbPortOptions
           },
         };
         return fn(api);
-      }),
+      });
+      return written.catch((error: unknown) => {
+        throw plainStorageError(error);
+      });
+    },
   };
 }
 

@@ -24,6 +24,7 @@ import { createAppLock } from "./app-lock-system.ts";
 import { startClipper } from "./clipper.ts";
 import type { Clipper } from "./clipper.ts";
 import { productionCsp } from "./csp.ts";
+import { commandOf } from "./deep-link.ts";
 import { registerDiagnosticsService } from "./diagnostics-service.ts";
 import { DownloadTracker } from "./downloads.ts";
 import { saveExportDialog } from "./export-dialog.ts";
@@ -148,12 +149,15 @@ async function start() {
   let windows: WindowManager | null = null;
   let clipper: Clipper | null = null;
 
-  // Set once the account service exists. The sign-in return (`lydie://auth/callback`) is the one
-  // link the app acts on; any other brings Lydie forward.
+  // Set once the account service exists. The app acts on the sign-in return (`lydie://auth/callback`)
+  // and on what `commandOf` knows; any other link brings Lydie forward.
   let openLink: ((url: string) => void) | null = null;
+  // macOS hands over the link that started Lydie before there is a window for it.
+  let startLink: string | null = null;
   app.on("open-url", (event, url) => {
     event.preventDefault();
-    openLink?.(url);
+    if (openLink) openLink(url);
+    else startLink = url;
   });
   // macOS "Open With" on a folder (and folders dropped on the Dock icon).
   const pendingFolders: string[] = [];
@@ -340,7 +344,9 @@ async function start() {
       }
     }
     const context = await openWindow(scope, kind);
-    if (request.deepLink) hosted.takeSignInLink(request.deepLink);
+    const command = request.deepLink ? commandOf(request.deepLink) : null;
+    if (command && context) windows!.deliverAction(context, command);
+    if (!command && request.deepLink) hosted.takeSignInLink(request.deepLink);
     return context;
   };
   // A launch or Dock click without a folder reopens the last workspace.
@@ -546,7 +552,10 @@ async function start() {
     else void reopenLast();
   };
   openLink = (url) => {
-    if (!hosted.takeSignInLink(url)) openLydie();
+    if (hosted.takeSignInLink(url)) return;
+    openLydie();
+    const command = commandOf(url);
+    if (command) menuActions.runCommand(command);
   };
   const keepRunning = new KeepRunning({
     platform: process.platform,
@@ -655,6 +664,7 @@ async function start() {
   });
 
   const launch = parseArgs(process.argv);
+  launch.deepLink ??= startLink ?? undefined;
   if (!launch.folder && pendingFolders.length > 0) launch.folder = pendingFolders.shift();
   const first =
     launch.clipper && !launch.folder && !launch.deepLink

@@ -73,6 +73,25 @@ describe("forgetSignedOutUsers", () => {
     expect(await list.list()).toEqual([]);
   });
 
+  test("removes the copy of an account whose session ended once another signs in, unless it holds changes", async () => {
+    const kv = memoryKv();
+    const removedCopies: string[] = [];
+    const start = (currentUserId: string | null) =>
+      forgetSignedOutUsers({
+        kv,
+        currentUserId,
+        unsynced: async (id) => id === "grace",
+        remove: async (id) => void removedCopies.push(id),
+      });
+    await start("ada");
+    await start(null);
+    await start("ada");
+    expect(removedCopies).toEqual([]);
+    expect(await start("grace")).toEqual({ removed: ["ada"], kept: [] });
+    expect(await start("linus")).toEqual({ removed: [], kept: ["grace"] });
+    expect(removedCopies).toEqual(["ada"]);
+  });
+
   test("a copy open elsewhere is tried again next time", async () => {
     const kv = memoryKv();
     await createSignedOutUsers(kv).add("busy");

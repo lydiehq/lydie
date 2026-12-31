@@ -48,6 +48,10 @@ public struct CommentsThread: Codable, Equatable, Sendable, Identifiable {
     /// The same moment, as a timestamp.
     public var at: String?
     public var text: String
+    /// `editComment`.
+    public var canEdit: Bool
+    /// While its text is being changed: in place of the text.
+    public var edit: CommentsField?
     public var canDelete: Bool
     /// With every reply and what can be done; closed, the first message.
     public var open: Bool
@@ -63,13 +67,15 @@ public struct CommentsThread: Codable, Equatable, Sendable, Identifiable {
     /// What the button says: `resolveThread`.
     public var resolve: String?
 
-    public init(id: String, by: String, author: String? = nil, when: String, at: String? = nil, text: String, canDelete: Bool, open: Bool, passage: String? = nil, passageGone: Bool, replies: [CommentsReply], replyCount: String? = nil, reply: CommentsField? = nil, resolve: String? = nil) {
+    public init(id: String, by: String, author: String? = nil, when: String, at: String? = nil, text: String, canEdit: Bool, edit: CommentsField? = nil, canDelete: Bool, open: Bool, passage: String? = nil, passageGone: Bool, replies: [CommentsReply], replyCount: String? = nil, reply: CommentsField? = nil, resolve: String? = nil) {
         self.id = id
         self.by = by
         self.author = author
         self.when = when
         self.at = at
         self.text = text
+        self.canEdit = canEdit
+        self.edit = edit
         self.canDelete = canDelete
         self.open = open
         self.passage = passage
@@ -90,15 +96,21 @@ public struct CommentsReply: Codable, Equatable, Sendable, Identifiable {
     /// The same moment, as a timestamp.
     public var at: String?
     public var text: String
+    /// `editComment`.
+    public var canEdit: Bool
+    /// While its text is being changed: in place of the text.
+    public var edit: CommentsField?
     public var canDelete: Bool
 
-    public init(id: String, by: String, author: String? = nil, when: String, at: String? = nil, text: String, canDelete: Bool) {
+    public init(id: String, by: String, author: String? = nil, when: String, at: String? = nil, text: String, canEdit: Bool, edit: CommentsField? = nil, canDelete: Bool) {
         self.id = id
         self.by = by
         self.author = author
         self.when = when
         self.at = at
         self.text = text
+        self.canEdit = canEdit
+        self.edit = edit
         self.canDelete = canDelete
     }
 }
@@ -123,6 +135,10 @@ public enum CommentsAction: Codable, Equatable, Sendable {
     case toggleResolved
     case typeComment(TypeComment)
     case sendComment(SendComment)
+    case editComment(EditComment)
+    case typeEdit(TypeEdit)
+    case saveEdit(SaveEdit)
+    case cancelEdit(CancelEdit)
     case resolveThread(ResolveThread)
     case deleteComment(DeleteComment)
     case undoDelete(UndoDelete)
@@ -154,6 +170,41 @@ public enum CommentsAction: Codable, Equatable, Sendable {
 
         public init(thread: String? = nil) {
             self.thread = thread
+        }
+    }
+
+    public struct EditComment: Codable, Equatable, Sendable {
+        /// A thread, or a reply.
+        public var comment: String
+
+        public init(comment: String) {
+            self.comment = comment
+        }
+    }
+
+    public struct TypeEdit: Codable, Equatable, Sendable {
+        public var comment: String
+        public var text: String
+
+        public init(comment: String, text: String) {
+            self.comment = comment
+            self.text = text
+        }
+    }
+
+    public struct SaveEdit: Codable, Equatable, Sendable {
+        public var comment: String
+
+        public init(comment: String) {
+            self.comment = comment
+        }
+    }
+
+    public struct CancelEdit: Codable, Equatable, Sendable {
+        public var comment: String
+
+        public init(comment: String) {
+            self.comment = comment
         }
     }
 
@@ -191,6 +242,10 @@ public enum CommentsAction: Codable, Equatable, Sendable {
         case "toggleResolved": self = .toggleResolved
         case "typeComment": self = .typeComment(try TypeComment(from: decoder))
         case "sendComment": self = .sendComment(try SendComment(from: decoder))
+        case "editComment": self = .editComment(try EditComment(from: decoder))
+        case "typeEdit": self = .typeEdit(try TypeEdit(from: decoder))
+        case "saveEdit": self = .saveEdit(try SaveEdit(from: decoder))
+        case "cancelEdit": self = .cancelEdit(try CancelEdit(from: decoder))
         case "resolveThread": self = .resolveThread(try ResolveThread(from: decoder))
         case "deleteComment": self = .deleteComment(try DeleteComment(from: decoder))
         case "undoDelete": self = .undoDelete(try UndoDelete(from: decoder))
@@ -211,6 +266,18 @@ public enum CommentsAction: Codable, Equatable, Sendable {
             try held.encode(to: encoder)
         case .sendComment(let held):
             try container.encode("sendComment", forKey: .type)
+            try held.encode(to: encoder)
+        case .editComment(let held):
+            try container.encode("editComment", forKey: .type)
+            try held.encode(to: encoder)
+        case .typeEdit(let held):
+            try container.encode("typeEdit", forKey: .type)
+            try held.encode(to: encoder)
+        case .saveEdit(let held):
+            try container.encode("saveEdit", forKey: .type)
+            try held.encode(to: encoder)
+        case .cancelEdit(let held):
+            try container.encode("cancelEdit", forKey: .type)
             try held.encode(to: encoder)
         case .resolveThread(let held):
             try container.encode("resolveThread", forKey: .type)

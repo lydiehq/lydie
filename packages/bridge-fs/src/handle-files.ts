@@ -239,6 +239,16 @@ export function handleVaultFiles(root: DirectoryHandle): VaultFiles {
       return { mtime: written.lastModified, size: written.size };
     },
 
+    async replace(path, data) {
+      const names = namesOf(path);
+      const file = await fileAt(path);
+      if (!file) return null;
+      await writeTo(file, typeof data === "string" ? encoder.encode(data) : data);
+      const written = await file.getFile();
+      emit("update", names);
+      return { mtime: written.lastModified, size: written.size };
+    },
+
     async move(from, to) {
       const a = namesOf(from);
       const b = namesOf(to);

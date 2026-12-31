@@ -19,6 +19,7 @@ import {
   SetIcon,
   setIconBody,
   setIconMarkup,
+  WordPressIcon,
 } from "@lydie/ui";
 
 import { useDatabaseIndex, useIsInDatabaseIndex } from "./database-index.ts";
@@ -184,7 +185,13 @@ export function DocIcon({
   if (mark)
     return (
       <span aria-hidden data-connected-icon={mark.connector} title={mark.label} className={box}>
-        {mark.connector === "github" ? <GitHubIcon /> : <LinkRegular />}
+        {mark.connector === "github" ? (
+          <GitHubIcon />
+        ) : mark.connector === "wordpress" ? (
+          <WordPressIcon />
+        ) : (
+          <LinkRegular />
+        )}
       </span>
     );
   if (database)

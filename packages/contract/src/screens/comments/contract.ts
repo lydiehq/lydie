@@ -4,18 +4,6 @@ import { z } from "zod";
 import { act, maybe, named, SheetPhase, toast, toastTiming } from "../schema.ts";
 import type { ScreenContract } from "../screen.ts";
 
-const message = {
-  id: z.string(),
-  by: z.string(),
-  author: maybe(z.string()).describe(
-    "Who that is, as stored (a user's id, or `agent:…`), for a picture.",
-  ),
-  when: z.string(),
-  at: maybe(z.string()).describe("The same moment, as a timestamp."),
-  text: z.string(),
-  canDelete: z.boolean(),
-};
-
 export const CommentsField = named(
   "CommentsField",
   z.object({
@@ -27,6 +15,20 @@ export const CommentsField = named(
   }),
 );
 export type CommentsField = z.output<typeof CommentsField>;
+
+const message = {
+  id: z.string(),
+  by: z.string(),
+  author: maybe(z.string()).describe(
+    "Who that is, as stored (a user's id, or `agent:…`), for a picture.",
+  ),
+  when: z.string(),
+  at: maybe(z.string()).describe("The same moment, as a timestamp."),
+  text: z.string(),
+  canEdit: z.boolean().describe("`editComment`."),
+  edit: maybe(CommentsField).describe("While its text is being changed: in place of the text."),
+  canDelete: z.boolean(),
+};
 
 export const CommentsThread = named(
   "CommentsThread",
@@ -75,6 +77,10 @@ export const CommentsAction = named(
     act("toggleResolved", {}),
     act("typeComment", { ...field, text: z.string() }),
     act("sendComment", { ...field }),
+    act("editComment", { comment: z.string().describe("A thread, or a reply.") }),
+    act("typeEdit", { comment: z.string(), text: z.string() }),
+    act("saveEdit", { comment: z.string() }),
+    act("cancelEdit", { comment: z.string() }),
     act("resolveThread", { thread: z.string() }),
     act("deleteComment", { comment: z.string().describe("A thread, or a reply.") }),
     // From the toast that offered it, which can outlast the sheet.

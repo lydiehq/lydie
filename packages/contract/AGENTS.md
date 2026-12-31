@@ -49,7 +49,7 @@ defineOperation({ id, summary, description?, input, output, scopes, destructive,
   undo?: "inverse" | { none: string },   // required for registry operations (parity test)
   composite?: boolean,                     // runs other ops via ctx.exec; only those are logged
   emits?, rest?, mcp?, cli?, ui?, internal?,
-  secrets?: string[] }): OperationDef<Id, I, O, "mutation">   // top-level input keys; see Rules
+  secrets?: string[], recorded?: string[] /* only a replay or an undo gives these: not in MCP or the CLI */ }): OperationDef<Id, I, O, "mutation">   // top-level input keys; see Rules
 defineQuery({ id, summary, description?, input, output, scopes, rest?, mcp?, cli?, internal? })
   : OperationDef<Id, I, O, "query">       // readOnly, idempotent, undo null, never logged
 mcp: { name, title, outputSchema?, destructive?, openWorld? } | { none: reason }   // McpToolSpec | McpNone
@@ -145,7 +145,8 @@ InverseStep { op, input }, HistoryEntry, HistorySession, Warning, BodyEdit
 //   DocumentGrantRow, DocumentAccess, AccessLevelValue, ACCESS_LEVELS
 
 // Errors: { error: { code, message, hint?, details? } }
-ErrorCode, ErrorEnvelope, LydieError(code, message, { hint?, details? }), isLydieError
+ErrorCode, ErrorEnvelope, LydieError(code, message, { hint?, details? }), isLydieError,
+isStorageFull(error), plainStorageError(error) // the device is full: said so a person can act on it
 
 // Versioning and the operation log
 LYDIE_VERSION ("2026-11-12"), LYDIE_VERSION_HEADER, versionChanges, VersionChange,
@@ -351,6 +352,12 @@ rowId }` → `{ changed, created }` (composite; REST `POST /database-rows/{rowId
   `database.changeSchema` and `database.changeViews` (both return a `DatabaseOutline`).
 - `mcp.outputSchema?: boolean`: output schemas are opt-in. Set it only where an agent needs to know
   the shape of the result.
+- `mcp.answer?: { schema, of }`: what an agent gets of the output, where most of it is what only an app
+  needs. `get_database` and `create_database` answer without audit fields, sort keys and settings that
+  are not set (LYD-371); REST, the SDK and the CLI keep the whole definition.
+- `mcp.rowInput?: string`: an input naming a document that may also be a row's unique id ("LYD-12", LYD-369;
+  `fetch_doc`, `update_doc`). The dispatcher finds the row with `doc.search`, whose hit for it has
+  `UNIQUE_ID_SCORE` in every store; an id several rows have is refused with their ids.
 - Hints (LYD-447): `destructiveHint` is the operation's `destructive` unless `mcp.destructive`
   says otherwise, and `openWorldHint` is `mcp.openWorld ?? false`. The directories count
   overwriting, taking access away and sending outside the workspace as destructive even when Lydie
@@ -395,7 +402,8 @@ The published spec is developers.lydie.co/folder-format, checked against the exa
 
 The one writer of the local folder layout, shared by the file bridge and every export
 (`planFolder` and `frontmatterBlock` are in `@lydie/contract/files`; the rest in the main entry):
-`planFolder({ workspaceId, documents, databases, attachments, attachmentsFolder?, attachmentPath? })` → `{ entries,
+`planFolder({ workspaceId, documents, databases, attachments, attachmentsFolder?,
+attachmentPath?, hasNote?, settings? })` (the last three for a workspace that is a folder already) → `{ entries,
 keyOf(id), attachmentLink(documentId, link), databaseLink(link), meta(written?) }`. Entries are notes (`<key>.md`, `head` = frontmatter with `id:`; a
 database's own note is `optional`), `.base` files, attachments (once per SHA-256) and empty database
 folders; `meta()` gives `.lydie/workspace.json`, `ids.json`, `order.json` and `attachments.json`.

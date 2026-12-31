@@ -115,6 +115,8 @@
      "when": "2 h",
      "at": "2027-01-05T10:00:00Z",
      "text": "Which day?",
+     "canEdit": false,
+     "edit": null,
      "canDelete": false,
      "open": false,
      "passage": null,
@@ -172,6 +174,8 @@
         "when": "1 h",
         "at": "2027-01-05T11:00:00Z",
         "text": "Friday",
+        "canEdit": true,
+        "edit": null,
         "canDelete": true
        }
       ]
@@ -310,6 +314,8 @@
         "when": "now",
         "at": "2027-01-05T12:00:00.000Z",
         "text": "Or Monday",
+        "canEdit": true,
+        "edit": null,
         "canDelete": true
        }
       ]
@@ -398,6 +404,8 @@
         "when": "1 h",
         "at": "2027-01-05T11:00:00Z",
         "text": "Friday",
+        "canEdit": true,
+        "edit": null,
         "canDelete": true
        }
       ]
@@ -481,6 +489,8 @@
         "when": "2 h",
         "at": "2027-01-05T10:00:00Z",
         "text": "Which day?",
+        "canEdit": false,
+        "edit": null,
         "canDelete": true,
         "open": true,
         "passage": null,
@@ -493,6 +503,8 @@
           "when": "1 h",
           "at": "2027-01-05T11:00:00Z",
           "text": "Friday",
+          "canEdit": true,
+          "edit": null,
           "canDelete": true
          },
          {
@@ -502,6 +514,8 @@
           "when": "now",
           "at": "2027-01-05T12:00:00.000Z",
           "text": "Or Monday",
+          "canEdit": true,
+          "edit": null,
           "canDelete": true
          }
         ],

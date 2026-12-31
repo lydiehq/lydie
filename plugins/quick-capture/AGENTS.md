@@ -26,7 +26,7 @@ Mod+Shift+I opens a small box that sends what is written to one of three places 
 - **A new page** (`doc.create`): the first line with text is the title, the rest the body (`splitPage`); at the top level or under a page that is picked.
 - **The end of a page** that is picked (`doc.updateBody` with an `append` edit).
 
-The mode and each mode's destination are remembered per device (storage keys `mode`, `parent`, `appendTo`); a remembered page that is gone is no destination. `DestinationPicker.tsx` replaces the text while a page is picked; Escape there goes back to the text.
+The mode and each mode's destination are remembered per device (storage keys `mode`, `parent`, `appendTo`); a remembered page that is gone is no destination. `PagePicker` (plugin API) replaces the text while a page is picked; Escape there goes back to the text.
 
 The box is the page editor at the size of a note (`CaptureEditor.tsx`): text styles, lists, to-dos, headings and links as typed or pasted, plus what plugins add to any editor (`EditorContributions.anywhere`: `@` mentions). No `/` menu, block handles or link popovers. What is sent is its Markdown (`app.editor.toMarkdown`), so the operations are the same as before.
 

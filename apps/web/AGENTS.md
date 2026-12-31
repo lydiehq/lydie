@@ -93,6 +93,9 @@ composition root.
   into its folder (`FolderMoveError`), shows `src/StorageRecovery.tsx`: notes are still there,
   "Save a copy" downloads the raw database (and its journal, if a write was unfinished) through
   `readWebDatabaseFiles`, then Reload. There is no reset.
+- The browser asks before a hosted tab closes only while a page's text is neither stored nor sent
+  (`CollabDocState.isUnsafe`, `src/leave-prompt.ts`). Not in Electron, which would keep its window
+  open without asking anything.
 - `platform.downloads` (`src/downloads.ts`, LYD-376): with the File System Access API (Chromium)
   a hosted export or backup is saved by picking the file (`showSaveFilePicker`) and piping the
   fetched link into it, so the app shows progress and nothing is held in memory; a failed fetch

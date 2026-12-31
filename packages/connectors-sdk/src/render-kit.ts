@@ -9,7 +9,7 @@ import {
 } from "@lydie/markdown";
 import YAML from "yaml";
 
-import { renderMarkdown, type RenderOptions } from "./html";
+import { renderMarkdown, type RenderOptions, targetName } from "./html";
 import type { RenderHelpers, SourceDocument } from "./types";
 
 // Shared rendering for connectors: Lydie Markdown → Markdown for static sites (as small splices
@@ -92,7 +92,7 @@ const FILE_EXTENSION = /\.[a-z0-9]{1,8}$/i;
 export { attachmentIdIn };
 
 export function looksLikeFile(ref: string): boolean {
-  return FILE_EXTENSION.test(ref) && !/\.md$/i.test(ref);
+  return FILE_EXTENSION.test(ref) && !/\.(md|base)$/i.test(ref);
 }
 
 // Link targets in a body that may be attachments (images, file embeds, links to files).
@@ -123,9 +123,11 @@ function anchor(heading: string | null): string {
   return heading ? `#${slugify(heading)}` : "";
 }
 
-function wikiLabel(link: LinkRef): string {
+function wikiLabel(link: LinkRef, options: MarkdownOptions): string | null {
   if (link.alias) return link.alias;
-  const base = link.target.split("/").pop()!.replace(/\.md$/i, "");
+  const name = targetName(link.target, options.titleOf);
+  if (name === null && link.kind === "embed") return null;
+  const base = (name ?? link.target).split("/").pop()!.replace(/\.md$/i, "");
   return link.heading ? `${base} > ${link.heading}` : base;
 }
 
@@ -294,7 +296,8 @@ function rewriteLink(link: LinkRef, source: string, options: MarkdownOptions): s
   }
   // Wiki links and note embeds.
   const url = link.target ? options.resolveLink(link.target) : null;
-  const label = wikiLabel(link);
+  const label = wikiLabel(link, options);
+  if (label === null) return "";
   if (!link.target && link.heading) return `[${escapeLinkText(label)}](${anchor(link.heading)})`;
   if (!url) return escapeLinkText(label);
   return `[${escapeLinkText(label)}](${url}${anchor(link.heading)})`;
@@ -417,6 +420,7 @@ export type HtmlOptions = RenderHelpers & Pick<RenderOptions, "wrapBlock" | "mat
 export function toHtml(markdown: string, options: HtmlOptions): string {
   return renderMarkdown(markdown, {
     resolveLink: (target) => options.resolveLink(target),
+    titleOf: (id) => options.titleOf?.(id) ?? null,
     // A web address is the author's (an image already on the site), not an attachment.
     resolveAsset: (src) =>
       attachmentIdIn(src) || (!isWebTarget(src) && looksLikeFile(src))

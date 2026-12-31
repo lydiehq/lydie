@@ -48,15 +48,21 @@ final class Replay: ScreenSource {
 
     // MARK: Where the screen comes from
 
-    private var receive: (@Sendable (String) -> Void)?
+    // The newest of the screen's own: a menu in the bar can be shown, hidden and shown again as the app starts, and
+    // connects each time.
+    private let listener = Listener()
+    private var connections = 0
+    private var isOpen = false
     private var settle: () async -> Void = {}
     private let heard = Heard()
     private let said = Heard()
 
-    // Only the recording's own: a row's menu or a sheet over it has nobody to talk to.
+    // Only the recording's own: a sheet over it has nobody to talk to.
     func connect(name: String, open _: JSONValue, receive: @escaping @Sendable (String) -> Void) -> Connection {
-        guard name == self.name, self.receive == nil else { return Connection(send: { _ in }, close: {}) }
-        self.receive = receive
+        guard name == self.name else { return Connection(send: { _ in }, close: {}) }
+        listener.receive = receive
+        connections += 1
+        if isOpen { sayAll() }
         let (core, said) = (core, said)
         return Connection(
             send: { message in
@@ -67,19 +73,23 @@ final class Replay: ScreenSource {
     }
     func opened(_ name: String, settle: @escaping () async -> Void) { if name == self.name { self.settle = settle } }
 
+    private func sayAll() { core.send("replayTell", #"{"message":"{\"type\":\"resync\"}"}"#) }
+
     func start() async throws {
-        while receive == nil { try await Task.sleep(for: .milliseconds(5)) }
-        let (receive, heard) = (receive!, heard)
+        while connections == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        let (listener, heard) = (listener, heard)
         core.listen("screen 0") { text in
             if let value = try? JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)), case .string("effect")? = value["type"] {
                 heard.add(value["effect"] ?? .null)
             }
-            receive(text)
+            listener.receive?(text)
         }
         var script = recording
         script["steps"] = nil
         script["start"] = nil
         try await call("replayOpen", ["script": .object(script)])
+        isOpen = true
+        if connections > 1 { sayAll() }
         while true {
             let file = folder.appendingPathComponent("ask-\(asked).json")
             guard let data = try? Data(contentsOf: file), let ask = try? JSONDecoder().decode(Ask.self, from: data) else {
@@ -154,6 +164,16 @@ final class Replay: ScreenSource {
             for row in a { if let id = row.key, let other = known[id] { compare(row, other, path + [id], &wrong) } }
         default: wrong.append("\(path.joined(separator: "/")): want \(want.text.prefix(300)) have \(have.text.prefix(300))")
         }
+    }
+}
+
+// Set on the main thread, and called on the core's.
+private final class Listener: @unchecked Sendable {
+    private let lock = NSLock()
+    private var held: (@Sendable (String) -> Void)?
+    var receive: (@Sendable (String) -> Void)? {
+        get { lock.withLock { held } }
+        set { lock.withLock { held = newValue } }
     }
 }
 

@@ -11,8 +11,8 @@ Licence: AGPL-3.0-only.
 
 `@lydie/contract` (pure helpers such as `gettingStartedId`), `@lydie/store`, `@lydie/sdk`.
 `client/scripts/check-boundaries.ts` is authoritative and runs in CI.
-Contract, runtime and platform types are restated structurally in `src/types.ts`; the runtime is
-built by the app and injected (`createRuntime` option).
+Runtime and platform types are restated structurally in `src/types.ts`; the runtime is built by the
+app and injected (`createRuntime` option). Tests use the real one (`test/store.ts`, `simulation/`).
 
 ## Rules
 
@@ -135,6 +135,9 @@ SyncStatus { state: signed-out|auth-expired|offline|connecting|syncing|synced|er
   awaitingFirstSync /* signed in, not "error", and no full sync since the engine was created
     (PowerSync's lastSyncedAt is older): the window's data may not be here yet */ }
 toBackendStatus(status) -> plugin-api BackendStatus shape; deriveStatus(facts)
+withPageText(status, collab.hasUnsentText, toSyncing)   // "syncing" for "synced" while an open page has
+  // text the server lacks. The hosted parts' `status`, `sync.status` and `backendStatus` say so already;
+  // the desktop's renderer adds it to what main sends (`sayUnsentText`, apps/web/src/desktop.ts)
 createConnector({ api, uploader, oplog, mutex? }) -> PowerSyncBackendConnector & { drain() }
 createUploader({ api, oplog, batchSize? (≤500), batchBytes? (MAX_BATCH_BYTES, 4 MB of entry JSON;
   a larger entry goes alone), onRejected?, onWarnings?, onResults?, retries?, backoff? })
@@ -160,7 +163,7 @@ createCollab({ api | token, persistence, url?, user?, reconnect?, compactEvery?,
   // (the server has it); so pages created offline or a moment ago are never refused or lost
   // providers use Hocuspocus' sessionAwareness (each one its own session on the server), so a
   // document closed and opened again at once never reaches the closing connection
-  // { open(docId): CollabDocument, warm(docId, holdMs?), status, setUser(user), pushPending(timeoutMs?),
+  // { open(docId): CollabDocument, warm(docId, holdMs?), status, hasUnsentText, setUser(user), pushPending(timeoutMs?),
   //   forgetUnreadable(readable), discard(docId), flush(), wake(), close() }
   // flush: stores what waits in memory now, for an app without a `lifecycle` (the phone, going
   // to the background). wake: reconnects at once after the app was suspended, also over a socket

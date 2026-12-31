@@ -102,11 +102,11 @@ export function rememberWorkspaceNames(
 
 // The id of a hosted workspace the signed-in user can open, from what a URL calls it (its slug or
 // its id). One this browser has listed for them before is taken at its word, so a reload works
-// offline; a new one (a link someone sent) is looked up.
+// offline; a new one (a link someone sent) is looked up: undefined when it could not be.
 export async function resolveWorkspace(
   session: Pick<Session, "user" | "workspaces">,
   ref: string,
-): Promise<string | null> {
+): Promise<string | null | undefined> {
   const userId = session.user()?.id ?? "";
   if (localStorage.getItem(OWNER_KEY) !== userId) {
     localStorage.removeItem(NAMES_KEY);
@@ -120,7 +120,7 @@ export async function resolveWorkspace(
     rememberWorkspaceNames(list);
     return list.find((w) => w.id === ref || w.slug === ref)?.id ?? null;
   } catch {
-    return null;
+    return undefined;
   }
 }
 
@@ -516,6 +516,7 @@ export function collabApi(collab: Collab, user: { name: string; color: string })
         hasBody: () => doc.hasBody(),
         body: doc.body,
         hasText: { get: doc.hasText.get, subscribe: (l) => doc.hasText.subscribe(() => l()) },
+        text: () => doc.text(),
         release: () => doc.release(),
       };
     },

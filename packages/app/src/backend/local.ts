@@ -1,4 +1,4 @@
-import { cutText, isLydieError, LydieError } from "@lydie/contract";
+import { cutText, isLydieError, LydieError, plainStorageError } from "@lydie/contract";
 import type {
   Attachment,
   DatabaseDefinition,
@@ -31,7 +31,9 @@ import { liveView, viewItems } from "./databases.ts";
 import type { PropertyIndex } from "./databases.ts";
 import { createLiveRegistry, liveKey, stabilize } from "./live-registry.ts";
 import {
+  createOverlays,
   OPTIMISTIC_OPS,
+  overlaySource,
   patcherFor,
   pendingHistory,
   recordedLabel,
@@ -237,26 +239,15 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
   const offEvents = options.events?.subscribe(signalChange);
   const blobCollection = collectReleasedBlobs(options, info.mode);
 
-  // Optimistic paint: renames and moves patch the cached results of the live queries that show
-  // them before the database round trip (a worker hop and a re-query on the web); the store's
-  // emission then replaces the patch. On failure the last real state comes back.
-  const optimists = new Set<(op: string, input: unknown) => (() => void) | null>();
+  // Optimistic paint (see optimistic.ts): the live queries show a change before the database round
+  // trip (a worker hop and a re-query on the web).
+  const overlays = createOverlays({ inProcess: true });
   // Operations not yet committed. Undo waits for them: the UI already shows their result, so a
   // quick Cmd+Z means "undo that", not the step before it.
   const inflight = new Set<Promise<void>>();
   const history = pendingHistory(runtime.history);
   const settled = async () => {
     while (inflight.size > 0) await Promise.all([...inflight]);
-  };
-  const optimistic = (op: string, input: unknown) => {
-    const undo: (() => void)[] = [];
-    for (const patch of optimists) {
-      const revert = patch(op, input);
-      if (revert) undo.push(revert);
-    }
-    return () => {
-      for (const revert of undo) revert();
-    };
   };
 
   const execute = async (id: string, input: unknown, opOptions?: OperationOptions) => {
@@ -267,7 +258,7 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
     if (id === "doc.create" && input && typeof input === "object" && !("id" in input)) {
       input = { ...input, id: uuid() };
     }
-    const revert = OPTIMISTIC_OPS.has(id) ? optimistic(id, input) : null;
+    const settleOverlay = OPTIMISTIC_OPS.has(id) ? overlays.begin(id, input) : null;
     const recorded = recordedLabel(id, opOptions);
     const endPending = recorded ? history.begin(opOptions?.scope ?? "default", recorded) : null;
     let result: unknown;
@@ -280,8 +271,9 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
         input as never,
         toExecuteOptions(opOptions),
       );
+      settleOverlay?.(true);
     } catch (error) {
-      revert?.();
+      settleOverlay?.(false);
       throw error;
     } finally {
       inflight.delete(running);
@@ -292,18 +284,15 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
     return result;
   };
 
-  const storeSource =
-    <T>(
-      query: StoreQuery<T> | (() => LiveQuery<T>),
-      patcher?: Patcher<T>,
-      watch?: { throttleMs?: number },
-    ): LiveSource<T> =>
-    (emit) => {
+  const storeSource = <T>(
+    query: StoreQuery<T> | (() => LiveQuery<T>),
+    patcher?: Patcher<T>,
+    watch?: { throttleMs?: number },
+  ): LiveSource<T> => {
+    const source: LiveSource<T> = (emit) => {
       const live = typeof query === "function" ? query() : store.live(query, watch);
       // The store hands out a new state object per emission even when nothing changed.
       let last: LiveState<T> | null = null;
-      // Optimistic patches stack on what is shown (an earlier one may not have committed yet).
-      let shown: LiveState<T> | null = null;
       const off = live.subscribe(() => {
         const next = live.state as LiveState<T>;
         if (
@@ -315,34 +304,15 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
           return;
         }
         last = next;
-        shown = null;
         emit(next);
       });
-      const optimist = patcher
-        ? (op: string, input: unknown) => {
-            const base = shown ?? last;
-            if (!last || !base || base.isLoading) return null;
-            const data = patcher(base.data, op, input);
-            if (!data) return null;
-            const real = last;
-            const patched = { ...base, data };
-            shown = patched;
-            emit(patched);
-            return () => {
-              if (shown === patched && last === real) {
-                shown = null;
-                emit({ ...real });
-              }
-            };
-          }
-        : null;
-      if (optimist) optimists.add(optimist);
       return () => {
-        if (optimist) optimists.delete(optimist);
         off();
         void live.close();
       };
     };
+    return patcher ? overlaySource(source, patcher, overlays) : source;
+  };
 
   // The trash is a contract query, not a store query: run it and re-run it when something goes
   // into it, comes out, or an item in it changes (not after every save).
@@ -577,12 +547,14 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
       undo: async (scope) => {
         await settled();
         const done = await runtime.history.undo(scope);
+        overlays.dropSettled();
         if (!options.events) signalChange();
         return done;
       },
       redo: async (scope) => {
         await settled();
         const done = await runtime.history.redo(scope);
+        overlays.dropSettled();
         if (!options.events) signalChange();
         return done;
       },
@@ -608,7 +580,11 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
     attachments: {
       async add(input, opOptions) {
         if (!options.blob) throw new LydieError("internal", "Attachments are not available here");
-        return addAttachment(runtime, options.blob, input, toExecuteOptions(opOptions));
+        try {
+          return await addAttachment(runtime, options.blob, input, toExecuteOptions(opOptions));
+        } catch (error) {
+          throw plainStorageError(error);
+        }
       },
       async url(id) {
         const found = await backend.readAttachment(id);

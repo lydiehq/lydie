@@ -24,6 +24,8 @@ const MARKER_HEIGHT = 24;
 const LIFT = 10;
 // The room on the page's right, set on the doc view's scroll container (`--doc-margin`).
 const RESERVE_VAR = "--doc-margin";
+// There, the room comes and goes smoothly.
+const MOVES = "data-margin-moves";
 
 export type MarginItem = {
   thread: CommentsThread;
@@ -35,6 +37,8 @@ export type MarginItem = {
 type Props = {
   editor: Editor;
   items: readonly MarginItem[];
+  // Whether `items` are the page's: none before they were read.
+  isRead: boolean;
   // The open card.
   active: string | null;
   // A comment being written (on the page, or on the passage the editor holds as the draft's),
@@ -66,7 +70,7 @@ function rectOf(editor: Editor, range: Range): DOMRect | null {
   return new DOMRect(start.left, start.top, 1, Math.max(1, end.bottom - start.top));
 }
 
-export function Margin({ editor, items, active, draft, open, dispatch }: Props) {
+export function Margin({ editor, items, isRead, active, draft, open, dispatch }: Props) {
   const members = usePeople();
   const root = editor.view.dom.closest<HTMLElement>("[data-lydie-editor]");
   const page = editor.view.dom.closest<HTMLElement>("[data-scroll-root]");
@@ -110,6 +114,19 @@ export function Margin({ editor, items, active, draft, open, dispatch }: Props) 
     },
     [page],
   );
+
+  const isPlaced = isRead && geometry !== null;
+  useEffect(() => {
+    if (!page || !isPlaced) return;
+    // The frame after the one with the room in it.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => page.setAttribute(MOVES, ""));
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      page.removeAttribute(MOVES);
+    };
+  }, [page, isPlaced]);
 
   // Each card level with its passage, none overlapping; the open one exactly so. Written to the
   // DOM directly: it runs on every edit and resize, and only moves boxes.
@@ -177,13 +194,16 @@ export function Margin({ editor, items, active, draft, open, dispatch }: Props) 
     };
   }, [editor]);
 
-  const register = (id: string) => (el: HTMLElement | null) => {
-    const previous = boxes.current.get(id);
-    if (previous && previous !== el) resized.current?.unobserve(previous);
-    if (el) {
-      boxes.current.set(id, el);
-      resized.current?.observe(el);
-    } else boxes.current.delete(id);
+  // The ref of a card, a marker or the draft, which names itself in `data-box`.
+  const register = (el: HTMLElement | null) => {
+    if (!el) return;
+    const id = el.dataset.box!;
+    boxes.current.set(id, el);
+    resized.current?.observe(el);
+    return () => {
+      resized.current?.unobserve(el);
+      if (boxes.current.get(id) === el) boxes.current.delete(id);
+    };
   };
 
   // Narrow pages: the open card and a new one float under their passage (a thread on the page
@@ -227,7 +247,7 @@ export function Margin({ editor, items, active, draft, open, dispatch }: Props) 
             {items.map(({ thread, resolved }) => {
               const label = `Comment by ${thread.by}`;
               return (
-                <div key={thread.id} ref={register(thread.id)} className={box}>
+                <div key={thread.id} ref={register} data-box={thread.id} className={box}>
                   <WithTooltip label={label} placement="left">
                     <button
                       type="button"
@@ -290,7 +310,8 @@ export function Margin({ editor, items, active, draft, open, dispatch }: Props) 
         {draft && (
           <section
             key={`draft-${draft.key}`}
-            ref={register("draft")}
+            ref={register}
+            data-box="draft"
             aria-label="New comment"
             className={`${box} rounded-xl bg-elevated p-3 shadow-popover`}
           >
@@ -302,7 +323,8 @@ export function Margin({ editor, items, active, draft, open, dispatch }: Props) 
           return (
             <div
               key={thread.id}
-              ref={register(thread.id)}
+              ref={register}
+              data-box={thread.id}
               onClick={() => {
                 if (!isOpen) open(thread.id);
               }}

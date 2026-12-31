@@ -6,6 +6,8 @@ import type { KeyValueStorage } from "./types.ts";
 
 const SIGNED_OUT_KEY = "lydie.signed-out-users";
 const DELETED_KEY = "lydie.deleted-users";
+// The account this device was last used with.
+const HERE_KEY = "lydie.account-here";
 
 // Accounts signed out on this device whose local copy (database, cached page bodies) is still to
 // be removed. Removing waits for a moment nothing has the copy open, so it is a list kept until
@@ -79,11 +81,19 @@ export type ForgetSignedOutOptions = {
 
 // Removes the local copy of every account signed out here. A copy with changes the server does not
 // have is kept for that account's next sign-in (as after an expired session), not discarded,
-// unless the account was deleted.
+// unless the account was deleted. An account that another one took the place of without signing out
+// (its session had ended) counts as signed out.
 export async function forgetSignedOutUsers(
   options: ForgetSignedOutOptions,
 ): Promise<{ removed: string[]; kept: string[] }> {
   const list = createSignedOutUsers(options.kv);
+  if (options.currentUserId) {
+    const before = await options.kv.get(HERE_KEY);
+    if (before !== options.currentUserId) {
+      if (before) await list.add(before);
+      await options.kv.set(HERE_KEY, options.currentUserId);
+    }
+  }
   const removed: string[] = [];
   const kept: string[] = [];
   const deleted = new Set(await list.deleted());

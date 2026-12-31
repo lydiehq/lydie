@@ -33,8 +33,8 @@ struct CommentsScreen: View {
     }
 }
 
-// Which field the keyboard writes in: of a comment of its own, or a thread's.
-enum CommentsFocus: Hashable { case new, reply(String) }
+// Which field the keyboard writes in: of a comment of its own, a thread's, or of one that is changed.
+enum CommentsFocus: Hashable { case new, reply(String), edit(String) }
 
 private struct CommentsList: View {
     let state: CommentsState

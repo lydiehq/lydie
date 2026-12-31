@@ -1,0 +1,27 @@
+name: PlumeBench
+options:
+  deploymentTarget: { iOS: "18.0" }
+targets:
+  PlumeBench:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+      - { path: build/resources, buildPhase: resources, type: group }
+    settings:
+      SWIFT_VERSION: "5.0"
+      PRODUCT_BUNDLE_IDENTIFIER: co.lydie.plume.bench
+      DEVELOPMENT_TEAM: 73GQN42S3K
+      CODE_SIGN_STYLE: Automatic
+      GENERATE_INFOPLIST_FILE: YES
+      INFOPLIST_KEY_UILaunchScreen_Generation: YES
+      SWIFT_OBJC_BRIDGING_HEADER: Sources/bench.h
+      LIBRARY_SEARCH_PATHS: $(SRCROOT)/build/$(PLATFORM_NAME)
+      OTHER_LDFLAGS: -lplume_ffi
+      ARCHS: arm64
+      TARGETED_DEVICE_FAMILY: "1"
+schemes:
+  PlumeBench:
+    build: { targets: { PlumeBench: all } }
+    # Measured as it would ship, and without the debugger.
+    run: { config: Release, debugEnabled: false }

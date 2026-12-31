@@ -100,6 +100,13 @@ export const comments: Reading<CommentsState, CommentsAction, CommentsEffect> = 
         hand,
         all.find((thread) => thread.id === id)!,
       );
+    const messageOf = (comment: string) => {
+      const thread = all.find(
+        ({ id, replies }) => id === comment || replies.some((reply) => reply.id === comment),
+      )!;
+      return { thread, said: [thread, ...thread.replies].find(({ id }) => id === comment)! };
+    };
+    const edited = (card: Locator) => card.getByRole("textbox", { name: "Edit comment" });
     switch (action.type) {
       case "openThread":
         await hand.press(card(action.thread));
@@ -123,17 +130,35 @@ export const comments: Reading<CommentsState, CommentsAction, CommentsEffect> = 
         await hand.press(button, !field.canSend);
         return;
       }
+      case "editComment": {
+        const { thread, said } = messageOf(action.comment);
+        const button = message(card(thread.id), hand, said.text).getByRole("button", {
+          name: "Edit",
+        });
+        if (said.canEdit) return hand.press(button);
+        hand.compared++;
+        if ((await button.count()) > 0) hand.note(`“${said.text}” can be edited`);
+        return;
+      }
+      case "typeEdit":
+        await edited(card(messageOf(action.comment).thread.id)).fill(action.text);
+        return;
+      case "saveEdit":
+      case "cancelEdit": {
+        const { thread, said } = messageOf(action.comment);
+        const isSave = action.type === "saveEdit";
+        const name = isSave ? said.edit!.button : "Cancel";
+        const button = card(thread.id).getByRole("button", { name, exact: true });
+        await hand.press(button, isSave && !said.edit!.canSend);
+        return;
+      }
       case "resolveThread": {
         const thread = all.find(({ id }) => id === action.thread)!;
         await hand.press(card(action.thread).getByRole("button", { name: thread.resolve! }));
         return;
       }
       case "deleteComment": {
-        const thread = all.find(
-          ({ id, replies }) =>
-            id === action.comment || replies.some((reply) => reply.id === action.comment),
-        )!;
-        const said = [thread, ...thread.replies].find(({ id }) => id === action.comment)!;
+        const { thread, said } = messageOf(action.comment);
         const button = message(card(thread.id), hand, said.text).getByRole("button", {
           name: "Delete",
         });
@@ -176,39 +201,49 @@ export const comments: Reading<CommentsState, CommentsAction, CommentsEffect> = 
         buttons: [...card.querySelectorAll("button")].map(
           (each) => each.getAttribute("aria-label") ?? each.textContent,
         ),
-        field: card.querySelector("textarea")?.value ?? null,
+        fields: [...card.querySelectorAll("textarea")].map(({ value }) => value),
       })),
     );
     const isResolved = (thread: CommentsThread) =>
       Boolean(state.resolved?.threads.includes(thread));
     seen.same(
       "the threads",
-      said.map(({ text, buttons, field }) => [
+      said.map(({ text, buttons, fields }) => [
         // How a day is written is each platform's own: the web says the year of another one.
         oneLine(text).replace(/(Dec \d+), 2026/, "$1"),
         buttons.filter(Boolean),
-        field,
+        fields,
       ]),
       [...state.threads, ...(state.resolved?.threads ?? [])].map((thread) => {
-        const { passage, passageGone, replies, replyCount, resolve, canDelete, reply } = thread;
+        const { passage, passageGone, replies, replyCount, resolve, reply } = thread;
         const passageShown = passage && (passageGone || isResolved(thread)) ? [passage] : [];
         return [
           oneLine(
             [
               ...passageShown,
               ...(passageGone && !isResolved(thread) ? ["No longer in the page"] : []),
-              ...[thread, ...replies].flatMap(({ by, when, text }) => [by, when, text]),
+              ...[thread, ...replies].flatMap(({ by, when, text, edit }) => [
+                by,
+                when,
+                ...(edit ? ["Cancel", edit.button] : [text]),
+              ]),
               ...(replyCount ? [replyCount] : []),
               ...(reply?.text.trim() ? ["Cancel", reply.button] : []),
             ].join(" "),
           ),
           [
             ...(resolve ? [resolve] : []),
-            ...(canDelete ? ["Delete"] : []),
-            ...replies.flatMap((each) => (each.canDelete ? ["Delete"] : [])),
+            ...[thread, ...replies].flatMap(({ canEdit, edit, canDelete }) => [
+              ...(canEdit ? ["Edit"] : []),
+              ...(canDelete ? ["Delete"] : []),
+              ...(edit ? ["Cancel", edit.button] : []),
+            ]),
             ...(reply?.text.trim() ? ["Cancel", reply.button] : []),
           ],
-          reply ? reply.text : null,
+          [
+            ...[thread, ...replies].flatMap(({ edit }) => edit?.text ?? []),
+            ...(reply ? [reply.text] : []),
+          ],
         ];
       }),
     );

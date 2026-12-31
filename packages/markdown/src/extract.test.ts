@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { assignBlockId, extract, rewriteLinks } from "./extract";
+import { parse, serialize } from "./index";
 
 const note = `---
 tags: [project, "area/work"]
@@ -88,6 +89,33 @@ describe("extract", () => {
     ["| a |\n| --- |\n| #cell `#x` |\n", ["cell"]],
   ])("tags are not looked for in code, nor where the # is escaped: %j", (source, tags) => {
     expect(extract(source).tags).toEqual(tags as string[]);
+  });
+
+  test.each([
+    ["#food (#love) #1 a#b c # d\n", "\\#food (\\#love) #1 a#b c # d\n"],
+    ["- **#bold** *x* #em\n", "- **\\#bold** *x* \\#em\n"],
+    ["Set `#fff` to #color/red.\n", "Set `#fff` to \\#color/red.\n"],
+    ["| a |\n| --- |\n| #cell |\n", "| a |\n| --- |\n| \\#cell |\n"],
+  ])("plainTags writes %j so that no word is a tag", (source, written) => {
+    const out = serialize(parse(source).doc, null, { plainTags: true });
+    expect(out).toBe(written);
+    expect(extract(out).tags).toEqual([]);
+    expect(parse(out).doc.eq(parse(source).doc)).toBe(true);
+  });
+
+  test.each([
+    [
+      "See [[Expenses.base#Kitchen]] and [[Plan|the plan]].\n",
+      "See Expenses > Kitchen and the plan.",
+    ],
+    ["Ask [Ada](https://example.com/ada) about `code()`.\n", "Ask Ada about code()."],
+    ["![[Expenses.base#Kitchen]]\n\n![[pic.png|300]]\n\nEnd\n", "Expenses > Kitchen\nEnd"],
+    ["[[01973200-0000-7000-8000-00000000000a]] and\n", " and"],
+    ["| A | B |\n| --- | --- |\n| [[C]] | **d** |\n", "A\nB\nC\nd"],
+    ["> [!note] Title\n> ## Inside\n>\n> - one\n", "Title\nInside\none"],
+    ["```js\nlet a;\n```\n\n$x^2$ ^id\n", "let a;\nx^2"],
+  ])("the words of %j are what its reader sees", (source, words) => {
+    expect(extract(source).words).toBe(words);
   });
 
   test("rewriteLinks touches only target bytes", () => {

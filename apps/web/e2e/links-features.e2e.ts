@@ -1148,6 +1148,36 @@ describe("the button above the title", () => {
   });
 });
 
+describe("templates", () => {
+  test("a template goes under the page that is chosen, in one step", async () => {
+    await note("Library", "Books and films");
+    await page.evaluate(() =>
+      (window as any).__lydie.host.app.overlays.open("templates.install", { slug: "reading-list" }),
+    );
+    const dialog = page.getByRole("dialog", { name: "Add Reading list" });
+    await dialog.getByRole("button", { name: "Choose another place" }).click();
+    await dialog.getByRole("searchbox", { name: "Put it in" }).fill("libr");
+    await dialog.getByRole("option", { name: "Library" }).click();
+    await dialog.getByText("It goes in Library").waitFor();
+    await shot("template-place");
+    await dialog.getByRole("button", { name: "Add", exact: true }).click();
+    await dialog.waitFor({ state: "detached" });
+    const inside = () =>
+      page.evaluate(async () => {
+        const { backend } = (window as any).__lydie.host;
+        const { workspaceId } = backend.info;
+        const top = await backend.query("doc.children", { workspaceId, parentId: null });
+        const { id } = top.find((d: { title: string }) => d.title === "Library");
+        const pages = await backend.query("doc.children", { workspaceId, parentId: id });
+        return pages.map((d: { title: string }) => d.title) as string[];
+      });
+    expect(await inside()).toEqual(["Reading list"]);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press(`${MOD}+z`);
+    await until(async () => (await inside()).length === 0, 3000, "undone");
+  });
+});
+
 describe("page icons and quick capture", () => {
   test("an icon set on a page shows in its tab, the switcher and link previews; Mod+Z removes it", async () => {
     await note("Rocket", "Launch plans");

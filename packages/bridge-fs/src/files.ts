@@ -55,6 +55,12 @@ export type VaultFiles = {
     path: VaultPath,
     data: Uint8Array | string,
   ): Promise<{ mtime: number; size: number; id?: string }>;
+  // `write` over a file that is there: null, and nothing written, when it is gone. Looked at last
+  // of all, so a file another program deletes meanwhile is not made again.
+  replace(
+    path: VaultPath,
+    data: Uint8Array | string,
+  ): Promise<{ mtime: number; size: number; id?: string } | null>;
   // Moves a file or folder, creating the destination's parent. Refuses to overwrite (a case-only
   // rename is not an overwrite). false when there is nothing at `from`.
   move(from: VaultPath, to: VaultPath): Promise<boolean>;

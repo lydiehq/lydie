@@ -357,7 +357,8 @@ Parity with Bases (help.obsidian.md/bases/functions, checked Nov 2026; added in 
   collection and was turned back into a page (its database row has `deletedAt`) is left a page.
   An inbox collection whose Type select lacks the captured type (made before that type existed)
   gets the option (`database.addOption`), since `doc.create` adds none; it stays when the capture
-  is undone (`exec`'s `keep`). `attachments` become
+  is undone (`exec`'s `keep`). With an `id` (titled only), a capture whose page exists answers with that page and adds nothing
+  (`madeBefore`, LYD-709). `attachments` become
   `attachment.create` steps on the new page. Its steps run without their own scope check
   (`exec`): the composite's `inbox:write` authorises them. With that scope alone it adds only to the
   page named Inbox, or to a collection set to take the clip (below), and refuses a two-way relation's ids, which would write on the pages named.
@@ -445,7 +446,10 @@ properties) are operations and do go on the stack; typing in a title should pass
   database with the previous values. `exact` skips checks, options and relation syncing.
 - Option renames/deletes, key changes and type conversions rewrite rows through the same path
   (`rewriteRows`), so each is one undo step that restores the exact previous values.
-- `database.query` uses `databases.query` when the backend has it (SQL in @lydie/store) and otherwise
+- The conformance player gives both stores only uuids where Postgres has a uuid (`conformance/strict-ids.ts`,
+  LYD-780): every method of a port says there which of its arguments are ids.
+- `database.query` answers with every row unless `viewId` or `view` narrows it: no saved view applies
+  unasked (LYD-724). It uses `databases.query` when the backend has it (SQL in @lydie/store) and otherwise
   `runView` over `docs.children` (memory ports, and the core until it implements the port).
 - View semantics live in `database/view.ts` (top comment); @lydie/store's SQL must match them
   (`store/src/database.test.ts` runs 126 view cases on both).

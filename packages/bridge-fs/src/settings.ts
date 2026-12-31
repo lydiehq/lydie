@@ -190,6 +190,16 @@ export const DEFAULT_SETTINGS: FolderSettings = {
   versionHistory: "snapshots",
 };
 
+// What differs from the defaults, wherever it was set.
+export function changedSettings(settings: FolderSettings): Partial<FolderSettings> {
+  return Object.fromEntries(
+    Object.entries(settings).filter(
+      ([key, value]) =>
+        JSON.stringify(value) !== JSON.stringify(DEFAULT_SETTINGS[key as keyof FolderSettings]),
+    ),
+  );
+}
+
 // Stored values, then Obsidian's, then the defaults.
 export function effectiveSettings(
   config: WorkspaceConfig,

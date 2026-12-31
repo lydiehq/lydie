@@ -12,6 +12,7 @@ import {
   desktopCollab,
   forgetSignedOutBodies,
   NoWorkspaceError,
+  sayUnsentText,
 } from "./desktop.ts";
 import { collabApi } from "./hosted.ts";
 import { restrictImages } from "./image-policy.ts";
@@ -43,12 +44,13 @@ export async function composeDesktop(
       void collab.pushPending().catch(() => {});
       warmBodies(backend, collab);
     }
+    const said = collab ? await sayUnsentText(backend, account, collab) : { backend, account };
     return {
       platform: injected,
-      backend,
+      backend: said.backend,
       welcomeDocId: takeWelcome(info.scope.workspaceId),
       services: {
-        account,
+        account: said.account,
         about,
         ...(collab && user
           ? {

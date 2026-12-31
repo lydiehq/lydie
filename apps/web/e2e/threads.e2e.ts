@@ -133,6 +133,23 @@ describe("comments", () => {
     await card.getByText("The cloud one.").waitFor();
     await shot("card");
 
+    // Said better, in its place.
+    const reply = card.getByRole("listitem").filter({ hasText: "The cloud one." });
+    await reply.getByRole("button", { name: "Edit" }).click();
+    const edit = card.getByRole("textbox", { name: "Edit comment" });
+    await until(
+      () => edit.evaluate((el) => el === document.activeElement),
+      2000,
+      "the comment that is edited has focus",
+    );
+    await page.keyboard.type(" The **hosted** one.");
+    await shot("edit");
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await card.locator("strong", { hasText: "hosted" }).waitFor();
+    expect(await edit.count()).toBe(0);
+    expect(await card.getByText("The cloud one. The hosted one.").count()).toBe(1);
+    await shot("edited");
+
     // The top bar counts it.
     await page.getByRole("button", { name: "1 open comment" }).waitFor();
     await card.getByRole("button", { name: "Resolve" }).click();
@@ -145,6 +162,42 @@ describe("comments", () => {
     await page.keyboard.press("Escape");
     await card.getByText("Which peer exactly?").waitFor();
     await shot("resolved");
+  });
+
+  test("a page opens with its comments' room, and only a first comment glides", async () => {
+    // Counted in the page itself, from before the app is there.
+    const count = () => {
+      const counted = window as unknown as { glides: number };
+      counted.glides = 0;
+      document.addEventListener("transitionrun", (event) => {
+        const isPage = (event.target as Element).hasAttribute("data-scroll-root");
+        if (isPage && event.propertyName === "padding-right") counted.glides++;
+      });
+    };
+    const glides = () => page.evaluate(() => (window as unknown as { glides: number }).glides);
+    const room = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll("[data-scroll-root]")].some(
+          (root) => Number.parseFloat(getComputedStyle(root).paddingRight) > 0,
+        ),
+      );
+    await page.addInitScript(count);
+    await page.evaluate(count);
+    await createDoc(page, "Plan", "This is a filter on the cloud sync peer.");
+    await select("cloud sync peer");
+    await page.locator("[data-margin-moves]").waitFor();
+    await toolbarComment().click();
+    await (await draftField()).fill("Which one?");
+    await send();
+    await passage().waitFor();
+    await until(room, 5000, "room for the comment");
+    expect(await glides()).toBeGreaterThan(0);
+
+    await page.reload();
+    await passage().waitFor();
+    await until(room, 5000, "room after the reload");
+    await page.locator("[data-margin-moves]").waitFor();
+    expect(await glides()).toBe(0);
   });
 
   test("a comment stays on its passage while the text around and inside it is edited", async () => {

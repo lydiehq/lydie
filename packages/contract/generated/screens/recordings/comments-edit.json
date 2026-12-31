@@ -1,0 +1,387 @@
+{
+ "name": "edit",
+ "about": "what the person said, said better",
+ "screen": "comments",
+ "open": "{\"page\":\"00000000-0000-7000-8000-000000000100\",\"thread\":\"00000000-0000-7000-8000-00000000010a\"}",
+ "context": {
+  "me": "u1",
+  "hosted": true,
+  "names": {
+   "u1": "Ada",
+   "u2": "Ben"
+  }
+ },
+ "seed": [
+  {
+   "operation": "sync",
+   "input": {
+    "table": "teamspaces",
+    "id": "t1",
+    "set": {
+     "workspace_id": "00000000-0000-7000-8000-000000000001",
+     "name": "General",
+     "visibility": "open",
+     "is_default": 1,
+     "created_at": "2027-01-01",
+     "updated_at": "2027-01-01"
+    }
+   }
+  },
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000100",
+    "title": "Plan",
+    "parentId": null
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "documents",
+    "id": "00000000-0000-7000-8000-000000000100",
+    "set": {
+     "teamspace_id": "t1",
+     "private_owner_id": null,
+     "scope_id": "scope-00000000-0000-7000-8000-000000000100"
+    }
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "access_scope_members",
+    "id": "scope-00000000-0000-7000-8000-000000000100",
+    "set": {
+     "workspace_id": "00000000-0000-7000-8000-000000000001",
+     "scope_id": "scope-00000000-0000-7000-8000-000000000100",
+     "level": "comment"
+    }
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "threads",
+    "id": "00000000-0000-7000-8000-00000000010a",
+    "set": {
+     "workspace_id": "00000000-0000-7000-8000-000000000001",
+     "document_id": "00000000-0000-7000-8000-000000000100",
+     "parent_id": null,
+     "kind": "comment",
+     "body": "Which day?",
+     "created_at": "2027-01-05T10:00:00Z",
+     "updated_at": "2027-01-05T10:00:00Z",
+     "created_by": "u2"
+    }
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "threads",
+    "id": "00000000-0000-7000-8000-00000000010c",
+    "set": {
+     "workspace_id": "00000000-0000-7000-8000-000000000001",
+     "document_id": "00000000-0000-7000-8000-000000000100",
+     "parent_id": "00000000-0000-7000-8000-00000000010a",
+     "kind": "comment",
+     "body": "Friday",
+     "created_at": "2027-01-05T11:00:00Z",
+     "updated_at": "2027-01-05T11:00:00Z",
+     "created_by": "u1"
+    }
+   }
+  }
+ ],
+ "version": 1,
+ "start": {
+  "state": {
+   "phase": "ready",
+   "passage": null,
+   "compose": {
+    "label": "Comment on this page",
+    "button": "Comment",
+    "text": "",
+    "canSend": false,
+    "busy": false
+   },
+   "threads": [
+    {
+     "id": "00000000-0000-7000-8000-00000000010a",
+     "by": "Ben",
+     "author": "u2",
+     "when": "2 h",
+     "at": "2027-01-05T10:00:00Z",
+     "text": "Which day?",
+     "canEdit": false,
+     "edit": null,
+     "canDelete": false,
+     "open": true,
+     "passage": null,
+     "passageGone": false,
+     "replies": [
+      {
+       "id": "00000000-0000-7000-8000-00000000010c",
+       "by": "You",
+       "author": "u1",
+       "when": "1 h",
+       "at": "2027-01-05T11:00:00Z",
+       "text": "Friday",
+       "canEdit": true,
+       "edit": null,
+       "canDelete": true
+      }
+     ],
+     "replyCount": null,
+     "reply": {
+      "label": "Reply",
+      "button": "Reply",
+      "text": "",
+      "canSend": false,
+      "busy": false
+     },
+     "resolve": "Resolve"
+    }
+   ],
+   "message": null,
+   "resolved": null
+  },
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "editComment",
+    "comment": "00000000-0000-7000-8000-00000000010a"
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "editComment",
+    "comment": "00000000-0000-7000-8000-00000000010c"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "threads",
+       "00000000-0000-7000-8000-00000000010a",
+       "replies",
+       "00000000-0000-7000-8000-00000000010c",
+       "canEdit"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "threads",
+       "00000000-0000-7000-8000-00000000010a",
+       "replies",
+       "00000000-0000-7000-8000-00000000010c",
+       "edit"
+      ],
+      "value": {
+       "label": "Edit comment",
+       "button": "Save",
+       "text": "Friday",
+       "canSend": true,
+       "busy": false
+      }
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "typeEdit",
+    "comment": "00000000-0000-7000-8000-00000000010c",
+    "text": "Friday noon"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "threads",
+       "00000000-0000-7000-8000-00000000010a",
+       "replies",
+       "00000000-0000-7000-8000-00000000010c",
+       "edit",
+       "text"
+      ],
+      "value": "Friday noon"
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "fail",
+   "what": "writes",
+   "message": "The disk is full",
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "saveEdit",
+    "comment": "00000000-0000-7000-8000-00000000010c"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "toast",
+      "style": "error",
+      "message": "The comment could not be changed",
+      "detail": "The disk is full",
+      "undo": null,
+      "durationMs": 6000,
+      "key": "error The comment could not be changed"
+     }
+    ]
+   }
+  },
+  {
+   "do": "release",
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "saveEdit",
+    "comment": "00000000-0000-7000-8000-00000000010c"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "threads",
+       "00000000-0000-7000-8000-00000000010a",
+       "replies",
+       "00000000-0000-7000-8000-00000000010c",
+       "text"
+      ],
+      "value": "Friday noon"
+     },
+     {
+      "op": "set",
+      "path": [
+       "threads",
+       "00000000-0000-7000-8000-00000000010a",
+       "replies",
+       "00000000-0000-7000-8000-00000000010c",
+       "canEdit"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "threads",
+       "00000000-0000-7000-8000-00000000010a",
+       "replies",
+       "00000000-0000-7000-8000-00000000010c",
+       "edit"
+      ],
+      "value": null
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "editComment",
+    "comment": "00000000-0000-7000-8000-00000000010c"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "threads",
+       "00000000-0000-7000-8000-00000000010a",
+       "replies",
+       "00000000-0000-7000-8000-00000000010c",
+       "canEdit"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "threads",
+       "00000000-0000-7000-8000-00000000010a",
+       "replies",
+       "00000000-0000-7000-8000-00000000010c",
+       "edit"
+      ],
+      "value": {
+       "label": "Edit comment",
+       "button": "Save",
+       "text": "Friday noon",
+       "canSend": true,
+       "busy": false
+      }
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "cancelEdit",
+    "comment": "00000000-0000-7000-8000-00000000010c"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "threads",
+       "00000000-0000-7000-8000-00000000010a",
+       "replies",
+       "00000000-0000-7000-8000-00000000010c",
+       "canEdit"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "threads",
+       "00000000-0000-7000-8000-00000000010a",
+       "replies",
+       "00000000-0000-7000-8000-00000000010c",
+       "edit"
+      ],
+      "value": null
+     }
+    ],
+    "effects": []
+   }
+  }
+ ]
+}

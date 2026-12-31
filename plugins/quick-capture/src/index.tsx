@@ -2,7 +2,13 @@
 // existing page, without leaving what you are doing. In-app shortcut Mod+Shift+I. A global
 // (system-wide) shortcut needs the desktop shell to register one and send the command id
 // "quick-capture.open" through `platform.menus` (as menu items do); the handler is this command.
-import { definePlugin, loadFindCandidates, useApp, useAsyncAction } from "@lydie/plugin-api";
+import {
+  definePlugin,
+  loadFindCandidates,
+  PagePicker,
+  useApp,
+  useAsyncAction,
+} from "@lydie/plugin-api";
 import type { Editor, FindCandidate, JSONContent } from "@lydie/plugin-api";
 import {
   AdminBadge,
@@ -21,12 +27,12 @@ import type { KeyboardEvent, ReactNode } from "react";
 import { copiedBlocks, draftContent, INBOX_KEY, keepDraft, MODES, send } from "./capture.ts";
 import type { Mode, Target } from "./capture.ts";
 import { CaptureEditor } from "./CaptureEditor.tsx";
-import { DestinationPicker } from "./DestinationPicker.tsx";
 import { LatestInbox } from "./LatestInbox.tsx";
 
 const MODE_KEY = "mode";
 const PARENT_KEY = "parent";
 const APPEND_KEY = "appendTo";
+const TOP = "top";
 
 type After = "close" | "open" | "continue";
 
@@ -220,14 +226,16 @@ function CaptureBox({ close, standalone = false }: Props) {
   const content = (
     <>
       {picking && mode !== "inbox" ? (
-        <DestinationPicker
-          mode={mode}
+        <PagePicker
+          label={mode === "page" ? "Put the new page in" : "Add to the page"}
+          {...(mode === "page" ? { tops: [{ id: TOP, title: "The top level" }] } : {})}
           candidates={candidates}
           onCancel={() => setPicking(false)}
           onPick={(id) => {
             if (mode === "page") {
-              setParentId(id);
-              app.storage.set(PARENT_KEY, id);
+              const parent = id === TOP ? null : id;
+              setParentId(parent);
+              app.storage.set(PARENT_KEY, parent);
             } else {
               setAppendId(id);
               app.storage.set(APPEND_KEY, id);

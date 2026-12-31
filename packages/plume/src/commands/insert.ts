@@ -34,6 +34,8 @@ export const switchMark = (type: MarkType): Command => {
     const isMissing = selection.ranges.some(({ $from, $to }) =>
       someBetween(doc, $from.pos, $to.pos, (node, pos, parent) => {
         if (type.isInSet(node.marks) || !parent.type.allowsMarkType(type)) return false;
+        // A formula takes none, so it would be missing one for ever.
+        if (node.isInline && !node.isAtom) return false;
         const [start, end] = [$from.pos - pos, $to.pos - pos];
         const text = node.isText ? node.text!.slice(Math.max(0, start), end) : null;
         return text === null || text.trim() !== "";

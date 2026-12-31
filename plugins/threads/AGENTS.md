@@ -39,7 +39,8 @@ and people always create `comment`.
   around it, as in Google Docs. Comments on the page, and ones whose passage is gone (shown with
   the quote and "No longer in the page"), sit at the top. A closed card shows the first message
   (three lines) and the reply count; a click or focus opens it: every reply, the reply field,
-  Resolve and Delete (a reply has its own). Messages are a small timeline: the author's avatar (`ActorAvatar` from the plugin API, the
+  Resolve, Edit (what the person wrote themselves; Save or Cancel in place of the text) and Delete
+  (a reply has its own). Messages are a small timeline: the author's avatar (`ActorAvatar` from the plugin API, the
   activity log's: `Avatar`, `BotAvatar` with the person an agent acted for, `LydieAvatar`;
   `avatarOf` in `people.ts` uses the same seeds) joined by a hairline. Escape closes it.
 - **Room for it** (`marginGeometry`): the margin takes room on the right only while it has
@@ -72,8 +73,7 @@ and people always create `comment`.
 ## Not yet
 
 - Folder workspaces: the plugin does not activate there until threads have sidecar files (LYD-400).
-- No editing of a sent message in the UI
-  (`thread.edit` exists). No mentions or notifications (LYD-401).
+- No mentions or notifications (LYD-401).
 
 ## Tests
 

@@ -213,6 +213,8 @@ describe("workspace export", () => {
     );
     expect(files["General/Projects/Plan.md"]).toBeDefined();
     expect(files["Private/Tasks/Tasks.base"]).toContain('file.inFolder("Private/Tasks")');
+    // Reopening may repair a link that names the old place, or not, by the order files are listed.
+    expect(files["Private/Tasks/Read it.md"]).toContain('- "[[Private/Books/Dune]]"');
 
     // Opened as a vault: a page per section, holding the same documents.
     const copy = join(tempDir(), "copy");

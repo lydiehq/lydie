@@ -7,7 +7,7 @@ import { createRuntime, linkKey } from "@lydie/runtime";
 import type { ActivityKey } from "@lydie/runtime";
 import { createMemoryPorts } from "@lydie/runtime/memory";
 
-import { closeTestStores, openTestStore } from "./test-utils.ts";
+import { closeTestStores, openTestStore, rejection } from "./test-utils.ts";
 
 afterEach(closeTestStores);
 
@@ -146,4 +146,21 @@ test("trash.list counts what went with each root and stops at the limit", async 
   const emptied = await ops.trash.empty({ workspaceId: "ws" });
   expect(emptied.purgedIds).toHaveLength(15);
   expect((await ops.trash.list({ workspaceId: "ws" })).items).toEqual([]);
+});
+
+test("a save the device has no room for says so, and the page keeps what it had", async () => {
+  const { store, runtime } = await openTestStore();
+  const { id } = await runtime.ops.doc.create({ workspaceId: "ws", title: "A", markdown: "old" });
+  // As large as it is now: SQLite's own error for a full disk.
+  await store.db.writeLock(async (tx) => {
+    const { page_count: pages } = await tx.get<{ page_count: number }>("PRAGMA page_count");
+    await tx.execute(`PRAGMA max_page_count = ${pages}`);
+  });
+  const error = await rejection(
+    runtime.ops.doc.updateBody({ id, markdown: "long ".repeat(200_000) }),
+  );
+  expect(String(error)).toBe(
+    "LydieError: This device is out of storage space. Free up some space, then try again.",
+  );
+  expect((await store.getDoc(id))?.body?.markdown).toBe("old");
 });

@@ -1,6 +1,6 @@
 // In-memory implementations of every port, for tests and for code that needs a runtime without a
 // database. Not optimised; fine for a few thousand documents.
-import { actorRef, linkKey, ownValue, splitUniqueId } from "@lydie/contract";
+import { actorRef, linkKey, ownValue, splitUniqueId, UNIQUE_ID_SCORE } from "@lydie/contract";
 import type {
   Activity,
   AppliedOperation,
@@ -43,6 +43,8 @@ export type MemoryState = {
   // Where the server says hosted pages stand; nothing writes it here.
   spaces: Map<string, PageStanding>;
   bodies: Map<string, DocumentBody & { workspaceId: string; updatedAt: string }>;
+  // The words of the bodies saved with them.
+  texts: Map<string, string>;
   links: Map<string, LinkRow>;
   blocks: Map<string, Block[]>;
   attachments: Map<string, Attachment>;
@@ -93,6 +95,7 @@ function emptyState(): MemoryState {
     docs: new Map(),
     spaces: new Map(),
     bodies: new Map(),
+    texts: new Map(),
     links: new Map(),
     blocks: new Map(),
     attachments: new Map(),
@@ -259,6 +262,7 @@ export function createMemoryPorts(): MemoryPorts {
         for (const id of ids) {
           state.docs.delete(id);
           state.bodies.delete(id);
+          state.texts.delete(id);
           state.blocks.delete(id);
           state.versions.delete(id);
         }
@@ -278,8 +282,10 @@ export function createMemoryPorts(): MemoryPorts {
         const body = state.bodies.get(id);
         return body ? { markdown: body.markdown, version: body.version } : null;
       },
-      async put(id, workspaceId, body, updatedAt) {
+      async put(id, workspaceId, body, updatedAt, options) {
         state.bodies.set(id, { ...body, workspaceId, updatedAt });
+        if (options?.words === undefined) state.texts.delete(id);
+        else state.texts.set(id, options.words);
       },
     },
     links: {
@@ -639,7 +645,8 @@ export function createMemoryPorts(): MemoryPorts {
     },
   };
 
-  const textOf = (doc: Document) => state.bodies.get(doc.id)?.markdown ?? "";
+  const textOf = (doc: Document) =>
+    state.texts.get(doc.id) ?? state.bodies.get(doc.id)?.markdown ?? "";
   function shortSearch(workspaceId: string, query: string, limit: number): SearchHit[] {
     const terms = tokens(query);
     const holds = (text: string) => {
@@ -718,7 +725,7 @@ export function createMemoryPorts(): MemoryPorts {
             const i = hits.findIndex((h) => h.id === doc.id);
             if (i !== -1) hits.splice(i, 1);
             const snippet = `<mark>${prefix}-${id.n}</mark>`;
-            hits.push({ id: doc.id, title: doc.title, snippet, score: -1e9 });
+            hits.push({ id: doc.id, title: doc.title, snippet, score: UNIQUE_ID_SCORE });
           }
         }
       }
@@ -852,18 +859,18 @@ function tokens(text: string): string[] {
 }
 
 function snippet(body: string, terms: string[]): string {
+  // As SQLite's index has it: a short text whole.
+  if (tokens(body).length <= 16) return marked(body, terms);
   const lower = body.toLowerCase();
   const found = terms.map((t) => lower.indexOf(t)).filter((i) => i >= 0);
   const at = found.length ? Math.min(...found) : 0;
   const start = Math.max(0, at - 40);
-  let excerpt = body.slice(start, start + 120);
-  for (const t of terms) {
-    excerpt = excerpt.replace(
-      new RegExp(`(${escape(t)}[\\p{L}\\p{N}]*)`, "giu"),
-      "<mark>$1</mark>",
-    );
-  }
-  return (start > 0 ? "…" : "") + excerpt;
+  return (start > 0 ? "…" : "") + marked(body.slice(start, start + 120), terms);
+}
+
+function marked(text: string, terms: string[]): string {
+  const word = `(?<![\\p{L}\\p{N}])(?:${terms.map(escape).join("|")})[\\p{L}\\p{N}]*`;
+  return terms.length ? text.replace(new RegExp(word, "giu"), "<mark>$&</mark>") : text;
 }
 
 function escape(text: string): string {

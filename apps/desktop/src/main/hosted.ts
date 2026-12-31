@@ -500,6 +500,7 @@ export class HostedManager {
       blob,
       // no `yjs`: collab runs in the renderer, with tokens from `collabToken`.
     });
+    void parts.store.indexPlainText((markdown) => markdownExtract(markdown).words ?? markdown);
     const backend = createLocalBackend({
       store: parts.store,
       runtime: parts.runtime,

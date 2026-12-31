@@ -30,7 +30,7 @@
   ]
  },
  "seed": [],
- "version": 2,
+ "version": 3,
  "start": {
   "state": {
    "workspaces": [
@@ -67,7 +67,8 @@
    "signingOut": false,
    "diagnostics": [],
    "sharing": "Share a link, text, a photo or a file from another app and choose Lydie. It becomes a page.",
-   "waiting": null
+   "waiting": null,
+   "deleteAccount": "Delete account…"
   },
   "effects": []
  },
@@ -271,6 +272,22 @@
      }
     ],
     "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "deleteAccount"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "openLink",
+      "url": "https://notes.example/settings/account",
+      "failed": "Could not open the page"
+     }
+    ]
    }
   }
  ]

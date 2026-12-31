@@ -192,6 +192,50 @@ describe("no-op round trip", () => {
 });
 
 describe("indexing in the background", () => {
+  // 1,200 notes are written in three chunks of 500.
+  for (const [when, at] of [
+    ["reading the notes", (v: Vault) => v.status().total > 0],
+    ["writing the first notes", (v: Vault) => v.status().indexed === 500],
+  ] as const) {
+    test(`closing while ${when} does not wait for the rest, which the next open reads`, async () => {
+      const files: Record<string, string> = { "Folder/Stays.md": "[[Note 7]]\n" };
+      for (let i = 0; i < 1200; i++) files[`Note ${i}.md`] = `Note ${i} [[Note ${i + 1}]]\n`;
+      const folder = fixtureVault(files);
+      const databasePath = join(tempDir("lydie-db-"), "workspace.sqlite");
+      const errors: unknown[] = [];
+      const vault = await openTestVault(folder, {
+        databasePath,
+        indexInBackground: true,
+        onError: (error) => errors.push(error),
+      });
+      const closed = new Promise<void>((resolve, reject) => {
+        const off = vault.bridge.onStatus(() => {
+          if (!at(vault)) return;
+          off();
+          vault.close().then(resolve, reject);
+        });
+      });
+      await closed;
+      expect(vault.index.documents).toBe(0);
+      expect(vault.status()).toMatchObject({ state: "closed", error: null });
+      expect(errors).toEqual([]);
+
+      const again = await openTestVault(folder, { databasePath });
+      const fresh = await openTestVault(folder);
+      expect(again.index.read).toBe(1201);
+      expect(await workspaceOf(again)).toEqual(await workspaceOf(fresh));
+    }, 60_000);
+  }
+
+  test("closing does not wait for the first screen that holds the index back", async () => {
+    const vault = await openTestVault(fixtureVault({ "A.md": "a\n" }), {
+      indexInBackground: true,
+      indexAfter: new Promise(() => {}),
+    });
+    await vault.close();
+    expect(vault.status().state).toBe("closed");
+  });
+
   test("a new folder opens without waiting for the first screen, which comes after it", async () => {
     const vault = await openTestVault(fixtureVault({}), {
       indexInBackground: true,
@@ -238,4 +282,21 @@ describe("indexing in the background", () => {
     expect(vault.status().state).toBe("ready");
     expect(vault.gettingStartedId).not.toBeNull();
   });
+});
+
+test("search shows a folder's notes as their reader sees them, read from disk and saved here (LYD-792)", async () => {
+  const vault = await openTestVault(
+    fixtureVault({
+      "Kitchen.md":
+        "## Contacts\n\nAsk [[Expenses.base#Renovation|the budget]] or **Ada**.\n\n| Tap | 120 |\n| --- | --- |\n",
+    }),
+  );
+  const excerpt = async (query: string) =>
+    (await vault.store.search(vault.workspaceId, query)).map(({ snippet }) => snippet);
+  expect(await excerpt("budget")).toEqual([
+    "Contacts\nAsk the <mark>budget</mark> or Ada.\nTap\n120",
+  ]);
+  const { id } = (await vault.store.search(vault.workspaceId, "tap"))[0]!;
+  await vault.runtime.ops.doc.updateBody({ id, markdown: "- [ ] Call `the` *plumber*\n" });
+  expect(await excerpt("plumber")).toEqual(["Call the <mark>plumber</mark>"]);
 });

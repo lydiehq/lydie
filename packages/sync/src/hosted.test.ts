@@ -15,6 +15,7 @@ import {
   pushPendingWhenSynced,
 } from "./hosted.ts";
 import { createSession } from "./session.ts";
+import { REJECTED_KEY } from "./sync.ts";
 import { createObservable } from "./types.ts";
 import type { SecretStorage } from "./types.ts";
 
@@ -101,6 +102,77 @@ test("an account's queued changes never go out as the account that signs in afte
   await parts.close();
   expect(core.uploads).toEqual([]);
   expect((await store.oplog.list()).map((queued) => queued.id)).toEqual([entry.id]);
+});
+
+test("the window's status names the changes the server refused, until they are dismissed", async () => {
+  const core = createFakeCore();
+  const secrets = memorySecrets();
+  const session = createSession({ baseUrl: "http://core.test", secrets, fetch: core.fetch });
+  await session.signIn({ email: "ada@x.dev", password: "password1234" });
+  const { store } = await openTestStore("synced");
+  const refused = {
+    operationId: "op-1",
+    operation: "doc.updateBody",
+    reason: { code: "conflict", message: "Their text was kept." },
+    rejectedAt: "2026-12-31T00:00:00.000Z",
+  };
+  const saved = { ...refused, input: { id: "page" }, workspaceId: "ws-1", createdAt: "" };
+  await store.meta.set(REJECTED_KEY, JSON.stringify([saved]));
+  const parts = await createHostedBackendParts({
+    scope: { kind: "hosted", workspaceId: "ws-1" },
+    baseUrl: "http://core.test",
+    version: "2026-11-12",
+    secrets,
+    session,
+    openStore: async () => store,
+    createRuntime: () => null,
+  });
+  const { backendStatus } = parts;
+  await waitFor(() => backendStatus.get().rejected.length > 0, { what: "the refused change" });
+  expect(backendStatus.get().rejected).toEqual([refused]);
+  let isTold = false;
+  backendStatus.subscribe(() => (isTold = true));
+  parts.sync.dismissRejected();
+  await waitFor(() => isTold && backendStatus.get().rejected.length === 0, { what: "none" });
+  await parts.close();
+});
+
+test("every status of the window says syncing while a page's text is not sent", async () => {
+  const core = createFakeCore();
+  const secrets = memorySecrets();
+  const session = createSession({ baseUrl: "http://core.test", secrets, fetch: core.fetch });
+  await session.signIn({ email: "ada@x.dev", password: "password1234" });
+  const { store } = await openTestStore("synced");
+  const db = Object.create(store.db) as Store["db"];
+  db.connect = async () => {};
+  db.disconnect = async () => {};
+  const status = createObservable({ ...store.status.get(), sync: "synced" as const });
+  const parts = await createHostedBackendParts({
+    scope: { kind: "hosted", workspaceId: "ws-1" },
+    baseUrl: "http://core.test",
+    version: "2026-11-12",
+    secrets,
+    session,
+    openStore: async () => ({ ...store, db, status }),
+    createRuntime: () => null,
+    yjs: () => createMemoryYjsPersistence(),
+  });
+  await parts.start();
+  const said = () => [
+    parts.status.get().state,
+    parts.sync.status.get().state,
+    parts.backendStatus.get().sync,
+  ];
+  await waitFor(() => said()[0] === "synced", { what: "the rows" });
+  let isTold = false;
+  parts.backendStatus.subscribe(() => (isTold = true));
+  // No server has this page, so its text goes nowhere.
+  const doc = parts.collab!.open("page");
+  await doc.loaded;
+  doc.ydoc.getText("body").insert(0, "typed");
+  await waitFor(() => isTold && said()[0] !== "synced", { what: "the text" });
+  expect(said()).toEqual(["syncing", "syncing", "syncing"]);
+  await parts.close();
 });
 
 describe("forgetUnreadableWhenSynced", () => {

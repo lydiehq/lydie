@@ -7,6 +7,7 @@ import type { BackoffOptions } from "../backoff.ts";
 import { requireSecure } from "../connector.ts";
 import { isApiError, messageOf } from "../http.ts";
 import type { ApiClient } from "../http.ts";
+import { wordsOf } from "../pages/text.ts";
 import { createObservable, jsonEqual } from "../types.ts";
 import type { AppLifecycle, Observable } from "../types.ts";
 import { yjsListener } from "../yjs-listener.ts";
@@ -50,6 +51,9 @@ export type CollabDocState = {
   // Unavailable while it had local changes the server never took. The copy on this device is kept
   // for them, and tried again when the document is next opened or pushed, until `discard`.
   keptUnsent: boolean;
+  // This device cannot store what was typed, and the server does not have it: it is only in memory.
+  // It is tried again until it succeeds.
+  isUnsafe: boolean;
 };
 
 export type CollabUser = { name: string; color: string };
@@ -71,6 +75,8 @@ export type CollabDocument = {
   readonly body: Promise<void>;
   // Whether the page says anything (words, an image, an embed), as it is written.
   readonly hasText: Observable<boolean>;
+  // Its words, one paragraph per block.
+  text(): string;
   // Resolves when the server has every local change (status "synced"); rejects when the document
   // becomes unavailable or the timeout passes.
   whenSynced(timeoutMs?: number): Promise<void>;
@@ -158,6 +164,8 @@ export type Collab = {
   // resolves it before then: callers bound the wait.
   warm(docId: string, holdMs?: number): void | Promise<void>;
   readonly status: Observable<CollabPoolStatus>;
+  // An open document has had changes for a moment that the server has not confirmed.
+  readonly hasUnsentText: Observable<boolean>;
   // The document of a page that is open and has its body, to read; does not open it.
   peek(docId: string): Y.Doc | null;
   setUser(user: CollabUser): void;
@@ -189,6 +197,12 @@ type Token = { url: string; token: string; expiresAt: number };
 
 // Taking the mark "unsent" off waits for this long without typing: it was put back at the next letter.
 const SENT_MARK_MS = 2_000;
+
+// What is typed is confirmed well within this: to say each letter is on its way would only flicker.
+const UNSENT_GRACE_MS = 1_000;
+
+// Writes in a row that fail before it is said: one may fail for reasons that pass at once.
+const UNSAFE_AFTER = 3;
 
 // How long `close` keeps trying to write text that is nowhere else.
 const CLOSE_GRACE_MS = 5_000;
@@ -310,7 +324,25 @@ export function createCollab(options: CollabOptions): Collab {
     const documents: Record<string, CollabDocState> = {};
     for (const [id, entry] of entries) documents[id] = entry.state.get();
     status.set({ connection, documents });
+    watchUnsent();
   };
+
+  const hasUnsentText = createObservable(false);
+  const unsentSince = new Map<string, number>();
+  let unsentTimer: ReturnType<typeof setTimeout> | null = null;
+  function watchUnsent() {
+    if (unsentTimer) clearTimeout(unsentTimer);
+    unsentTimer = null;
+    for (const id of unsentSince.keys()) if (!entries.get(id)?.dirty) unsentSince.delete(id);
+    if (closed) return;
+    const now = Date.now();
+    for (const { id, dirty } of entries.values()) {
+      if (dirty && !unsentSince.has(id)) unsentSince.set(id, now);
+    }
+    const left = Math.min(...unsentSince.values()) + UNSENT_GRACE_MS - now;
+    hasUnsentText.set(left <= 0);
+    if (left > 0 && left < Infinity) unsentTimer = setTimeout(watchUnsent, left);
+  }
 
   // Tokens (15 min; refreshed a minute early, and at once after the server refuses one)
 
@@ -445,6 +477,7 @@ export function createCollab(options: CollabOptions): Collab {
       ...patch,
       status: displayStatus(entry),
       unsent: entry.dirty,
+      isUnsafe: entry.dirty && entry.behind && entry.failedWrites >= UNSAFE_AFTER,
     };
     if (entry.lifecycle === "open") {
       current.unsyncedChanges = entry.provider?.unsyncedChanges ?? current.unsyncedChanges;
@@ -499,6 +532,7 @@ export function createCollab(options: CollabOptions): Collab {
           await mark(entry);
         }
         entry.failedWrites = 0;
+        refresh(entry);
       } catch {
         writeFailed(entry);
       }
@@ -542,8 +576,14 @@ export function createCollab(options: CollabOptions): Collab {
   function writeFailed(entry: Entry, isText = true) {
     if (entry.dropped) return;
     entry.behind ||= isText;
-    if (entry.lifecycle === "closing") return;
+    if (entry.lifecycle === "closing") {
+      // `letGo` tries again. The page is closed, and its text can still be lost with the app.
+      const isUnsafe = isText && entry.dirty && ++entry.failedWrites >= UNSAFE_AFTER;
+      if (isUnsafe) entry.state.set({ ...entry.state.get(), isUnsafe });
+      return publish();
+    }
     const delay = backoffDelay(entry.failedWrites++, { baseMs: flushMs, maxMs: 10_000 });
+    refresh(entry);
     entry.flushTimer ??= setTimeout(() => flush(entry, true), delay);
   }
 
@@ -694,6 +734,7 @@ export function createCollab(options: CollabOptions): Collab {
         reason: null,
         lastSyncedAt: null,
         keptUnsent: false,
+        isUnsafe: false,
         unsent: false,
       },
       jsonEqual,
@@ -855,6 +896,7 @@ export function createCollab(options: CollabOptions): Collab {
       hasBody: () => entry.hasBody,
       body: entry.body,
       hasText: textIn(entry.ydoc),
+      text: () => wordsOf(entry.ydoc),
       whenSynced: (timeoutMs) => whenSynced(entry, timeoutMs),
       release() {
         if (released) return;
@@ -1006,6 +1048,7 @@ export function createCollab(options: CollabOptions): Collab {
 
   return {
     status,
+    hasUnsentText,
     open: (docId) => open(docId),
     warm(docId, holdMs = 10_000) {
       if (closed) return;
@@ -1100,6 +1143,7 @@ export function createCollab(options: CollabOptions): Collab {
     close() {
       closing ??= (async () => {
         closed = true;
+        if (unsentTimer) clearTimeout(unsentTimer);
         leaving.abort();
         unsentListeners.clear();
         offSignedIn?.();

@@ -140,9 +140,13 @@ const threads = (list: readonly CommentsThread[]): Offer[] =>
     ...(thread.reply ? typed("typeComment", { thread: thread.id }) : []),
     ...when(thread.reply?.canSend, does("sendComment", { thread: thread.id })),
     ...when(thread.resolve, does("resolveThread", { thread: thread.id })),
-    ...[thread, ...thread.replies].flatMap(({ id, canDelete }) =>
-      when(canDelete, does("deleteComment", { comment: id })),
-    ),
+    ...[thread, ...thread.replies].flatMap(({ id, canEdit, edit, canDelete }) => [
+      ...when(canEdit, does("editComment", { comment: id })),
+      ...(edit ? typed("typeEdit", { comment: id }) : []),
+      ...when(edit?.canSend, does("saveEdit", { comment: id })),
+      ...when(edit && !edit.busy, does("cancelEdit", { comment: id })),
+      ...when(canDelete, does("deleteComment", { comment: id })),
+    ]),
   ]);
 
 type Tables = { [screen: string]: (state: never, shell: Shell) => Offer[] };
@@ -417,6 +421,7 @@ export const offers: Tables = {
     ...when(s.signIn, does("signIn")),
     ...when(s.canSignOut && !s.signingOut, does("signOut")),
     ...when(s.waiting, does("openCaptures")),
+    ...when(s.deleteAccount, does("deleteAccount")),
     ...answers(shell),
   ],
   signIn(s: SignInState) {

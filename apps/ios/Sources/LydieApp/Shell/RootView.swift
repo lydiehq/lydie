@@ -99,8 +99,8 @@ private struct ToastView: View {
                     .accessibilityElement(children: .combine).accessibilityIdentifier("toast")
                     if let button = toast.said.button {
                         Button(button) {
+                            shell.tookToast(toast.id)
                             toast.said.action?()
-                            shell.hideToast(toast.id)
                         }
                         .font(.subheadline.weight(.semibold)).foregroundStyle(Ink.text)
                     }

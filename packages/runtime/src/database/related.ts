@@ -3,7 +3,7 @@
 // relations: rows two or three relations away. Every engine loads those rows the same way, with
 // what is planned here: one batched read per hop ("load these ids"), only along the relations the
 // view's computed properties actually use, never one query per row.
-import { refsIn, tryParseExpression } from "@lydie/contract";
+import { isUuid, refsIn, tryParseExpression } from "@lydie/contract";
 import type { Database, DatabaseProperty, Expr } from "@lydie/contract";
 
 import type { PersonName, ViewQuery } from "../ports.ts";
@@ -319,8 +319,13 @@ export function queryContext(q: ViewQuery, related: ReadonlyMap<string, RowDoc>)
 export async function queryRelated(
   q: ViewQuery,
   rows: readonly RowDoc[],
-  load: (ids: string[]) => Promise<readonly RowDoc[]>,
+  loadPages: (ids: string[]) => Promise<readonly RowDoc[]>,
 ): Promise<Map<string, RowDoc>> {
+  // A file may have any text where a relation's pages go: no store is asked for a page of that name.
+  const load = async (ids: readonly string[]) => {
+    const pages = ids.filter(isUuid);
+    return pages.length > 0 ? loadPages(pages) : [];
+  };
   const lookup = {
     targets: new Map(q.targets.map((t) => [t.id, t])),
     schemas: schemaMap(q.schemas ?? []),

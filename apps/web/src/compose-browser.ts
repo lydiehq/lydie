@@ -37,6 +37,7 @@ import {
 import type { Session } from "@lydie/sync";
 
 import { afterIndex, blobAfterIndex } from "./after-index.ts";
+import { changedPages } from "./changed-pages.ts";
 import { ABOUT } from "./compose.ts";
 import type { ComposeOptions, Composition } from "./compose.ts";
 import {
@@ -67,6 +68,7 @@ import {
 } from "./hosted.ts";
 import type { ProviderReturn } from "./hosted.ts";
 import { restrictImages } from "./image-policy.ts";
+import { askBeforeLosingText } from "./leave-prompt.ts";
 import {
   deleteFolder,
   moveIntoFolder,
@@ -267,8 +269,11 @@ function seedBenchmark(workspaceId: string, onProgress: (label: string) => void)
       blocks: 2_000,
       bigFolder: 5_000,
     });
+    onProgress("Writing the seeded folder");
     await writeFolderFrom({ store: seeded, workspaceId }, files, versionFiles);
+    onProgress("Closing the seed");
     await seeded.close();
+    onProgress("Opening the seeded folder");
   };
 }
 async function requestPersistentStorage(): Promise<void> {
@@ -374,6 +379,7 @@ export async function composeBrowser(
   const { scope } = decision;
   let { wanted } = decision;
   const notice = decision.notice ?? undefined;
+  if (decision.isLastForeign) await scopes.set(scope);
   // The synced database `early.ts` opened, for the hosted composition to take once.
   let earlyHosted = early.store?.mode === "synced" ? early.store : null;
   const takeEarlyHosted = () => {
@@ -484,19 +490,12 @@ export async function composeBrowser(
       workspaceId: workspace.id,
       blob,
       async changedSince(since) {
-        let from = since ?? "";
-        if (since === null) {
-          // With no time to count from: since the Getting started page and its pages were
-          // written (a few operations, so a few seconds are allowed), when the workspace was made.
-          const [welcome] = await backend
-            .query("doc.get", { id: gettingStartedId(workspace.id) })
-            .catch(() => []);
-          const made = welcome ? Date.parse(welcome.document.createdAt) : Number.NaN;
-          if (!Number.isNaN(made)) from = new Date(made + 5000).toISOString();
-        }
+        const [welcome] = await backend
+          .query("doc.get", { id: gettingStartedId(workspace.id) })
+          .catch(() => []);
         // Live pages by last change (a body save counts), newest first.
         const recent = await backend.query("doc.recent", { workspaceId: workspace.id, limit: 500 });
-        return recent.filter((doc) => doc.updatedAt > from).length;
+        return changedPages(recent, workspace.id, since, welcome?.document.createdAt ?? null);
       },
       // Not in a workspace that lives in memory: there is nothing to forget, and it is not the
       // person's lasting copy.
@@ -572,6 +571,7 @@ async function composeHosted(options: {
         lifecycle: pageLifecycle,
       });
       performance.measure("lydie:open-hosted", { start: t0 });
+      void parts.store.indexPlainText((markdown) => markdownExtract(markdown).words ?? markdown);
       const backend = createLocalBackend({
         store: parts.store,
         runtime: parts.runtime,
@@ -607,7 +607,10 @@ async function composeHosted(options: {
   });
   // Connecting must not hold up the first paint: everything reads the local database.
   void parts.start().catch((error: unknown) => console.warn("Sync did not start", error));
-  if (parts.collab) warmBodies(backend, parts.collab);
+  if (parts.collab) {
+    warmBodies(backend, parts.collab);
+    askBeforeLosingText(parts.collab);
+  }
   parts.needsReopen.subscribe((reopen) => {
     if (reopen) window.location.reload();
   });

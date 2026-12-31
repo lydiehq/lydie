@@ -73,7 +73,8 @@ operations the file bridge runs for it, by the actor `system:file-bridge` and of
 - **Null and left out are the same** in a row's columns, though not inside `properties` or `config`.
 - **Rows have no order**, except by key. Lists in outputs do, but `deletedIds`, `restoredIds`,
   `purgedIds` and `updated` are sets.
-- **Search** is compared by which pages are found, not by rank or snippet.
+- **Search** is compared by which pages are found, not by rank or snippet. A step with `excerpts` also
+  compares the snippets, which both stores give whole for a page of at most sixteen words.
 - **Words.** A refusal's message is compared, unless the input did not fit the operation's schema: those
   words are the validator's. The code `thrown` is an error that is no refusal.
 

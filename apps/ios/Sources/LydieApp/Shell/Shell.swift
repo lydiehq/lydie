@@ -115,6 +115,8 @@ final class Shell {
     var toast: Toast<() -> Void>? { toasts.shown }
     // `thrown`: a finger has taken it off the screen already.
     func hideToast(_ id: Int, thrown: Bool = false) { changeToasts { $0.dismiss(id, atOnce: thrown, $1) } }
+    // Its button was pressed.
+    func tookToast(_ id: Int) { changeToasts { $0.act(id, $1) } }
     // While a finger is on it, its time stands still.
     func holdToast(_ isHeld: Bool) { changeToasts { if isHeld { $0.hold($1) } else { $0.release($1) } } }
     // Another workspace opened: it was about the one before.

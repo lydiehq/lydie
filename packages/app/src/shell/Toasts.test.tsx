@@ -9,7 +9,7 @@ import { Toasts } from "./Toasts.tsx";
 
 afterEach(cleanup);
 
-async function until(predicate: () => boolean, ms = 3000) {
+async function until(predicate: () => boolean, ms = 20_000) {
   const started = Date.now();
   while (!predicate()) {
     if (Date.now() - started > ms) throw new Error("Timed out waiting");

@@ -41,6 +41,8 @@ data class WorkspacesState(
     val sharing: String,
     /** What the button says that shows what came and is not saved: the action `openCaptures`. */
     val waiting: String? = null,
+    /** What the last button says, which opens the page where the account is deleted. Only for who is signed in. */
+    val deleteAccount: String? = null,
 )
 
 @Serializable
@@ -111,6 +113,10 @@ sealed interface WorkspacesAction {
     data object OpenCaptures : WorkspacesAction
 
     @Serializable
+    @SerialName("deleteAccount")
+    data object DeleteAccount : WorkspacesAction
+
+    @Serializable
     @SerialName("answer")
     data class Answer(
         val ask: String,
@@ -146,6 +152,13 @@ sealed interface WorkspacesEffect {
     @SerialName("share")
     data class Share(
         val text: String,
+    ) : WorkspacesEffect
+
+    @Serializable
+    @SerialName("openLink")
+    data class OpenLink(
+        val url: String,
+        val failed: String,
     ) : WorkspacesEffect
 
     @Serializable

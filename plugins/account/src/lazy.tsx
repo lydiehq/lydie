@@ -1,4 +1,4 @@
-// The dialogs and the Account page are not needed to show the workspace: each loads on first use,
+// The dialogs and the two settings pages are not needed to show the workspace: each loads on first use,
 // and all of them are fetched once the app is idle after start, so opening one rarely waits.
 // Each brings its own Suspense: an overlay or a settings page has none around it.
 import { lazy, Suspense } from "react";
@@ -11,6 +11,7 @@ const loads = {
   signIn: () => import("./SignInDialog.tsx").then((m) => m.SignInDialog),
   handoff: () => import("./HandoffDialog.tsx").then((m) => m.HandoffDialog),
   createWorkspace: () => import("./CreateWorkspaceDialog.tsx").then((m) => m.CreateWorkspaceDialog),
+  securityPage: () => import("./Security.tsx").then((m) => m.SecurityPage),
   accountPage: () => import("./AccountPage.tsx").then((m) => m.AccountPage),
 };
 
@@ -29,6 +30,7 @@ export const SignInDialog = deferred<OverlayProps>(loads.signIn);
 export const HandoffDialog = deferred<OverlayProps>(loads.handoff);
 export const CreateWorkspaceDialog = deferred<OverlayProps>(loads.createWorkspace);
 export const AccountPage = deferred<PageProps>(loads.accountPage);
+export const SecurityPage = deferred<PageProps>(loads.securityPage);
 
 export function preloadAccountUi(): void {
   const idle =

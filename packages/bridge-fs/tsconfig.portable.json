@@ -9,8 +9,10 @@
     "src/git-versions.ts",
     "src/index.ts",
     "src/native-watch.ts",
+    "src/kept-data.ts",
     "src/node-files.ts",
     "src/vault.ts",
+    "src/crash-vault.fixture.ts",
     "src/crash-writer.fixture.ts",
     "src/fake-handles.ts",
     "src/test-utils.ts"

@@ -4,7 +4,7 @@ import { TextSelection, useEditorState } from "@lydie/plugin-api/editor";
 import type { Editor } from "@lydie/plugin-api/editor";
 import { useScreen } from "@lydie/plugin-api/screens";
 import type { CommentsThread } from "@lydie/plugin-api/screens";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { commentsOf } from "./comments.ts";
 import { activeOf, NO_FOCUS, threadsKey, threadsState } from "./extension.ts";
@@ -24,10 +24,16 @@ const SAVE_AFTER_MS = 1500;
 // beside the text with the one being written.
 export function ThreadsLayer({ editor, docId, tabId }: EditorOverlayProps) {
   const ops = useOps();
-  const { data } = useQuery("thread.list", { documentId: docId });
+  const { data, isLoading } = useQuery("thread.list", { documentId: docId });
   const threads = useMemo(() => commentsOf(assembleThreads(data)), [data]);
   const [shown, setShown] = useDeviceSetting(SHOWN_KEY, true);
   const [state, dispatch] = useScreen(commentsBeside(editor), docId);
+
+  // From when the page's comments are here for good. The screen is ready before it has them.
+  const [isRead, setRead] = useState(false);
+  const count = threads.filter((thread) => !thread.resolvedAt).length;
+  if (!isRead && !isLoading && state.phase !== "loading" && state.threads.length === count)
+    setRead(true);
 
   const marked = useMemo(
     () =>
@@ -119,6 +125,7 @@ export function ThreadsLayer({ editor, docId, tabId }: EditorOverlayProps) {
     <Margin
       editor={editor}
       items={items}
+      isRead={isRead}
       active={activeOf(focus)}
       open={(id) => (id ? dispatch({ type: "openThread", thread: id }) : openThread(editor, null))}
       dispatch={dispatch}

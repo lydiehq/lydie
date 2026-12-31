@@ -23,6 +23,8 @@ export type ScopeDecision = {
   wanted: WorkspaceScope | null;
   // Why the workspace the URL names is not the one that opens.
   notice: string | null;
+  // The workspace opened last is not this person's: it is to be forgotten.
+  isLastForeign: boolean;
 };
 
 // Which workspace a window opens: the one its URL names, else the one opened last.
@@ -32,26 +34,24 @@ export async function decideScope(input: {
   // Asked only for a hosted workspace.
   signedIn: () => Promise<boolean>;
   // The id of a workspace the signed-in user can open, from its slug or id; null when there is
-  // none. A workspace this browser has listed before answers without the network.
-  resolve: (ref: string) => Promise<string | null>;
+  // none, undefined when the server could not be asked. A workspace this browser has listed for them
+  // before answers without the network.
+  resolve: (ref: string) => Promise<string | null | undefined>;
 }): Promise<ScopeDecision> {
   const { linked, preferred } = input;
   const named = linked ?? preferred ?? LOCAL;
-  if (named.kind !== "hosted") return { scope: LOCAL, wanted: null, notice: null };
-  if (!(await input.signedIn())) return { scope: LOCAL, wanted: named, notice: null };
-  // The workspace opened last is taken at its word (it opens offline); a link is looked up.
-  const last = async (): Promise<WorkspaceScope> => {
-    if (preferred?.kind !== "hosted") return LOCAL;
-    const ref = preferred.workspaceId;
-    const id = isUuid(ref) ? ref : await input.resolve(ref);
-    return id ? { kind: "hosted", workspaceId: id } : LOCAL;
-  };
-  if (!linked) return { scope: await last(), wanted: null, notice: null };
+  const local = { scope: LOCAL, wanted: null, notice: null, isLastForeign: false };
+  if (named.kind !== "hosted") return local;
+  if (!(await input.signedIn())) return { ...local, wanted: named };
   const id = await input.resolve(named.workspaceId);
-  if (id) return { scope: { kind: "hosted", workspaceId: id }, wanted: null, notice: null };
-  return {
-    scope: await last(),
-    wanted: null,
-    notice: "That workspace is not one of yours, or could not be reached",
-  };
+  if (id && linked) return { ...local, scope: { kind: "hosted", workspaceId: id } };
+  const notice = linked ? "That workspace is not one of yours, or could not be reached" : null;
+  if (preferred?.kind !== "hosted") return { ...local, notice };
+  // Whoever used this browser before may have opened it, and signing in at a link makes it the last one.
+  const ref = preferred.workspaceId;
+  const last = linked && ref !== named.workspaceId ? await input.resolve(ref) : id;
+  if (last === null) return { ...local, notice, isLastForeign: true };
+  // The server could not be asked: it opens offline.
+  const workspaceId = last ?? (isUuid(ref) ? ref : null);
+  return { ...local, notice, ...(workspaceId && { scope: { kind: "hosted", workspaceId } }) };
 }

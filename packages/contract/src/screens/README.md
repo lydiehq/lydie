@@ -245,6 +245,7 @@ Held by these recordings. To change one is a decision and not a fix:
 
 - What is the person's own is said as "You", and an agent's as "…, for you": `comments-yours`, `comments-threads`.
 - A comment or a reply is deleted at once, with Undo: the same two.
+- What the person wrote themselves can be changed in place; what an agent wrote for them cannot: `comments-edit`.
 - A move that changes who sees a page asks first, and one that would be refused is refused before that:
   `home-other-people`, `movePage-sections`, `movePage-slow`.
 - What goes out of sight has Undo, and a refusal says why: `movePage-undo`, `movePage-sections-undo`, `home-undo`,

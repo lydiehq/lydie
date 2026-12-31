@@ -235,7 +235,8 @@ React:
 
 - `<LydieEditor>`: `content` (ProseMirror JSON; re-applied when it changes to something the editor did
   not emit, replacing only the blocks that differ: the selection, the undo history and the other
-  blocks stay, and the change itself is no undo step), `onUpdate(json, editor)` (the document is serialised per change only when this is
+  blocks stay, and the change itself is no undo step), `undoName` (what can be undone outlives the editor for the next one
+  of that name on the same page, in memory, `undo-memory.ts`; not with `collab`), `onUpdate(json, editor)` (the document is serialised per change only when this is
   set), `onCreate(editor)`, `editable`, `autofocus`,
   `collab: { ydoc, awareness?, readOnly?, field?, user?, renderCaret?, renderSelection? }` (hosted
   mode: binds the Yjs document, shows other people's carets through

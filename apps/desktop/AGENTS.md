@@ -249,6 +249,8 @@ Dev ports: web 3000, diagnostic page 5184. Command-line switches: `--open-folder
 (started by the web clipper's relay: no window), a plain folder
 path or `file://` URI (what Explorer's "Open with" and Linux file managers pass; only existing
 directories), `lydie://…` links (packaged builds only, where the scheme is registered):
+`lydie://template/<slug>` opens the dialog that adds a template (`deep-link.ts`, `commandOf`: a link shows
+something, it never does it),
 `lydie://auth/callback` is where a Google sign-in returns when the app could not listen, taken by
 `HostedManager.takeSignInLink`; any other link only brings Lydie forward, as a plain second start
 does. macOS delivers links and folders

@@ -76,6 +76,12 @@ describe("capture", () => {
     ]);
   });
 
+  it("sends the page id it is given", () => {
+    const pageId = "01973200-0000-7000-8000-0000000000aa";
+    expect(captureInput("ws", clip, { pageId })).toMatchObject({ id: pageId });
+    expect(captureInput("ws", clip)).not.toHaveProperty("id");
+  });
+
   it("names where the clip went, the inbox when the server doesn't say", () => {
     const output = { inboxId: "i", documentId: "d", created: true };
     expect(landedIn({ ...output, destination: { id: "c", title: "Recipes" } })).toBe("Recipes");

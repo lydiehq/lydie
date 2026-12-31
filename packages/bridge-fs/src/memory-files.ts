@@ -145,6 +145,7 @@ export function memoryVaultFiles(
       return node ? lossy.decode(node.bytes) : null;
     },
     write: async (path, data) => writeNow(path, data),
+    replace: async (path, data) => (fileAt(path) ? writeNow(path, data) : null),
     async move(from, to) {
       const a = namesOf(from);
       const b = namesOf(to);

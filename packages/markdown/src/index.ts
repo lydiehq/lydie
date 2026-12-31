@@ -41,10 +41,11 @@ export type { Frontmatter, Properties } from "./frontmatter";
 export function serialize(
   doc: DocInput,
   properties?: Properties | null,
-  options: { eol?: "\n" | "\r\n" } = {},
+  // `plainTags`: a `#word` is text and no tag (`\\#word`), as in what comes from elsewhere.
+  options: { eol?: "\n" | "\r\n"; plainTags?: boolean } = {},
 ): string {
   const eol = options.eol ?? "\n";
   const head =
     properties && Object.keys(properties).length ? serializeFrontmatter(properties, eol) : "";
-  return head + serializeBody(importDoc(doc), eol);
+  return head + serializeBody(importDoc(doc), eol, options.plainTags ? "all" : undefined);
 }

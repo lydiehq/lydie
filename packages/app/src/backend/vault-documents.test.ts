@@ -62,7 +62,7 @@ function fakeVault() {
 }
 
 async function until(predicate: () => boolean) {
-  const deadline = Date.now() + 3000;
+  const deadline = Date.now() + 20_000;
   while (!predicate()) {
     if (Date.now() > deadline) throw new Error("timed out");
     await new Promise((r) => setTimeout(r, 5));

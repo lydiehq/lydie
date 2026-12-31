@@ -156,6 +156,28 @@ async function openInNewTab(page: Page, title: string) {
   await page.getByRole("menuitem", { name: "Open in new tab" }).click();
 }
 
+test("a tab can still undo after nine others were shown", async () => {
+  for (let n = 1; n <= 9; n++) await createDoc(page, `Other ${n}`);
+  await createDoc(page, "Draft", "first");
+  await untilSaved(page, "Draft", "first");
+  // What is typed half a second later is undone by itself.
+  await page.waitForTimeout(600);
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("second");
+  await untilSaved(page, "Draft", "first\n\nsecond");
+  // Eight stay mounted.
+  for (let n = 1; n <= 9; n++) {
+    await openInNewTab(page, `Other ${n}`);
+    await until(async () => (await tabs(page).count()) === n + 1, 5000, "its tab");
+  }
+  await tabs(page).nth(0).click();
+  const second = activeEditor(page).getByText("second");
+  await second.click();
+  await page.keyboard.press(`${MOD}+z`);
+  await until(async () => (await second.count()) === 0, 5000, "undone");
+  expect(await activeEditor(page).textContent()).toContain("first");
+});
+
 describe("code blocks", () => {
   test("the language is picked from a searchable list, by keyboard", async () => {
     await createDoc(page, "Snippets", "```js ");
@@ -510,6 +532,41 @@ describe("block handle", () => {
     await plus.click({ modifiers: ["Alt"] });
     await page.getByRole("listbox", { name: "Insert block" }).waitFor();
     expect(await lines()).toEqual(["First", "/", "/", "Second"]);
+  });
+
+  test("is centred on a divider", async () => {
+    await createDoc(page, "Divided", "Above");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("---", { delay: 10 });
+    await page.keyboard.type("Below", { delay: 10 });
+    const rule = (await activeEditor(page).locator("hr").boundingBox())!;
+    const middle = rule.y + rule.height / 2;
+    await page.mouse.move(5, middle);
+    await page.mouse.move(rule.x + 40, middle, { steps: 8 });
+    const handle = await handleBox();
+    expect(Math.abs(handle.y + handle.height / 2 - middle)).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: "/tmp/lydie-divider-handle.png" });
+  });
+
+  test("stays while the pointer crosses a table row's grip, and goes when it leaves", async () => {
+    await createDoc(page, "Gripped", "Above");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("/table", { delay: 10 });
+    await page.keyboard.press("Enter");
+    const cell = (await activeEditor(page).locator("th").first().boundingBox())!;
+    const y = cell.y + cell.height / 2;
+    await page.mouse.move(cell.x + 40, y);
+    await page.mouse.move(cell.x + 20, y, { steps: 4 });
+    const at = await handleBox();
+    const control = page.locator("[data-table-control=row]");
+    await control.waitFor();
+    const grip = (await control.boundingBox())!;
+    await page.mouse.move(grip.x + grip.width / 2, y, { steps: 4 });
+    expect(await control.evaluate((el) => el.matches(":hover"))).toBe(true);
+    expect(await handleBox()).toEqual(at);
+
+    await page.mouse.move(5, 5);
+    await page.getByRole("button", { name: "Block options" }).waitFor({ state: "hidden" });
   });
 
   test("drags every block of a selection from the handle of one of them", async () => {
@@ -956,6 +1013,37 @@ describe("settings", () => {
 });
 
 describe("storage", () => {
+  test("the tree with nothing expanded is the top level, asked once and watched", async () => {
+    await createDoc(page, "Garden");
+    const read = await page.evaluate(async () => {
+      const { backend } = (window as any).__lydie.host;
+      const { workspaceId } = backend.info;
+      const all: any[] = await backend.query("doc.tree", { workspaceId });
+      const garden = all.find((entry) => entry.title === "Garden");
+      await backend.ops.doc.create({ workspaceId, parentId: garden.id, title: "Shed" });
+      const input = { workspaceId, expanded: [] };
+      const handle = backend.live("doc.tree", input);
+      const watched = await new Promise<any[]>((resolve) => {
+        const look = () => {
+          const { data, isLoading } = handle.getSnapshot();
+          if (!isLoading) resolve(data);
+        };
+        handle.subscribe(look);
+        look();
+      });
+      const titles = (entries: any[]) => entries.map((entry) => entry.title);
+      return {
+        asked: titles(await backend.query("doc.tree", input)),
+        watched: titles(watched),
+        open: titles(await backend.query("doc.tree", { workspaceId, expanded: [garden.id] })),
+      };
+    });
+    expect(read.asked).toContain("Garden");
+    expect(read.asked).not.toContain("Shed");
+    expect(read.watched).toEqual(read.asked);
+    expect(read.open).toContain("Shed");
+  });
+
   test("two pages of the app at once share one database, or hand it over cleanly", async () => {
     const second = await context.newPage();
     const secondErrors = watchErrors(second);

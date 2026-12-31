@@ -21,7 +21,8 @@ import { createCollectionList } from "./list.ts";
 import type { CollectionListState, ListItem } from "./list.ts";
 import { listParams, listProperties, takesPages } from "./query.ts";
 import { cellPress, tableColumns } from "./table.ts";
-import { leadingCheck, valueParts } from "./values.ts";
+import { groupWho, leadingCheck, valueParts } from "./values.ts";
+import type { Names } from "./values.ts";
 import { pressButton } from "./writes.ts";
 
 // The rows in State go in steps of so many, one step past the screen on either side.
@@ -119,13 +120,15 @@ export function listBody(ports: BodyPorts, kind: "list" | "table", first: Shown)
   // The same ones while the groups are: a view can have a thousand.
   let made: Pick<CollectionListState, "groups" | "closed"> & {
     grouping: DatabaseProperty | undefined;
+    names: Names;
     sections: CollectionSection[];
-  } = { groups: [], closed: new Set(), grouping: undefined, sections: [] };
+  } = { groups: [], closed: new Set(), grouping: undefined, names: new Map(), sections: [] };
   function sectionsNow() {
     const { groups, closed } = list.getSnapshot();
     const { grouping } = drawn;
-    if (made.groups === groups && made.closed === closed && made.grouping === grouping)
-      return made.sections;
+    const { names } = drawn.shown;
+    const isSame = made.groups === groups && made.closed === closed && made.names === names;
+    if (isSame && made.grouping === grouping) return made.sections;
     const colors = new Map(
       grouping?.config.options?.map(({ name, color }) => [name, color] as const).reverse(),
     );
@@ -137,13 +140,13 @@ export function listBody(ports: BodyPorts, kind: "list" | "table", first: Shown)
       .filter((group) => group.count > 0)
       .map(({ key, label, count, start }): CollectionSection => ({
         id: sectionId(key),
-        label: groupLabel(key, grouping, label, spansYears),
+        label: groupLabel(key, grouping, label ?? groupWho(key, grouping, names), spansYears),
         color: key === null ? null : (colors.get(key) ?? null),
         count,
         start,
         collapsed: closed.has(key),
       }));
-    made = { groups, closed, grouping, sections };
+    made = { groups, closed, grouping, names, sections };
     return sections;
   }
 

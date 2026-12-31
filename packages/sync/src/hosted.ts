@@ -12,7 +12,7 @@ import { createHostedSearch } from "./search.ts";
 import type { HostedSearch } from "./search.ts";
 import { createSession, hostedDatabaseName } from "./session.ts";
 import type { Session, SessionState, SessionUser, WindowScope } from "./session.ts";
-import { createHostedSync, toBackendStatus } from "./sync.ts";
+import { createHostedSync, toBackendStatus, withPageText } from "./sync.ts";
 import type { BackendStatusShape, HostedSync, SyncStatus } from "./sync.ts";
 import { createObservable } from "./types.ts";
 import type {
@@ -229,7 +229,7 @@ export async function createHostedBackendParts<R>(
     user,
     versions: createHostedVersions(session.api),
   });
-  const sync = createHostedSync({
+  const engine = createHostedSync({
     store,
     api: session.api,
     session: session.state,
@@ -256,10 +256,20 @@ export async function createHostedBackendParts<R>(
       })
     : null;
 
+  const sync: HostedSync = collab
+    ? {
+        ...engine,
+        status: withPageText(engine.status, collab.hasUnsentText, (status) =>
+          status.state === "synced" ? { ...status, state: "syncing" } : status,
+        ),
+      }
+    : engine;
+
+  // Of the rows alone: what this starts sends the text of pages.
   const isSynced = (status: SyncStatus) => status.state === "synced" && !status.awaitingFirstSync;
   const synced: Observable<boolean> = {
-    get: () => isSynced(sync.status.get()),
-    subscribe: (listener) => sync.status.subscribe((next) => listener(isSynced(next))),
+    get: () => isSynced(engine.status.get()),
+    subscribe: (listener) => engine.status.subscribe((next) => listener(isSynced(next))),
   };
   const offSynced = collab
     ? [
@@ -291,7 +301,8 @@ export async function createHostedBackendParts<R>(
     }
   });
 
-  let backend = toBackendStatus(sync.status.get());
+  const readBackend = () => toBackendStatus(sync.status.get(), sync.rejected.get());
+  let backend = readBackend();
   return {
     scope: options.scope,
     workspaceId: options.scope.workspaceId,
@@ -306,11 +317,17 @@ export async function createHostedBackendParts<R>(
     status: sync.status,
     backendStatus: {
       get() {
-        const next = toBackendStatus(sync.status.get());
+        const next = readBackend();
         if (JSON.stringify(next) !== JSON.stringify(backend)) backend = next;
         return backend;
       },
-      subscribe: (listener) => sync.status.subscribe(() => listener()),
+      subscribe(listener) {
+        const offs = [
+          sync.status.subscribe(() => listener()),
+          sync.rejected.subscribe(() => listener()),
+        ];
+        return () => offs.forEach((off) => off());
+      },
     },
     needsReopen,
     async start() {

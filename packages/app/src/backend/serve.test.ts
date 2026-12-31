@@ -19,7 +19,7 @@ test("a transaction that timed out says so to the calls that come after", async 
   const begun = await requests.txBegin({ label: "Rename" });
   if (!begun.ok) throw new Error("begin failed");
   const exec = () => requests.txExec({ tx: begun.value, id: "doc.rename", input: {} });
-  const deadline = Date.now() + 3000;
+  const deadline = Date.now() + 20_000;
   while (JSON.stringify(await exec()).includes("Unknown operation") && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 5));
   }

@@ -9,7 +9,7 @@ import type {
   ServiceClient,
   ServiceDefinition,
 } from "@lydie/platform";
-import type { Backend, Observable } from "@lydie/plugin-api";
+import type { Backend, BackendStatus, Observable } from "@lydie/plugin-api";
 import type {
   AccountApi,
   AccountState,
@@ -363,6 +363,31 @@ export async function desktopCollab(
   });
   pushPendingWhenSynced(collab, synced);
   return collab;
+}
+
+// The main process syncs rows and files; whether the text of pages is sent is known only here.
+export async function sayUnsentText(
+  backend: Backend,
+  account: AccountApi,
+  { hasUnsentText }: Pick<Collab, "hasUnsentText">,
+): Promise<{ backend: Backend; account: AccountApi }> {
+  const { withPageText } = await import("./hosted-lazy.ts");
+  const status = withPageText<BackendStatus>(backend.status, hasUnsentText, (now) =>
+    now.sync === "synced" ? { ...now, sync: "syncing" } : now,
+  );
+  const { sync } = account;
+  return {
+    backend: { ...backend, status: { ...backend.status, ...status } },
+    account: {
+      ...account,
+      sync: sync && {
+        ...sync,
+        details: withPageText(sync.details, hasUnsentText, (now) =>
+          now.state === "synced" ? { ...now, state: "syncing" } : now,
+        ),
+      },
+    },
+  };
 }
 
 // A desktop window with neither a folder nor a hosted workspace: the start screen picks one.

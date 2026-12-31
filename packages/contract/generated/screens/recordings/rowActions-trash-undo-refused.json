@@ -38,7 +38,7 @@
      {
       "type": "toast",
       "style": "success",
-      "message": "Moved to trash",
+      "message": "Moved “Tent” to trash",
       "detail": null,
       "undo": {
        "step": "1",

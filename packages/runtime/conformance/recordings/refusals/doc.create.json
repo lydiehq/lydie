@@ -34,5 +34,8 @@
 {"do":"execute","operation":"doc.create","input":{"workspaceId":"ws1","beforeId":""},"expect":{"error":{"code":"invalid_input"}}},
 {"do":"execute","operation":"doc.create","input":{"workspaceId":"ws1","sortKey":null},"expect":{"error":{"code":"invalid_input"}}},
 {"do":"execute","operation":"doc.create","input":{"workspaceId":"ws1","sortKey":7},"expect":{"error":{"code":"invalid_input"}}},
-{"do":"execute","operation":"doc.create","input":{"workspaceId":"ws1","sortKey":""},"expect":{"error":{"code":"invalid_input"}}}
+{"do":"execute","operation":"doc.create","input":{"workspaceId":"ws1","sortKey":""},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.create","input":{"workspaceId":"ws1","siblings":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.create","input":{"workspaceId":"ws1","siblings":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.create","input":{"workspaceId":"ws1","siblings":""},"expect":{"error":{"code":"invalid_input"}}}
 ]}

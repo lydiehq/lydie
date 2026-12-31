@@ -605,6 +605,30 @@ describe("external changes (watcher)", () => {
     expect(seen).toBe("Edited|Late|after\n");
   });
 
+  test("a delete the watcher loses is noticed once the folder is quiet", async () => {
+    const folder = fixtureVault({ "Gone.md": "going\n", "Edited.md": "before\n" });
+    const files = nodeVaultFiles(folder);
+    const vault = await openTestVault(folder, {
+      watch: { debounceMs: 5 },
+      files: {
+        ...files,
+        watch: (listener) =>
+          files.watch((changes) => {
+            const kept = changes.filter((c) => c.type === "rescan" || c.path !== "Gone.md");
+            if (kept.length) listener(kept);
+          }),
+      },
+    });
+    writeFileSync(join(folder, "Edited.md"), "after\n");
+    rmSync(join(folder, "Gone.md"));
+    const seen = await waitFor(
+      () => titles(vault),
+      (t) => t.length === 1,
+      30_000,
+    );
+    expect(seen).toEqual(["Edited"]);
+  });
+
   for (const how of ["is moved away", "is emptied, as a mount point without its disk"] as const) {
     test(`pages and their history stay when the whole folder ${how}`, async () => {
       const folder = fixtureVault({

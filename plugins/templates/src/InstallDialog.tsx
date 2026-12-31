@@ -1,13 +1,21 @@
 // "Open in Lydie" for a template (`/template/<slug>`): what it adds, where, and Add.
-import { templateSummary, useApp, useWorkspaceName } from "@lydie/plugin-api";
-import type { TemplateSummary } from "@lydie/plugin-api";
-import { useAccount } from "@lydie/plugin-api/hosted";
+import {
+  loadFindCandidates,
+  PagePicker,
+  templateSummary,
+  useApp,
+  useQuery,
+  useWorkspaceName,
+} from "@lydie/plugin-api";
+import type { FindCandidate, TemplateSummary } from "@lydie/plugin-api";
+import { spaceName, teamspacesShown, useAccount } from "@lydie/plugin-api/hosted";
 import type { HostedWorkspaceSummary, LocalWorkspaceSummary } from "@lydie/plugin-api/hosted";
 import type { TemplateBundle } from "@lydie/plugin-api/templates";
 import { Button, Dialog, Heading, Modal, Select, SelectItem } from "@lydie/plugin-api/ui";
 import { useEffect, useState } from "react";
 
 import { errorText, installTemplate, loadBundle } from "./install.ts";
+import type { Place } from "./install.ts";
 import { clearPending, writePending } from "./pending.ts";
 
 export type InstallProps = { slug: string };
@@ -42,6 +50,26 @@ export function contentsOf(bundle: TemplateBundle): string[] {
   return lines;
 }
 
+type Top = Place & { id: string; title: string };
+
+// The top level, or the top of each teamspace the person is in and of Private while teamspaces show.
+function useTops(workspaceId: string, me: string | null): Top[] {
+  const teamspaces = useQuery("workspace.teamspaces", { workspaceId }).data;
+  const mine = useQuery("teamspace.memberships", me ? { workspaceId, userId: me } : null).data;
+  const top: Top = { id: "top", title: "The top level", parentId: null };
+  if (!me || !teamspacesShown(teamspaces)) return [top];
+  const joined = teamspaces.filter((t) => mine.some((m) => m.teamspaceId === t.id));
+  return [
+    ...joined.map((t) => ({
+      id: `space:${t.id}`,
+      title: spaceName(t, true),
+      parentId: null,
+      teamspaceId: t.id,
+    })),
+    { id: "space:private", title: "Private", parentId: null, teamspaceId: null },
+  ];
+}
+
 export function InstallDialog({ close, props }: { close: () => void; props: unknown }) {
   const app = useApp();
   const workspaceName = useWorkspaceName();
@@ -54,6 +82,11 @@ export function InstallDialog({ close, props }: { close: () => void; props: unkn
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const signedIn = state.status === "signed-in";
+  const here = app.workspace.workspaceId;
+  const tops = useTops(here, state.status === "signed-out" ? null : state.user.id);
+  const [place, setPlace] = useState<Place & { name: string }>({ parentId: null, name: "" });
+  const [placing, setPlacing] = useState(false);
+  const [candidates, setCandidates] = useState<FindCandidate[] | null>(null);
 
   useEffect(() => {
     if (!slug) return;
@@ -78,7 +111,6 @@ export function InstallDialog({ close, props }: { close: () => void; props: unkn
       live = false;
     };
   }, [api, signedIn]);
-  const here = app.workspace.workspaceId;
   const others: Choice[] = [
     ...(signedIn ? hosted : [])
       .filter((w) => w.id !== here)
@@ -135,7 +167,10 @@ export function InstallDialog({ close, props }: { close: () => void; props: unkn
       });
       return;
     }
-    installTemplate(app, slug).then(
+    installTemplate(app, slug, {
+      parentId: place.parentId,
+      ...(place.teamspaceId === undefined ? {} : { teamspaceId: place.teamspaceId }),
+    }).then(
       () => {
         clearPending(app.storage);
         close();
@@ -192,12 +227,42 @@ export function InstallDialog({ close, props }: { close: () => void; props: unkn
               </SelectItem>
             ))}
           </Select>
-        ) : (
-          <p className="text-sm text-gray-600">
-            It goes at the top of <span className="text-gray-900">{choice.name}</span>. You can undo
-            it in one step.
-          </p>
-        )}
+        ) : null}
+        {choice.key === "here" &&
+          (placing ? (
+            <PagePicker
+              label="Put it in"
+              tops={tops}
+              candidates={candidates}
+              onCancel={() => setPlacing(false)}
+              onPick={(id) => {
+                const top = tops.find((t) => t.id === id);
+                const page = candidates?.find((c) => c.id === id);
+                setPlace(
+                  top
+                    ? { ...top, name: top.title }
+                    : { parentId: id, name: page?.title || "Untitled" },
+                );
+                setPlacing(false);
+              }}
+            />
+          ) : (
+            <p className="text-sm text-gray-600">
+              It goes in{" "}
+              <span className="text-gray-900">{place.name || `${choice.name}, at the top`}</span>.{" "}
+              <Button
+                variant="ghost"
+                size="xs"
+                className="-mx-1 align-baseline text-gray-900 underline"
+                onPress={() => {
+                  setPlacing(true);
+                  void loadFindCandidates(app).then(setCandidates, () => setCandidates([]));
+                }}
+              >
+                Choose another place
+              </Button>
+            </p>
+          ))}
         {api && !signedIn && (
           <p className="text-sm text-gray-600">
             Want it in a cloud workspace?{" "}

@@ -28,7 +28,7 @@ import {
   SpaceIcon,
   Switch,
 } from "@lydie/plugin-api/ui";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
 
 import { atLeast, errorText, LEVELS } from "./errors.ts";
@@ -130,6 +130,7 @@ export function ShareDialog({ close, props }: { close: () => void; props: unknow
   const busy = action.pending;
   const [error, setError] = useState<string | null>(null);
   const listId = useId();
+  const field = useRef<HTMLInputElement>(null);
 
   const info = sharing.data;
   const canManage = atLeast(info?.myLevel, "full");
@@ -266,6 +267,9 @@ export function ShareDialog({ close, props }: { close: () => void; props: unknow
               : `Shared with ${email}`,
       });
       setQuery("");
+      // With the field empty the Invite button is disabled, and focus on it would be lost: Escape
+      // no longer reached the dialog.
+      field.current?.focus();
       await sharing.reload();
     };
     void action.run(() =>
@@ -295,6 +299,7 @@ export function ShareDialog({ close, props }: { close: () => void; props: unknow
                     {/* Focus stays in the field, which drives the suggestions below through
                         aria-activedescendant (as the person property's picker does). */}
                     <Input
+                      ref={field}
                       size="sm"
                       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- an ARIA combobox (no native one)
                       role="combobox"

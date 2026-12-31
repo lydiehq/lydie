@@ -22,6 +22,7 @@ struct WorkspacesScreen: View {
             case .signIn: shell.present(.signIn)
             case .openCaptures: shell.present(.captures)
             case .openStore: shell.openStore()
+            case .openLink(let link): shell.open(address: link.url, failed: link.failed)
             case .share(let share): shared = SharedText(text: share.text)
             case .confirm(let ask):
                 shell.ask(ask.message, detail: ask.detail, confirm: ask.confirm, isDestructive: ask.destructive) {
@@ -85,6 +86,9 @@ private struct WorkspacesList: View {
                 Section {
                     if let waiting = state.waiting { Button(waiting) { dispatch(.openCaptures) }.accessibilityIdentifier("captures") }
                 } footer: { Text(state.sharing).foregroundStyle(Ink.secondary).accessibilityIdentifier("sharing") }
+                if let delete = state.deleteAccount {
+                    Section { Button(delete, role: .destructive) { dispatch(.deleteAccount) }.accessibilityHint("Opens your browser").accessibilityIdentifier("deleteAccount") }
+                }
             }
             .listRowBackground(Ink.pressed)
         }

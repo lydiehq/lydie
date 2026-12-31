@@ -250,6 +250,7 @@ export function openScreen(app: App, core: Core, name: string, open: unknown) {
               };
             },
           ),
+          webUrl: app.setup.webUrl,
           list: async () => (await cloud?.session.workspaces()) ?? [],
           open: (id) =>
             app.openWorkspace(id === null ? LOCAL : { kind: "hosted", workspaceId: id }),

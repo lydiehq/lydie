@@ -1,7 +1,7 @@
 import { mcpToolOf } from "../define.ts";
 import type { AnyOperation } from "../define.ts";
 import type { Registry } from "../registry.ts";
-import { toJsonSchema } from "./json-schema.ts";
+import { toJsonSchema, withoutRecorded } from "./json-schema.ts";
 import type { JsonSchema } from "./json-schema.ts";
 
 // An MCP tool definition (spec 2026-07-28). Identical in local and hosted mode; not versioned.
@@ -120,8 +120,13 @@ export function toMcpTool(op: AnyOperation, options: { outputSchema?: boolean } 
     name: tool.name,
     title: tool.title,
     description: op.description ? `${op.summary}. ${op.description}` : `${op.summary}.`,
-    inputSchema: typedParameters(withConnectionDefaults(selfContained(op.input, "input"))),
-    ...(withOutput ? { outputSchema: withUrlProperty(selfContained(op.output, "output")) } : {}),
+    inputSchema: withRowInput(
+      typedParameters(withConnectionDefaults(selfContained(op.input, "input", op.recorded))),
+      tool.rowInput,
+    ),
+    ...(withOutput
+      ? { outputSchema: withUrlProperty(selfContained(tool.answer?.schema ?? op.output, "output")) }
+      : {}),
     annotations: {
       title: tool.title,
       readOnlyHint: op.readOnly,
@@ -133,10 +138,21 @@ export function toMcpTool(op: AnyOperation, options: { outputSchema?: boolean } 
   };
 }
 
+// A unique id has not the pattern of an id.
+function withRowInput(schema: JsonSchema, key: string | undefined): JsonSchema {
+  if (!key) return schema;
+  const row = { type: "string", description: 'Its id, or a row\'s unique id ("LYD-12").' };
+  return { ...schema, properties: { ...(schema.properties as object), [key]: row } };
+}
+
 // MCP wants an object schema at the root, so a top-level `$ref` (e.g. an output that is exactly
 // `Document`) is replaced by its definition.
-function selfContained(schema: AnyOperation["input"], io: "input" | "output"): JsonSchema {
-  const { schema: converted, defs } = toJsonSchema(schema, io);
+function selfContained(
+  schema: AnyOperation["input"],
+  io: "input" | "output",
+  recorded?: readonly string[],
+): JsonSchema {
+  const { schema: converted, defs } = withoutRecorded(toJsonSchema(schema, io), recorded);
   let json = converted;
   const ref = json.$ref;
   if (typeof ref === "string" && Object.keys(json).length === 1) {

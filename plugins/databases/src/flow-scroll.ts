@@ -26,3 +26,46 @@ export function shownOf(el: HTMLElement, outer: HTMLElement | null) {
   if (!outer) return flowWindow(box.top, 0, window.innerHeight);
   return flowWindow(box.top, outer.getBoundingClientRect().top, outer.clientHeight);
 }
+
+// How far a header `header` tall goes down with the page: until its table's last row is all that shows.
+export const headerRoom = (table: number, header: number) => Math.max(0, table - 2 * header);
+
+type ScrollTimelineClass = new (options: { source: Element }) => AnimationTimeline;
+
+// Keeps a table's header at the top of the page around it while the table is on screen. The table
+// scrolls sideways inside itself, and `position: sticky` sticks to that scroller, not to the page's.
+// Where the browser has scroll timelines the header moves with the page's own scrolling; where not,
+// at each call. Returns what to call when something scrolled or changed size.
+export function pinHeader(header: HTMLElement, table: HTMLElement, outer: HTMLElement) {
+  const Timeline = (globalThis as { ScrollTimeline?: ScrollTimelineClass }).ScrollTimeline;
+  let animation: Animation | null = null;
+  let last = "";
+  return {
+    update() {
+      const { top, height } = table.getBoundingClientRect();
+      const room = headerRoom(height, header.offsetHeight);
+      const gone = outer.getBoundingClientRect().top - top;
+      if (!Timeline) {
+        header.style.transform = `translateY(${Math.min(room, Math.max(0, gone))}px)`;
+        return;
+      }
+      const start = Math.round(outer.scrollTop - gone);
+      const key = `${start} ${room}`;
+      if (key === last) return;
+      last = key;
+      animation?.cancel();
+      animation = room
+        ? header.animate({ transform: ["translateY(0)", `translateY(${room}px)`] }, {
+            fill: "both",
+            timeline: new Timeline({ source: outer }),
+            rangeStart: `${start}px`,
+            rangeEnd: `${start + room}px`,
+          } as KeyframeAnimationOptions)
+        : null;
+    },
+    stop() {
+      animation?.cancel();
+      header.style.transform = "";
+    },
+  };
+}
