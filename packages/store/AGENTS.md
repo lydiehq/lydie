@@ -58,7 +58,8 @@ type Store = {
   ports: { db: Db; search: Search };     // createRuntime({ ...store.ports, actor })
   getDoc(id, { includeBody? }), listTree(ws, TreeOptions), search(ws, text, { limit? }), backlinks(id);
   query(q): Promise<T[]>;
-  live(q, { throttleMs? }): LiveQuery<T>;  // { state: { data, isLoading, error }, subscribe, close }
+  live(q, { throttleMs? }): LiveQuery<T>;  // { state: { data, isLoading, error }, subscribe, refresh, close }
+                                           // refresh(done): done once state holds all committed before
                                            // re-runs on changes to `q.tables`; nothing is resolved at runtime
   status: { get(): StoreStatus; subscribe(fn) };   // StoreStatus below
   fileIndex: { list, putMany, remove, removeMany };

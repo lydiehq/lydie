@@ -17,9 +17,13 @@ function combine<T>(
   let state: LiveState<T> = LOADING;
   let last: readonly unknown[] = [];
   const listeners = new Set<() => void>();
-  const update = () => {
+  const emit = () => {
+    for (const listener of [...listeners]) listener();
+  };
+  // Whether there is something new to emit.
+  const read = (): boolean => {
     const states = parts.map((p) => p.state);
-    if (states.some((s) => s.isLoading)) return;
+    if (states.some((s) => s.isLoading)) return false;
     const error = states.find((s) => s.error)?.error;
     const data = states.map((s) => s.data);
     if (
@@ -28,11 +32,14 @@ function combine<T>(
       data.length === last.length &&
       data.every((d, i) => d === last[i])
     ) {
-      return;
+      return false;
     }
     last = data;
     state = { data: error ? state.data : derive(), isLoading: false, error };
-    for (const listener of [...listeners]) listener();
+    return true;
+  };
+  const update = () => {
+    if (read()) emit();
   };
   const offs = parts.map((p) => p.subscribe(update));
   update();
@@ -43,6 +50,17 @@ function combine<T>(
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
+    },
+    refresh(done) {
+      let left = parts.length;
+      for (const part of parts) {
+        part.refresh(() => {
+          if (--left > 0) return;
+          const news = read();
+          done();
+          if (news) emit();
+        });
+      }
     },
     async close() {
       for (const off of offs) off();

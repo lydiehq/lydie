@@ -45,6 +45,7 @@ export function liveView(
       return view.state;
     },
     subscribe: (listener) => view.subscribe(listener),
+    refresh: (done) => view.refresh(done),
     async close() {
       off();
       await Promise.all([view.close(), properties.close()]);
