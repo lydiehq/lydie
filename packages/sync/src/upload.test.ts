@@ -43,6 +43,53 @@ async function failure(promise: Promise<unknown>): Promise<ApiError> {
 }
 
 describe("uploader", () => {
+  test("a body the server could not merge is among the refused changes, with what was written", async () => {
+    const { core, api, rejected, warnings } = setup(0);
+    const oplog = memoryOplog([
+      makeOp("doc.updateBody", { id: "page", markdown: "mine", base: "before" }),
+      makeOp("doc.rename", { id: "page", title: "T" }),
+    ]);
+    const [entry] = await oplog.list();
+    // As the core answers.
+    core.hook = ({ path }) =>
+      path === "/v1/sync/upload"
+        ? Response.json({
+            results: oplog.entries.map(({ id, operation }) => ({
+              id,
+              operation,
+              status: "applied",
+              ...(operation === "doc.updateBody"
+                ? {
+                    warnings: ["doc.updateBody page: conflicts with changes made since its base"],
+                    conflicts: [{ id: "page", details: { reason: "conflict", theirs: "theirs" } }],
+                  }
+                : {}),
+            })),
+          })
+        : undefined;
+    const uploader = createUploader({
+      api,
+      oplog,
+      backoff: fast,
+      onRejected: (r) => rejected.push(...r),
+      onWarnings: (w) => warnings.push(...w),
+    });
+    expect(await uploader.drain()).toEqual({ uploaded: 1, rejected: 1, batches: 1 });
+    expect(rejected).toMatchObject([
+      {
+        operationId: entry!.id,
+        operation: "doc.updateBody",
+        input: { markdown: "mine" },
+        reason: { code: "conflict" },
+      },
+    ]);
+    expect(rejected[0]!.reason.message).toBe(
+      "Someone else changed the same text of this page. Their text was kept.",
+    );
+    expect(warnings).toEqual([]);
+    expect(await oplog.list()).toEqual([]);
+  });
+
   test("drains the log oldest first in batches of at most 500", async () => {
     const { core, oplog, uploader } = setup(1203);
     const ids = (await oplog.list()).map((e) => e.id);

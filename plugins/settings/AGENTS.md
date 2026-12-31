@@ -41,19 +41,31 @@ one per plugin, so "templates" finds Plugins › Templates). The command palette
 instead of opening the palette; a field that records a shortcut has `data-records-keys` and gets
 the key itself. Escape closes the innermost
 layer first. Closing fades out like the other dialogs: the Modal closes, and the overlay is
-closed once the content has unmounted (`CloseWhenGone`); the host closing it (Back) is instant. Pages: General (a synced workspace's picture, `AvatarEditor` on a squircle saved with
+closed once the content has unmounted (`CloseWhenGone`); the host closing it (Back) is instant.
+
+The navigation has three groups (`GROUP_ORDER` in `navigation.ts`), by what a setting belongs to.
+Put a page where its reason holds, and do not add a group for one page:
+
+- **Workspace**: the workspace that is open, the same for everyone in it. General, Members,
+  Teamspaces, Files & links, Import and export, Publishing, Activity.
+- **Personal**: the person, whatever workspace is open. Account, Preferences, Keyboard shortcuts.
+- **App**: Lydie itself and what plugs into it. Plugins, Agents & API, Chats, Vim, About. A page
+  that names no group lands here.
+
+Pages: General (group "Workspace": a synced workspace's picture, `NotebookEditor` saved with
 `workspace.setImage`, owners and admins only; "Delete workspace" for a cloud workspace's owner,
 `DeleteWorkspace.tsx`: type the name, `workspace.delete`, then the window opens another cloud
 workspace or this device's own; workspace name, `workspace.rename` (not in a folder
-window, whose name is its folder's; owners and admins in a cloud workspace), theme, reduce motion, editor font (Default, Serif, Mono; each choice drawn in itself)/font size/line width/spellcheck, on Windows and Linux desktops "Keep Lydie running when its windows are closed" (`KeepRunningSetting.tsx` over `app.keepRunning`), and on desktop a Privacy section, `PrivacySetting.tsx`: the app lock
+window, whose name is its folder's; owners and admins in a cloud workspace)), Preferences (group
+"Personal", `pages/Preferences.tsx`, what applies to this device whatever workspace is open: theme, reduce motion, editor font (Default, Serif, Mono; each choice drawn in itself)/font size/line width/spellcheck, on Windows and Linux desktops "Keep Lydie running when its windows are closed" (`KeepRunningSetting.tsx` over `app.keepRunning`), and on desktop a Privacy section, `PrivacySetting.tsx`: the app lock
 (`AppLockSetting.tsx` over `app.appLock`: turn on, lock now, change, turn off, idle time, Touch ID)
-and "Hide from screen sharing" over `app.screenCapture`), Keyboard shortcuts (record, conflict detection with "Use it here", clear, reset,
+and "Hide from screen sharing" over `app.screenCapture`), Keyboard shortcuts (group "Personal"; record, conflict detection with "Use it here", clear, reset,
 reset all, filter; commands with `bindable: false` are left out unless they still have a key), Files & links (listed only in folder windows, `app.services.vault`: attachments folder, excluded
 folders, link format and path, and what keeps version history (snapshots, git or off), kept in the folder's `.lydie/workspace.json`), Plugins (on/off
 per device via `app.plugins`, applied on reload), Agents & API (local MCP server toggle under "On this computer", shown only in folder
 workspaces, hosted MCP URL with copyable client configs (`mcp-snippets.ts`: API token or OAuth),
 connected OAuth apps with Disconnect (the question names what the grant allowed), hosted API URL, personal API tokens of the hosted workspace:
-create with access (read and write, read only, or add to the inbox only: `inbox:write`) and
+create with access (read and write, read only, or only add to the inbox and to collections that take clips: `inbox:write`) and
 expiry, secret shown once and filled into the configs, revoke; for a Lydie admin (`AccountUser.admin`), an
 inbox-only token also shows a web clipper key (`encodeClipperKey`), marked Alpha), Import and export
 (`pages/ImportExport.tsx`, `/settings/import-export`; Import: the `importer` contributions by
@@ -61,7 +73,7 @@ inbox-only token also shows a web clipper key (`encodeClipperKey`), marked Alpha
 importer is the page's path, `/settings/import-export/notion`, so Home can open one directly): the
 importer's instructions, a drop zone and "Choose file…", reading with progress (Stop), a summary
 (`import-summary.ts`: pages, collections with their pages, files and their size) with what did not
-carry over (files the workspace cannot attach are skipped after reading and named once), then `runImport` with a progress bar per phase (Stop keeps what was written), and the
+carry over (files the workspace cannot attach are skipped after reading and named once), then `runImport` with a progress bar per phase (Stop keeps what was written; `import-run.ts` holds the run, so the dialog can be closed meanwhile and a notice tells the end), and the
 result with "Open" (closes Settings, opens the root page); a cloud workspace is told the pages
 upload in the background. Export: "Export workspace" runs `workspace.export` through `export.ts`, on the
 hosted API for synced workspaces (`account.callContract`), else the window's runtime; a local

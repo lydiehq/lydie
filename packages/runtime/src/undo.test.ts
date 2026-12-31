@@ -268,6 +268,32 @@ const databaseScenarios: Record<string, Scenario> = {
       return () => ctx.ops.database.restore({ id: t.db });
     },
   },
+  "database.setOwner": {
+    async arrange(ctx) {
+      const t = await tasksDb(ctx);
+      return () =>
+        ctx.ops.database.setOwner({
+          id: t.db,
+          owner: { plugin: "tasks", key: "tasks", roles: { estimate: t.estimate.id } },
+        });
+    },
+  },
+  "database.ensureOwned": {
+    async arrange(ctx) {
+      return () =>
+        ctx.ops.database.ensureOwned({
+          workspaceId: WS,
+          owner: { plugin: "tasks", key: "tasks" },
+          plan: {
+            title: "Tasks",
+            properties: [
+              { role: "status", name: "Status", type: "status" },
+              { role: "due", name: "Due", type: "date" },
+            ],
+          },
+        });
+    },
+  },
   "database.setDefinition": {
     async arrange(ctx) {
       const t = await tasksDb(ctx);
@@ -1005,6 +1031,14 @@ describe("sessions and authorship", () => {
     const doc = await runtime.ops.doc.get({ id: a.id });
     expect(doc.document).toMatchObject({ deletedAt: null, properties: { status: "draft" } });
     expect(doc.body?.markdown).toBe("v2");
+  });
+
+  it("refuses to undo a session that nothing is known of", async () => {
+    const { runtime } = setup();
+    await agentSession(runtime);
+    await expect(runtime.ops.history.undoSession({ sessionId: "mcp-2" })).rejects.toMatchObject({
+      code: "not_found",
+    });
   });
 
   it("skips changes that someone else edited later, and what depends on them", async () => {

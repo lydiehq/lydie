@@ -3,15 +3,16 @@
 // each change into one `database.updateView`.
 import { operatorsFor } from "../database/index.ts";
 import type {
-  DatabaseProperty,
   FilterCondition,
   FilterGroup,
   FilterNode,
   FilterOp,
+  FilterScalar,
+  FilterType,
   FilterValue,
-  PropertyType,
   RelativeDate,
 } from "../database/index.ts";
+import { parseBooleanText } from "./parse.ts";
 
 export type Path = readonly number[];
 
@@ -24,9 +25,19 @@ export function toRoot(filter: FilterNode | null | undefined): FilterGroup {
   return { type: "group", combinator: "and", children: [filter] };
 }
 
-// What gets saved: null for an empty filter, the root group otherwise.
-export function fromRoot(root: FilterGroup): FilterNode | null {
+// What gets saved: null for an empty filter, the root group otherwise. `complete` leaves out the
+// conditions still being written.
+export function fromRoot(root: FilterGroup, options?: { complete: boolean }): FilterNode | null {
+  if (options?.complete) return completeFilter(root);
   return root.children.length === 0 ? null : root;
+}
+
+// A filter without the conditions that say nothing yet (isComplete): what a view is narrowed by.
+export function completeFilter(node: FilterNode): FilterNode | null {
+  if (node.type === "condition") return isComplete(node) ? node : null;
+  if (node.type !== "group") return node;
+  const children = node.children.flatMap((child) => completeFilter(child) ?? []);
+  return children.length === 0 ? null : { ...node, children };
 }
 
 export function nodeAt(root: FilterGroup, path: Path): FilterNode | null {
@@ -116,9 +127,37 @@ export function setCombinator(root: FilterGroup, groupPath: Path, combinator: "a
   );
 }
 
-export function needsValue(op: FilterOp): boolean {
-  return op !== "isEmpty" && op !== "isNotEmpty";
+type Arity = "none" | "one" | "many" | "pair";
+
+function arityOf(op: FilterOp): Arity {
+  switch (op) {
+    case "isEmpty":
+    case "isNotEmpty":
+      return "none";
+    case "in":
+    case "notIn":
+      return "many";
+    case "between":
+      return "pair";
+    default:
+      return "one";
+  }
 }
+
+export const needsValue = (op: FilterOp): boolean => arityOf(op) !== "none";
+
+export function conditionValues({ value }: Pick<FilterCondition, "value">): FilterScalar[] {
+  const values =
+    value === undefined || value === null ? [] : Array.isArray(value) ? value : [value];
+  return values.filter((each) => each !== "");
+}
+
+const VALUES_NEEDED: Record<Arity, number> = { none: 0, one: 1, many: 1, pair: 2 };
+
+// Whether a condition has what its operator compares with. One that has not says nothing yet: it
+// must not narrow a view, nor set anything on a new page.
+export const isComplete = (condition: Pick<FilterCondition, "op" | "value">): boolean =>
+  conditionValues(condition).length >= VALUES_NEEDED[arityOf(condition.op)];
 
 export function countConditions(node: FilterNode | null | undefined): number {
   if (!node) return 0;
@@ -127,8 +166,8 @@ export function countConditions(node: FilterNode | null | undefined): number {
 }
 
 // A new condition on a property: its first operator and a neutral value.
-export function defaultCondition(property: { id: string; type: PropertyType }): FilterCondition {
-  const op = operatorsFor(property.type)[0] ?? "eq";
+export function defaultCondition(property: { id: string; type: FilterType }): FilterCondition {
+  const op = filterOps(property.type)[0] ?? "eq";
   if (property.type === "checkbox")
     return { type: "condition", propertyId: property.id, op, value: true };
   if (op === "isEmpty" || op === "isNotEmpty")
@@ -136,20 +175,78 @@ export function defaultCondition(property: { id: string; type: PropertyType }): 
   return { type: "condition", propertyId: property.id, op, value: defaultValue(property.type, op) };
 }
 
-export function defaultValue(type: PropertyType, op: FilterOp): FilterValue {
-  if (op === "in" || op === "notIn") return [];
-  if (op === "between")
-    return [{ relative: "today" }, { relative: "today", amount: 7, unit: "day" }];
-  if (type === "checkbox") return true;
-  if (type === "number" || type === "uniqueId") return null;
-  return "";
+// How a condition's value is picked; "presence": only whether there is one.
+export type FilterKind =
+  "options" | "people" | "pages" | "checkbox" | "date" | "text" | "number" | "presence";
+
+export function filterKind(type: FilterType): FilterKind {
+  switch (type) {
+    case "select":
+    case "status":
+    case "multiSelect":
+      return "options";
+    case "person":
+    case "createdBy":
+    case "updatedBy":
+      return "people";
+    case "relation":
+      return "pages";
+    case "checkbox":
+      return "checkbox";
+    case "date":
+    case "createdTime":
+    case "updatedTime":
+      return "date";
+    case "number":
+    case "uniqueId":
+      return "number";
+    case "files":
+    case "button":
+      return "presence";
+    default:
+      return "text";
+  }
 }
 
-const DATE_TYPES = new Set<PropertyType>(["date", "createdTime", "updatedTime"]);
-const LIST_TYPES = new Set<PropertyType>(["multiSelect", "person", "relation", "files"]);
+// The operators a filter offers: those of the type that its kind has a value for.
+export function filterOps(type: FilterType): readonly FilterOp[] {
+  const ops = operatorsFor(type);
+  return filterKind(type) === "presence" ? ops.filter((op) => !needsValue(op)) : ops;
+}
+
+// A checkbox's value, also as typed ("no").
+export const isUnchecked = (value: unknown): boolean =>
+  value !== undefined && value !== null && parseBooleanText(String(value)) === false;
+
+const sameValue = (a: FilterScalar, b: FilterScalar) => JSON.stringify(a) === JSON.stringify(b);
+
+export const hasValue = (values: readonly FilterScalar[], value: FilterScalar) =>
+  values.some((each) => sameValue(each, value));
+
+export const toggledValue = (values: readonly FilterScalar[], value: FilterScalar) =>
+  hasValue(values, value) ? values.filter((each) => !sameValue(each, value)) : [...values, value];
+
+export function defaultValue(type: FilterType, op: FilterOp): FilterValue {
+  const kind = filterKind(type);
+  switch (arityOf(op)) {
+    case "none":
+      return null;
+    case "many":
+      return [];
+    case "pair":
+      return kind === "date"
+        ? [{ relative: "today" }, { relative: "today", amount: 7, unit: "day" }]
+        : [];
+    case "one":
+      return kind === "checkbox" ? true : kind === "number" ? null : "";
+  }
+}
+
+const DATE_TYPES = new Set<FilterType>(["date", "createdTime", "updatedTime"]);
+const LIST_TYPES = new Set<FilterType>(["multiSelect", "person", "relation", "files"]);
 
 // How an operator reads for a property type (dates read before/after, lists contain).
-export function opLabel(op: FilterOp, type: PropertyType): string {
+export function opLabel(op: FilterOp, type: FilterType): string {
   const date = DATE_TYPES.has(type);
   switch (op) {
     case "eq":

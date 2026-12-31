@@ -1,6 +1,6 @@
 // Small JSON state in userData: recent folders, the last workspace and window bounds. Written
 // atomically and debounced.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 import type { RecentFolder } from "@lydie/platform";
 import { z } from "zod";
@@ -57,9 +57,12 @@ export class StateStore {
   private state: AppState;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private readonly writer: FileWriter;
+  // No state was ever saved here.
+  readonly firstRun: boolean;
 
   constructor(file: string) {
     this.writer = fileWriter(file);
+    this.firstRun = !existsSync(file);
     let raw: unknown = {};
     try {
       raw = JSON.parse(readFileSync(file, "utf8"));

@@ -8,6 +8,7 @@ import {
   definePlugin,
   docPath,
   DocumentSlots,
+  HOME_PATH,
   useApp,
 } from "@lydie/plugin-api";
 import type {
@@ -50,7 +51,7 @@ const hush = () => {
 
 async function setup(
   plugins: readonly PluginDef[],
-  options: { storage?: DeviceStorage; services?: HostServices } = {},
+  options: { storage?: DeviceStorage; services?: HostServices; holdMs?: number } = {},
 ) {
   const store = await openNodeStore({ path: tempDatabase() });
   const hub = createEventHub();
@@ -74,6 +75,7 @@ async function setup(
     storage,
     layoutDebounceMs: 0,
     ...(options.services ? { services: options.services } : {}),
+    ...(options.holdMs !== undefined ? { holdMs: options.holdMs } : {}),
   });
   closers.push(async () => {
     host.dispose();
@@ -546,6 +548,114 @@ describe("plugins that fail", () => {
     expect(host.pluginErrors.get().map((e) => `${e.pluginId}: ${e.error.message}`)).toEqual([
       "second: Its overlay picker is already registered by first",
       "second: Command first.steal is not named after its plugin (second.…)",
+    ]);
+  });
+});
+
+describe("navigation entries", () => {
+  const home = definePlugin({
+    id: "home",
+    name: "Home",
+    activate(ctx) {
+      ctx.sidebar.register({ id: "home", order: 2, component: () => <a href="/">Home</a> });
+    },
+  });
+  const rows = () =>
+    within(screen.getByTestId("sidebar"))
+      .getAllByRole("link")
+      .map((row) => row.textContent);
+
+  test("rows stand between Home and Search by order, and leave nothing behind when disposed", async () => {
+    const owner = capturing("owner");
+    const { host } = await setup([home, owner.plugin]);
+    render(<LydieApp host={host} />);
+    const sidebar = screen.getByTestId("sidebar");
+    const homeRow = within(sidebar).getByRole("region", { name: "home" });
+    const search = within(sidebar).getByRole("button", { name: /^Search/ });
+    expect(homeRow.nextElementSibling).toBe(search.parentElement);
+    const before = sidebar.innerHTML;
+
+    const { navigation } = owner.seen.ctx!;
+    const offs: (() => void)[] = [];
+    await act(async () => {
+      offs.push(
+        navigation.register({ id: "clips", title: "Clips", icon: <svg />, path: "/clips" }),
+        navigation.register({
+          id: "tasks",
+          title: "Tasks",
+          icon: <svg />,
+          path: "/tasks",
+          order: 1,
+          badge: () => <>3</>,
+        }),
+        navigation.register({ id: "chats", title: "Chats", icon: <svg />, path: "/chats" }),
+      );
+    });
+    expect(rows()).toEqual(["Home", "Tasks3", "Clips", "Chats"]);
+    const last = within(sidebar).getByRole("link", { name: "Chats" });
+    expect(last.nextElementSibling).toBe(search.parentElement);
+
+    await act(async () => offs[1]!());
+    expect(rows()).toEqual(["Home", "Clips", "Chats"]);
+    await act(async () => offs.forEach((off) => off()));
+    expect(sidebar.innerHTML).toBe(before);
+  });
+
+  test("a row opens its page as Home's does, and is current from the moment the tab goes there", async () => {
+    const gate = Promise.withResolvers<void>();
+    const owner = capturing("owner", {
+      activate(ctx) {
+        ctx.views.register({ path: HOME_PATH, component: () => null });
+        ctx.views.register({ path: "/tasks", component: () => null, preload: () => gate.promise });
+        ctx.navigation.register({ id: "tasks", title: "Tasks", icon: <svg />, path: "/tasks" });
+      },
+    });
+    const { host } = await setup([owner.plugin], { holdMs: 60_000 });
+    render(<LydieApp host={host} />);
+    const row = screen.getByRole("link", { name: "Tasks" });
+    expect(row.getAttribute("href")).toBe(host.app.href("/tasks"));
+    expect(row.getAttribute("aria-current")).toBeNull();
+
+    await act(async () => void fireEvent.click(row));
+    expect(host.app.activeTab()).toMatchObject({ path: HOME_PATH, opening: "/tasks" });
+    expect(row.getAttribute("aria-current")).toBe("page");
+    await act(async () => gate.resolve());
+    expect(host.app.activeTab()?.path).toBe("/tasks");
+    expect(row.getAttribute("aria-current")).toBe("page");
+
+    await act(async () => host.app.open(HOME_PATH));
+    expect(row.getAttribute("aria-current")).toBeNull();
+    const tabs = host.app.tabs().length;
+    await act(async () => void fireEvent.click(row, { ctrlKey: true }));
+    expect(host.app.tabs()).toHaveLength(tabs + 1);
+  });
+
+  test("the row of a plugin that is not out yet carries the Admin badge", async () => {
+    const entry = (id: string, title: string) => ({ id, title, icon: <svg />, path: `/${id}` });
+    const out = capturing("out", {
+      activate: (ctx) => void ctx.navigation.register(entry("clips", "Clips")),
+    });
+    const early = capturing("early", {
+      adminOnly: true,
+      activate: (ctx) => void ctx.navigation.register(entry("tasks", "Tasks")),
+    });
+    const { host } = await setup([out.plugin, early.plugin]);
+    render(<LydieApp host={host} />);
+    expect(rows()).toEqual(["Clips", "TasksAdmin"]);
+  });
+
+  test("a second entry with a taken id is refused; the first stays", async () => {
+    hush();
+    const entry = (title: string) => ({ id: "tasks", title, icon: <svg />, path: "/tasks" });
+    const first = capturing("first", { activate: (ctx) => ctx.navigation.register(entry("One")) });
+    const second = capturing("second", {
+      activate: (ctx) => ctx.navigation.register(entry("Two"))(),
+    });
+    const { host } = await setup([first.plugin, second.plugin]);
+    render(<LydieApp host={host} />);
+    expect(rows()).toEqual(["One"]);
+    expect(host.pluginErrors.get().map((e) => `${e.pluginId}: ${e.error.message}`)).toEqual([
+      "second: Its navigation tasks is already registered by first",
     ]);
   });
 });

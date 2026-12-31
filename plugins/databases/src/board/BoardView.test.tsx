@@ -8,6 +8,8 @@ import type {
   DatabaseDefinition,
   DatabaseProperty,
   DatabaseView,
+  DatabaseViewParams,
+  ViewGroup,
   ViewRow,
 } from "@lydie/plugin-api/databases";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -35,6 +37,7 @@ const property = (id: string, type: DatabaseProperty["type"]): DatabaseProperty 
   deletedAt: null,
 });
 const status = property("status", "select");
+const team = property("team", "select");
 const view = {
   id: "v",
   name: "Board",
@@ -53,7 +56,7 @@ const view = {
 } as unknown as DatabaseView;
 const definition = {
   database: { id: "db", config: {} },
-  properties: [property("title", "title"), status],
+  properties: [property("title", "title"), status, team],
   views: [view],
 } as unknown as DatabaseDefinition;
 
@@ -72,13 +75,21 @@ const row = (i: number): ViewRow => ({
 });
 const rows = Array.from({ length: COUNT }, (_, i) => row(i));
 
-function setup(count = COUNT) {
+function setup(
+  count = COUNT,
+  shown = view,
+  groups: ViewGroup[] = [{ key: "Todo", subKey: null, count, start: 0 }],
+  columns = groups,
+) {
   const handles = new Map<string, unknown>();
   const executed: [string, unknown][] = [];
   const backend = {
     execute: async (id: string, input: unknown) => void executed.push([id, input]),
     info: { mode: "local", workspaceId: "ws", persistent: true },
-    live: (name: string, params: { window?: { limit: number } }) => {
+    live: (
+      name: string,
+      params: { window?: { limit: number }; view?: DatabaseViewParams["view"] },
+    ) => {
       const key = JSON.stringify([name, params]);
       if (handles.has(key)) return handles.get(key);
       const meta = { kind: "meta", key: "meta", total: count, offset: 0, viewType: "board" };
@@ -87,11 +98,14 @@ function setup(count = COUNT) {
           ? []
           : params.window?.limit === 0
             ? [
-                {
-                  kind: "group",
-                  key: "g",
-                  group: { key: "Todo", subKey: null, count, start: 0 },
-                },
+                // Asked without lanes: the columns alone.
+                ...(params.view?.config?.subGroupBy === null ? columns : groups).map(
+                  (group): DatabaseViewItem => ({
+                    kind: "group",
+                    key: JSON.stringify([group.subKey, group.key]),
+                    group,
+                  }),
+                ),
                 meta as DatabaseViewItem,
               ]
             : [
@@ -124,8 +138,8 @@ function setup(count = COUNT) {
       <HostProvider host={host}>
         <ViewProvider
           definition={definition}
-          savedView={view}
-          view={view}
+          savedView={shown}
+          view={shown}
           overlay={{}}
           overlayKey="overlay"
           params={{ databaseId: "db", viewId: "v" }}
@@ -195,8 +209,8 @@ test("a long column renders the cards near its viewport, and more as it scrolls"
 test("a card dragged within its column lands where the line was, whichever way it went", async () => {
   // Cards 72 px high and 6 apart: the middle of card n is at 78n + 36.
   const between = (n: number) => 78 * n + 36 + 39;
-  const drop = async (moving: number, y: number) => {
-    const { executed } = setup(4);
+  const drop = async (moving: number, y: number, shown = view) => {
+    const { executed } = setup(4, shown);
     await act(async () => {});
     const list = screen.getByTestId("column-cards");
     const data = JSON.stringify({ row: row(moving), key: "Todo", sub: null });
@@ -219,7 +233,59 @@ test("a card dragged within its column lands where the line was, whichever way i
   expect(await drop(0, between(1))).toEqual(["database.moveRow before r2"]);
   expect(await drop(3, between(0))).toEqual(["database.moveRow before r1"]);
   expect(await drop(1, between(3))).toEqual(["database.moveRow after r3"]);
+  // The property it is sorted by is deleted: the cards are in their own order.
+  const sorts = [{ propertyId: "gone", direction: "asc" as const }];
+  const unsorted = { ...view, config: { ...view.config, sorts } };
+  expect(await drop(0, between(1), unsorted)).toEqual(["database.moveRow before r2"]);
   // On either side of itself it stays: nothing to write, or to undo.
   expect(await drop(1, between(0))).toEqual([]);
   expect(await drop(1, between(1))).toEqual([]);
+});
+
+test("a sorted board shows no place for a dragged card, only the column", async () => {
+  const sorts = [{ propertyId: "title", direction: "asc" as const }];
+  setup(4, { ...view, config: { ...view.config, sorts } });
+  await act(async () => {});
+  const event = new MouseEvent("dragover", { bubbles: true, cancelable: true, clientY: 100 });
+  const dataTransfer = { types: ["application/x-lydie-db-card"], dropEffect: "none" };
+  Object.defineProperty(event, "dataTransfer", { value: dataTransfer });
+  await act(async () => void screen.getByTestId("column-cards").dispatchEvent(event));
+  expect(document.querySelector("[data-drop-line]")).toBeNull();
+  expect(document.querySelector("[data-drop-target]")).toBe(
+    screen.getByRole("group", { name: "Todo column" }),
+  );
+});
+
+test("lanes that each hide other empty columns line up, in the columns' own order", async () => {
+  const lanes = {
+    ...view,
+    config: {
+      ...view.config,
+      groupBy: { propertyId: "status", direction: "asc" as const, hideEmpty: true },
+      subGroupBy: { propertyId: "team", direction: "asc" as const },
+    },
+  };
+  const group = (subKey: string | null, key: string, count: number): ViewGroup => ({
+    key,
+    subKey,
+    count,
+    start: 0,
+  });
+  setup(
+    1,
+    lanes,
+    [group("X", "Todo", 1), group("X", "Done", 1), group("Y", "Doing", 1)],
+    [
+      group(null, "Todo", 1),
+      group(null, "Doing", 1),
+      group(null, "Done", 1),
+      group(null, "Cut", 0),
+    ],
+  );
+  await act(async () => {});
+  const columns = [...document.querySelectorAll("section")].map((lane) =>
+    [...lane.querySelectorAll<HTMLElement>("[data-group]")].map((c) => c.dataset.group),
+  );
+  const row = ['"Todo"', '"Doing"', '"Done"'];
+  expect(columns).toEqual([row, row]);
 });

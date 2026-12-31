@@ -1,4 +1,9 @@
-import { buttonLabel, groupLabel, visibleColumns } from "../../collection/index.ts";
+import {
+  buttonLabel,
+  groupLabel,
+  groupsSpanYears,
+  visibleColumns,
+} from "../../collection/index.ts";
 import type { DatabaseProperty, ViewRow } from "../../database/index.ts";
 import {
   createTicks,
@@ -124,11 +129,15 @@ export function listBody(ports: BodyPorts, kind: "list" | "table", first: Shown)
     const colors = new Map(
       grouping?.config.options?.map(({ name, color }) => [name, color] as const).reverse(),
     );
+    const spansYears = groupsSpanYears(
+      grouping,
+      groups.map(({ key }) => key),
+    );
     const sections = groups
       .filter((group) => group.count > 0)
-      .map(({ key, count, start }): CollectionSection => ({
+      .map(({ key, label, count, start }): CollectionSection => ({
         id: sectionId(key),
-        label: groupLabel(key, grouping),
+        label: groupLabel(key, grouping, label, spansYears),
         color: key === null ? null : (colors.get(key) ?? null),
         count,
         start,

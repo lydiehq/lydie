@@ -17,12 +17,11 @@ public struct PageHeadState: Codable, Equatable, Sendable {
     public var titleText: String
     public var placeholder: String
     public var icon: String?
-    public var cover: PageHeadCover?
     public var properties: [LydiePropertyLine]
     /// What the button says that shows every property.
     public var more: String?
 
-    public init(phase: PageHeadPhase, message: String? = nil, content: PageHeadContent, canEdit: Bool, canAddInside: Bool, inside: String? = nil, title: String, titleText: String, placeholder: String, icon: String? = nil, cover: PageHeadCover? = nil, properties: [LydiePropertyLine], more: String? = nil) {
+    public init(phase: PageHeadPhase, message: String? = nil, content: PageHeadContent, canEdit: Bool, canAddInside: Bool, inside: String? = nil, title: String, titleText: String, placeholder: String, icon: String? = nil, properties: [LydiePropertyLine], more: String? = nil) {
         self.phase = phase
         self.message = message
         self.content = content
@@ -33,7 +32,6 @@ public struct PageHeadState: Codable, Equatable, Sendable {
         self.titleText = titleText
         self.placeholder = placeholder
         self.icon = icon
-        self.cover = cover
         self.properties = properties
         self.more = more
     }
@@ -62,58 +60,6 @@ public enum PageHeadContent: String, Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let value = try decoder.singleValueContainer().decode(String.self)
         self = Self(rawValue: value) ?? .unknown
-    }
-}
-
-public enum PageHeadCover: Codable, Equatable, Sendable {
-    case fill(Fill)
-    case image(Image)
-    /// One this build does not know.
-    case unknown(String)
-
-    public struct Fill: Codable, Equatable, Sendable {
-        /// The name of a colour, `gradient:` and one's name, or #rrggbb.
-        public var fill: String
-
-        public init(fill: String) {
-            self.fill = fill
-        }
-    }
-
-    public struct Image: Codable, Equatable, Sendable {
-        /// An attachment's id or an address.
-        public var image: String
-        /// Which part of a tall image shows, from 0 (its top) to 100.
-        public var position: Double
-
-        public init(image: String, position: Double) {
-            self.image = image
-            self.position = position
-        }
-    }
-
-    private enum Tag: String, CodingKey { case kind }
-
-    public init(from decoder: Decoder) throws {
-        let value = try decoder.container(keyedBy: Tag.self).decode(String.self, forKey: .kind)
-        switch value {
-        case "fill": self = .fill(try Fill(from: decoder))
-        case "image": self = .image(try Image(from: decoder))
-        default: self = .unknown(value)
-        }
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: Tag.self)
-        switch self {
-        case .fill(let held):
-            try container.encode("fill", forKey: .kind)
-            try held.encode(to: encoder)
-        case .image(let held):
-            try container.encode("image", forKey: .kind)
-            try held.encode(to: encoder)
-        case .unknown(let value): try container.encode(value, forKey: .kind)
-        }
     }
 }
 

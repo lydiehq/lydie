@@ -1,6 +1,7 @@
 import type {
   AppliedOperation,
   Backlink,
+  DocConflict,
   OutgoingLink,
   SearchHit,
   TreeEntry,
@@ -60,15 +61,7 @@ export type AttachmentUpload = {
   updatedAt: string;
 };
 
-export type DocConflict = {
-  // Document id.
-  id: string;
-  workspaceId: string;
-  // Who raised it, e.g. "sync" or "file"; the UI shows a marker either way.
-  kind: string;
-  details: unknown;
-  detectedAt: string;
-};
+export type { DocConflict };
 
 // What a live query holds at any moment. The same shape everywhere (store.live, React hooks).
 export type LiveState<T> = {

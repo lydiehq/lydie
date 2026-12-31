@@ -325,6 +325,19 @@ const CASES: Record<string, [mine: Do, theirs: Record<string, [Do, "refused" | "
     ],
   ],
   "database.restore": [[(o, { db }) => o.database.delete({ id: db }), {}]],
+  "database.setOwner": [
+    [
+      (o, { db }) =>
+        o.database.setOwner({ id: db, owner: { plugin: "tasks", key: "tasks", roles: {} } }),
+      {
+        "contents: another owner": [
+          (o, { db }) =>
+            o.database.setOwner({ id: db, owner: { plugin: "clips", key: "clips", roles: {} } }),
+          "refused",
+        ],
+      },
+    ],
+  ],
   "database.update": [
     [
       (o, { db, points }) =>

@@ -592,7 +592,6 @@
        "ordered": true,
        "groupName": "Status",
        "lineCount": 3,
-       "cover": null,
        "columns": []
       }
      },
@@ -672,8 +671,7 @@
              }
             ]
            }
-          ],
-          "image": null
+          ]
          }
         ],
         "more": 0
@@ -808,8 +806,7 @@
            }
           ]
          }
-        ],
-        "image": null
+        ]
        },
        {
         "id": "00000000-0000-7000-8000-000000000042",
@@ -839,8 +836,7 @@
            }
           ]
          }
-        ],
-        "image": null
+        ]
        }
       ]
      },
@@ -916,8 +912,7 @@
         "title": "Sand",
         "icon": null,
         "menu": "b",
-        "lines": [],
-        "image": null
+        "lines": []
        }
       ]
      }

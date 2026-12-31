@@ -1,7 +1,7 @@
 // Comments on a hosted page, for someone who may comment but not edit: they see the
 // note an agent or a colleague left, and start a comment from the selection toolbar of a
 // read-only editor. The workspace is set up through the API; the guest uses a real browser.
-// Fails when the stack is down. Run: `bun run test:e2e:threads:hosted`.
+// Fails when the stack is down. Run: `bun run test:e2e:hosted`.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import type { Browser, BrowserContext, Page } from "playwright";

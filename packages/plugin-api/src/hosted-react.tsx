@@ -33,6 +33,8 @@ export type CollabBinding = {
   // Access was removed or the page was deleted (`status` "unavailable").
   unavailable: boolean;
   level: string | null;
+  // `CollabSession.hasBody`.
+  hasBody: boolean;
 };
 
 // The collaborative body of a document in a hosted window: `null` where bodies are not collaborative
@@ -41,7 +43,11 @@ export type CollabBinding = {
 // says about access (read-only, access removed). Released on unmount.
 export function useCollabDocument(documentId: string | null): CollabBinding | "loading" | null {
   const collab = useApp().services?.collab ?? null;
-  const [session, setSession] = useState<{ session: CollabSession; loaded: boolean } | null>(null);
+  const [session, setSession] = useState<{
+    session: CollabSession;
+    loaded: boolean;
+    hasBody: boolean;
+  } | null>(null);
   const [round, setRound] = useState(0);
   // A layout effect: a document that is already loaded (open in another tab) is bound before the
   // first paint. The Yjs binding (a chunk of its own) is waited for here too, so the editor
@@ -50,10 +56,17 @@ export function useCollabDocument(documentId: string | null): CollabBinding | "l
     if (!collab || !documentId) return;
     const opened = collab.open(documentId);
     let live = true;
-    const here = opened.state.get().status !== "loading" && collaborationLoaded();
-    setSession({ session: opened, loaded: here });
-    const done = () => live && setSession({ session: opened, loaded: true });
-    if (!here) void Promise.all([opened.loaded, loadCollaboration()]).then(done, done);
+    let loaded = opened.state.get().status !== "loading" && collaborationLoaded();
+    const show = () => {
+      if (live) setSession({ session: opened, loaded, hasBody: opened.hasBody() });
+    };
+    show();
+    const done = () => {
+      loaded = true;
+      show();
+    };
+    if (!loaded) void Promise.all([opened.loaded, loadCollaboration()]).then(done, done);
+    if (!opened.hasBody()) void opened.body.then(show);
     const off = opened.state.subscribe(() => {
       if (live && opened.state.get().replaced) setRound((n) => n + 1);
     });
@@ -69,7 +82,7 @@ export function useCollabDocument(documentId: string | null): CollabBinding | "l
   const level = useSelected(state, (s) => s.level, null);
   if (!collab || !documentId) return null;
   if (!session || !session.loaded || session.session.id !== documentId) return "loading";
-  return { session: session.session, readOnly, unavailable, level };
+  return { session: session.session, readOnly, unavailable, level, hasBody: session.hasBody };
 }
 
 // One value read from an observable, re-rendering only when it changes (keep it a primitive).

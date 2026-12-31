@@ -1,6 +1,8 @@
 // Settings navigation without React: grouping and ordering the contributed pages, search, and the
 // `settings/<page>/<path>` URLs that deep-link into them.
 
+import { compareNames } from "@lydie/plugin-api";
+
 export type SectionEntry = { title: string; keywords?: readonly string[] };
 
 export type PageEntry = {
@@ -17,15 +19,19 @@ export type PageEntry = {
 // What placing a page in the navigation needs.
 type Placed = Pick<PageEntry, "id" | "title" | "order" | "group">;
 
-// Groups in navigation order; a page's own group outside this list comes after them.
-export const GROUP_ORDER = ["General", "Workspace", "Team", "Account", "Integrations", "App"];
+// Groups in navigation order, by what a setting belongs to: "Workspace" is the workspace that is
+// open, the same for everyone in it; "Personal" is the person, whatever workspace is open (their
+// account, how Lydie looks and its keys); "App" is Lydie itself and what plugs into it. A page's
+// own group outside this list comes after them.
+export const GROUP_ORDER = ["Workspace", "Personal", "App"];
+const DEFAULT_GROUP = "App";
 
 export type PageGroup<P extends Placed> = { title: string; pages: P[] };
 
 export function groupPages<P extends Placed>(pages: readonly P[]): PageGroup<P>[] {
   const groups = new Map<string, P[]>();
   for (const page of pages) {
-    const title = page.group ?? "General";
+    const title = page.group ?? DEFAULT_GROUP;
     let list = groups.get(title);
     if (!list) groups.set(title, (list = []));
     list.push(page);
@@ -35,11 +41,11 @@ export function groupPages<P extends Placed>(pages: readonly P[]): PageGroup<P>[
     return index === -1 ? GROUP_ORDER.length : index;
   };
   return [...groups.entries()]
-    .sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
+    .sort(([a], [b]) => rank(a) - rank(b) || compareNames(a, b))
     .map(([title, list]) => ({
       title,
       pages: list.sort(
-        (a, b) => (a.order ?? 100) - (b.order ?? 100) || a.title.localeCompare(b.title),
+        (a, b) => (a.order ?? 100) - (b.order ?? 100) || compareNames(a.title, b.title),
       ),
     }));
 }

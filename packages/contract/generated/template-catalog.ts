@@ -12,7 +12,7 @@ export const TEMPLATE_CATALOG = [
   {
     "slug": "reading-list",
     "title": "Reading list",
-    "description": "Keep track of the books you want to read, are reading and have finished, on a shelf of covers filled in from Open Library.",
+    "description": "Keep track of the books you want to read, are reading and have finished, on a shelf, with authors and genres filled in from Open Library.",
     "icon": "📚",
     "pageCount": 10
   },

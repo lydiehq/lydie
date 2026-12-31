@@ -1,19 +1,29 @@
-import { statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { Worker } from "node:worker_threads";
 
 // electron-vite's `?modulePath`: the built file's path, a default export oxlint cannot see.
 // oxlint-disable-next-line import/default
 import extractWorkerPath from "@lydie/bridge-fs/extract-worker?modulePath";
-import { DEFAULT_QUICK_CAPTURE, openAction, QUICK_CAPTURE_ACTION } from "@lydie/platform";
+import { openAction, QUICK_CAPTURE_ACTION } from "@lydie/platform";
 import type { AppInfo, Capabilities, OperatingSystem, WorkspaceScope } from "@lydie/platform";
-import { app, BrowserWindow, dialog, globalShortcut, Menu, session, shell } from "electron";
+import {
+  app,
+  BrowserWindow,
+  clipboard,
+  dialog,
+  globalShortcut,
+  Menu,
+  session,
+  shell,
+} from "electron";
 
 import { APP_SCHEME, DEEP_LINK_SCHEME, DIAGNOSTICS_HOST, WEB_HOST } from "../shared/bootstrap.ts";
 import { agentsFromEnv, chatHost, createAgents, registerAgentsService } from "./agents.ts";
 import { createAppLock } from "./app-lock-system.ts";
 import { startClipper } from "./clipper.ts";
 import type { Clipper } from "./clipper.ts";
+import { productionCsp } from "./csp.ts";
 import { registerDiagnosticsService } from "./diagnostics-service.ts";
 import { DownloadTracker } from "./downloads.ts";
 import { saveExportDialog } from "./export-dialog.ts";
@@ -32,7 +42,7 @@ import { handleAppScheme, registerAppScheme } from "./protocol.ts";
 import { SecretStore } from "./secrets.ts";
 import { hardenSessions } from "./security.ts";
 import { ServiceRegistry } from "./services.ts";
-import { ShortcutRegistry } from "./shortcuts.ts";
+import { quickCaptureAtStart, ShortcutRegistry } from "./shortcuts.ts";
 import { listenForReturn } from "./sign-in-return.ts";
 import { spellCheckerLanguages } from "./spellcheck.ts";
 import { StateStore } from "./state-store.ts";
@@ -213,17 +223,17 @@ async function start() {
   const rendererRoot = resolve(mainDir, "../renderer");
   const roots: Record<string, string> = { [WEB_HOST]: webRoot };
   if (diagnosticsAllowed) roots[DIAGNOSTICS_HOST] = rendererRoot;
-  handleAppScheme(roots);
+  // Packaged builds use the hosted service; development runs use the local core.
+  const apiUrl =
+    process.env.LYDIE_API_URL ??
+    (app.isPackaged ? "https://api.lydie.co" : "http://localhost:4100");
+  handleAppScheme(roots, productionCsp(apiUrl));
 
   const devOrigins = [devWebUrl, devRendererUrl].filter((url): url is string => !!url);
   const policy = createOriginPolicy([
     ...Object.keys(roots).map((host) => `${APP_SCHEME}://${host}`),
     ...devOrigins,
   ]);
-  // Packaged builds use the hosted service; development runs use the local core.
-  const apiUrl =
-    process.env.LYDIE_API_URL ??
-    (app.isPackaged ? "https://api.lydie.co" : "http://localhost:4100");
   // Hosted exports and backups the windows save (`downloads:save`); every other download is blocked.
   const downloads = new DownloadTracker((url) => {
     try {
@@ -384,6 +394,16 @@ async function start() {
   // An unpackaged run is `electron <app path>`: the jump list starts it the same way.
   setDockMenu(menuActions.newWindow, process.defaultApp ? [app.getAppPath()] : []);
 
+  // Tests name a file that stands in for the clipboard, so a run never touches the real one.
+  const clipboardFile = app.isPackaged ? undefined : process.env.LYDIE_CLIPBOARD;
+  const readClipboard = () => {
+    if (!clipboardFile) return clipboard.readText();
+    try {
+      return readFileSync(clipboardFile, "utf8");
+    } catch {
+      return "";
+    }
+  };
   windows = new WindowManager({
     store,
     preload: preloadPath(mainDir),
@@ -392,6 +412,7 @@ async function start() {
     appInfo,
     updateState: () => updater.state(),
     background,
+    readClipboard,
     trackpad,
     onFocus: rememberWorkspace,
     // Start indexing while the page loads.
@@ -508,14 +529,14 @@ async function start() {
     windows?.deliverAction(context, openAction(path));
   };
   const shortcuts = new ShortcutRegistry(globalShortcut, quickCapture);
-  const savedShortcut = store.quickCaptureShortcut();
-  if (
-    savedShortcut !== null &&
-    !shortcuts.setQuickCapture(savedShortcut ?? DEFAULT_QUICK_CAPTURE)
-  ) {
-    console.warn(
-      `[lydie] quick-capture shortcut ${savedShortcut ?? DEFAULT_QUICK_CAPTURE} is taken`,
-    );
+  const shortcut = quickCaptureAtStart(store.quickCaptureShortcut(), {
+    firstRun: store.firstRun,
+    asks: process.platform === "linux" && onWayland(),
+  });
+  // Kept, so that the next start does not ask either.
+  if (shortcut === null) store.setQuickCaptureShortcut(null);
+  else if (!shortcuts.setQuickCapture(shortcut)) {
+    console.warn(`[lydie] quick-capture shortcut ${shortcut} is taken`);
   }
 
   // Lydie started again with nothing to open, and the tray icon.

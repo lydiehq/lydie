@@ -42,7 +42,12 @@ export const historyHandlers: Handlers<Operations> = {
   async "history.undoSession"(ctx, input) {
     const history = ctx.tx.history ?? unsupported("The history journal");
     const own = await history.list({ sessionId: input.sessionId });
-    if (own.length === 0) return { undoneIds: [], skipped: [] };
+    if (own.length === 0) {
+      const { sessionId } = input;
+      const known = await history.list({ sessionId, includeUndone: true, limit: 1 });
+      if (known.length > 0) return { undoneIds: [], skipped: [] };
+      throw new LydieError("not_found", `No changes are recorded for the session ${sessionId}`);
+    }
     const later = await history.list({ afterId: lowerBound(own[0]!.id) });
     const savepoint = ctx.tx.savepoint?.bind(ctx.tx) ?? unsupported("Savepoints");
 

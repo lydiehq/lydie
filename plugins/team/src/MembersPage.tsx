@@ -1,4 +1,4 @@
-import { PersonAvatar, useApp, useAsyncAction } from "@lydie/plugin-api";
+import { compareNames, PersonAvatar, useApp, useAsyncAction } from "@lydie/plugin-api";
 import { useHostedQuery, useTeamspacesShown } from "@lydie/plugin-api/hosted";
 import type { Invitation, Member, WorkspaceRole } from "@lydie/plugin-api/hosted";
 import {
@@ -402,7 +402,7 @@ export function MembersPage({
   navigate: (path: string | null) => void;
 }) {
   return (
-    <HostedOnly what="Members">
+    <HostedOnly what="Members" page="members">
       <Members path={path} navigate={navigate} />
     </HostedOnly>
   );
@@ -419,7 +419,7 @@ function Members({
   const open = members.find((m) => m.userId === path) ?? null;
   const order: Record<WorkspaceRole, number> = { owner: 0, admin: 1, member: 2, guest: 3 };
   const sorted = [...members].sort(
-    (a, b) => order[a.role] - order[b.role] || (a.name || a.email).localeCompare(b.name || b.email),
+    (a, b) => order[a.role] - order[b.role] || compareNames(a.name || a.email, b.name || b.email),
   );
   return (
     <SettingsSections>

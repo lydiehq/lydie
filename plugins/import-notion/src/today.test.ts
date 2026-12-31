@@ -423,3 +423,27 @@ test("a relation reaches rows only a CSV has, and says how many pages it links t
     message: "“Project”: 1 linked page not in the export was left out.",
   });
 });
+
+test("an amount in kr is a number without a currency: the export does not say whose krone", async () => {
+  const plan = await read({
+    [`Budget ${id("a")}.html`]: page(
+      "Budget",
+      inline(
+        id("b"),
+        "Costs",
+        [
+          ["font", "Name"],
+          ["hashtag", "Price"],
+          ["hashtag", "Fee"],
+        ],
+        [row("1", "Rent", null, "kr 22,000", "€1,200")],
+      ),
+    ),
+  });
+  const costs = find(plan, "Costs");
+  expect(costs.database!.properties.map((p) => p.config)).toMatchObject([
+    { numberFormat: "commas" },
+    { numberFormat: "currency", currency: "EUR" },
+  ]);
+  expect(valuesOf(plan, costs, "Rent")).toEqual({ Price: 22000, Fee: 1200 });
+});

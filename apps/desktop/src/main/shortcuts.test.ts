@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { acceleratorKey, ShortcutRegistry } from "./shortcuts.ts";
+import { acceleratorKey, quickCaptureAtStart, ShortcutRegistry } from "./shortcuts.ts";
 import type { ShortcutBackend } from "./shortcuts.ts";
 
 function fakeBackend(taken: string[] = []) {
@@ -18,6 +18,22 @@ function fakeBackend(taken: string[] = []) {
   const press = (accelerator: string) => held.get(accelerator)?.();
   return { backend, held, press };
 }
+
+describe("quickCaptureAtStart", () => {
+  it("does not make a Wayland desktop ask on the first start", () => {
+    const standard = "CommandOrControl+Shift+Space";
+    expect(quickCaptureAtStart(undefined, { firstRun: true, asks: true })).toBeNull();
+    // Answered already, in a profile from before.
+    expect(quickCaptureAtStart(undefined, { firstRun: false, asks: true })).toBe(standard);
+    expect(quickCaptureAtStart(undefined, { firstRun: true, asks: false })).toBe(standard);
+  });
+
+  it("keeps what the person chose", () => {
+    const start = { firstRun: false, asks: true };
+    expect(quickCaptureAtStart("Alt+Shift+C", start)).toBe("Alt+Shift+C");
+    expect(quickCaptureAtStart(null, { firstRun: false, asks: false })).toBeNull();
+  });
+});
 
 describe("ShortcutRegistry", () => {
   it("switches the quick-capture shortcut, keeping the old one when the new one is taken", () => {

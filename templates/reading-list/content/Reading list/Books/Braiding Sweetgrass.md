@@ -1,7 +1,5 @@
 ---
 id: 01a231cd-affa-763d-8bc5-f208059f8863
-Cover:
-  - https://covers.openlibrary.org/b/id/7281575-L.jpg
 Author: Robin Wall Kimmerer
 Status: Read
 Rating: ★★★★

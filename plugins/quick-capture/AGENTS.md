@@ -34,4 +34,6 @@ Keys in the box: Enter is the editor's (a new line or list item), Mod+Enter send
 
 What is in a box that closes without sending (the editor's document) is kept in memory for five minutes and is there when the box opens again (`keepDraft`, `draftContent`).
 
+While the box is empty it shows two things. In the desktop panel, text copied in another app since the panel was last up is offered ("Add what you copied", Tab or a click puts it in the editor; `app.copied`, absent elsewhere), once. In inbox mode, the last three of the inbox's own lines are listed under the box (`LatestInbox.tsx`, `latestLines`); a click opens the inbox.
+
 The desktop's system-wide shortcut sends the command id `quick-capture.open` as a menu action. With a workspace open it goes to the capture panel, a small window of its own over other apps: there the overlay gets `standalone` and draws the same box without a dialog, a failure shows in the box (a panel has no toasts), and "open" shows the page in the app window. Otherwise it goes to the app window, which shows the dialog.

@@ -109,8 +109,8 @@ is stored, and goes back if the store refuses it.
 
 Left to each platform on purpose: gestures and where a finger is, motion, scroll offsets, sizes and
 insets, native controls, fonts, dark mode, which icon stands for a type, and the words of accessibility
-hints. So a drag is not in State while it lasts. The drop is an Action. The two measures that are there
-(a column's `width`, a cover's `height`) are settings of the view, and a shell may bound them.
+hints. So a drag is not in State while it lasts. The drop is an Action. The one measure that is there
+(a column's `width`) is a setting of the view, and a shell may bound it.
 
 ## Undo
 

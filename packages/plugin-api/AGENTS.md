@@ -70,7 +70,7 @@ keeps the types `AppApi` and `PluginContext` name (`HostServices`, `PluginsApi`,
 ```ts
 // Backend (src/backend.ts) — what the UI needs from the data layer, wherever the database runs
 type Backend = {
-  info: { mode: "local" | "synced"; workspaceId; persistent;   // only what cannot change while
+  info: { mode: "local" | "synced"; workspaceId; userId; persistent;   // only what cannot change while
           // the window is open: the name, picture and address are `workspace.get`'s row
           ephemeral? /* in memory on purpose (the site's try-out): the sidebar does not warn */;
           welcomeDocId? /* the Getting started page this open created (a new folder) */ };
@@ -98,7 +98,8 @@ LiveQueries: "doc.children" | "doc.tree" | "doc.get" | "doc.ancestors" ({ id } �
   "doc.blockBacklinks" | "doc.unresolvedLinks" | "doc.withValue" ({ workspaceId, key, value } → the
   pages `doc.deletePropertyValue` changes) | "doc.unlinkedMentions" | "trash.list" | "attachment.list" |
   "database.get" ({ id } → 0/1 DatabaseDefinition) | "database.list" ({ workspaceId } → DatabaseSummaryRow) |
-  "database.view" (DatabaseViewParams { databaseId, viewId?, view?: { type?, config? }, window?, me?, today? }
+  "database.view" (DatabaseViewParams { databaseId, viewId?, view?: { type?, config? }, window?, today?, timeZone? }: "me" in its
+    filters is `info.userId`
     → DatabaseViewItem: rows in order, then group headers, then { kind: "meta", total, offset, viewType };
     `database.setValues` and `doc.rename` paint into it optimistically; windows linger 1 s, not 10) |
   "workspace.get" ({ workspaceId } → 0/1 WorkspaceRow { id, name, image, slug }: the workspace's
@@ -133,7 +134,7 @@ PluginPermission = "account" | "vault" | "device" | "plugins" | "agents"   // wh
 //   permission the member is absent. services.collab and services.about are everyone's.
 ctx: { plugin, app /* this plugin's */, fail(error) /* a lazily loaded plugin could not start:
   its registrations are removed, Settings → Plugins shows the error */, commands, views, sidebar,
-  panels, statusBar, settings, overlays, documentMenu, links, editor, documents, workspaceMenu,
+  navigation, panels, statusBar, settings, overlays, documentMenu, links, editor, documents, workspaceMenu,
   documentTree, importers, home, layers, notices }    // each .register(def) → disposer
 //   Ids are unique per kind: a second registration of an id is refused (a no-op disposer, recorded
 //   in the plugin's errors), the first stays. Command ids start with "<plugin id>.".
@@ -166,6 +167,11 @@ SidebarSectionDef { id, order?, title?, fill?, replaces?, actions? [{ label, ico
 //   actions: small buttons beside the title, shown while the section is hovered or focused; titles
 //   use `sidebarSectionTitleClass` from @lydie/ui (sentence case, font-medium), as should a plugin's own;
 //   a component that renders nothing hides the whole section, title included (Favorites with none)
+NavigationEntryDef { id, title, icon, path /* a view path the plugin also registers: "/tasks" */,
+  order? /* among the entries */, badge? /* component: a small count at the right, or nothing */ }
+//   a row directly under Home in the sidebar, for a plugin with a page of its own: a link like
+//   Home's, current while the focused tab is on (or going to) `path`. The shell draws it; kind
+//   "navigation"
    PanelDef { id, title, order?, component({ activeTab }) }
 StatusItemDef, SettingsPageDef, OverlayDef { id, component({ close, props, standalone? /* the overlay is the whole window (a
 panel): no dialog around it */ }), url?: { path(props), parse(path) } /* its place in
@@ -209,6 +215,7 @@ AppApi { backend, workspace, open(path, { mode: replace|tab|background|split, si
   historyScope(), runCommand(id), commands(), formatKeybinding(binding), keymap: { set, subscribe },
   keyCaps(binding) → [["⌘", "K"]] | [["G"], ["H"]], keybindings(commandId) /* the ones that work here */,
   bindingWorks(binding) /* false for the browser's own in a browser tab */,
+  copied?() /* text copied since the window was last brought up (the desktop's capture panel), or null */,
   overlays: { open, close }, panels: { toggle, show },
   documentSelection: { get, subscribe, publish(selection) → withdraw }   // one per window: a
   //   list publishes while two or more are selected; with several published, the latest is current.
@@ -256,13 +263,6 @@ useOps() (records on the tab's / active tab's undo scope), useStatus(),
 <Portal container> (render into another element; plugins do not import react-dom),
 useTab(), useActiveTab(), useTabState(key, initial) (the tab's persisted state bag),
 useTabStateSnapshot(), useContributions(kind), <DocumentSlots slot docId tab? fallback? />
-useSetTabTint() → (TabTint { color, tone?: "light" | "dark" } | null) => void   // paints the
-//   view's tab (while active) so it runs on into the view's top (the doc view: a colour cover);
-//   `color: null`: the top is no one colour; with `fill` (TabFill { image, x, y, width, height }:
-//   a CSS background image over that box, px from the view's top-left) the tab shows it, mirrored
-//   in the card's edge (a gradient cover), without it the tab stops at that edge (an image);
-//   cheap enough to call per frame, no render; without `tone` the tab keeps its own ink; not
-//   kept, cleared on unmount; host side `HostBridge.tabs.setTint?`
 useShortcut(commandId) → key caps | null   // for the tooltip of a button that runs the command
 <ContributionBoundary pluginId label? compact? resetKey? fallback?>   // where a contribution's
 //   component renders: `useApp()` below is that plugin's app (outside any, the shell's), and a
@@ -364,7 +364,7 @@ createAndOpen(app, (id) => write, openOptions?) → id   // makes a page and ope
 //   frame it paints, not the page that was open. "New document" and the tree's "+" use it
 useHoverPreview(target, sourceId?) → { trigger, preview, open }; docPreviewTarget(id, part?)
 //   hover/focus card for links outside the editor, drawn by a `links` "preview" contribution
-DocCard({ id, entry?, section? }), DOC_CARD_CLASS   // the one document preview card (cover, emoji,
+DocCard({ id, entry?, section? }), DOC_CARD_CLASS   // the one document preview card (emoji,
 //   title, excerpt, facts): tree hover cards and link popovers; `section` { label, missing,
 //   select(content, markdown) } shows a `#heading`/`#^block` part. summarizeDoc(doc, title),
 //   countWords, editedAgo(iso), wordsLabel(n) (src/doc-summary.ts)
@@ -416,8 +416,7 @@ DocIcon({ properties, id?, hasChildren?, className? }) (page icon, an emoji, a s
   is, `mingcute:pizza:blue` as the set's icon (`SetIcon`, its drawing loaded lazily),
   `doodle:star:blue` as the doodle; show an icon with it, never as bare text),
   fillPageIcon(element, icon) (the same into a DOM element; a set's drawing fills it when it
-  arrives), PAGE_ICON_KEY "icon", PAGE_COVER_KEY "cover",
-  PAGE_COVER_POSITION_KEY "cover-position"   // page icons and covers are frontmatter
+  arrives), PAGE_ICON_KEY "icon"   // page icons are frontmatter
 pageFullWidthOf(properties, collection = false) → boolean, PAGE_FULL_WIDTH_KEY "full-width"
   // `full-width: true`; off is the key's absence (the doc view's page menu and "Toggle full
   // width" set and unset it). A collection's own page (`collection`) is full width without the
@@ -426,7 +425,7 @@ pageColumnClass(fullWidth), PAGE_WIDTH_TRANSITION, PAGE_WIDTH_TRANSITION_MS (300
   // column (`--page-text-width` of @lydie/ui's editor-content.css with 1rem of padding, so it
   // follows the text size and line width; full width: `--page-pad` of padding, 5rem unless an ancestor sets it); the class glides max-width and padding (ease-in-out) while an ancestor has
   // `data-width-transition`, which the doc view sets only while full width toggles
-PAGE_OPTION_KEYS (the four keys above), isPageOptionKey(key), userPropertyEntries(properties)
+PAGE_OPTION_KEYS (the two keys above, and `cover` and `cover-position`, which pages can still have and nothing shows), isPageOptionKey(key), userPropertyEntries(properties)
   → [key, value][]   // page options are frontmatter but not properties: whatever lists a page's
   // properties (the properties panel) leaves them out; doc.setProperties still sets them
 useAsyncAction(fn), useInlineEdit({ value, commit })   // @lydie/ui's, for guarded actions and
@@ -436,9 +435,6 @@ useImageUrl(src | null) → URL | null, loadImageUrl(backend.attachments, src, o
   // attachment (id, `attachment:<id>`, API URL) its file, data:/blob:/relative as is, a remote one
   // through the image proxy in a cloud workspace (null until signed), as is in a local one.
   // scripts/image-sources.test.ts fails on code that draws an image without them
-pageCoverOf(properties) → { cover, position } | null, useCoverUrl(cover, docId) → URL | null (an
-  http(s) URL through useImageUrl, else the attachment with that file name; null for a colour or
-  gradient)
 useAttachmentNamed(filename | null, documentId?) → { attachment | null, isLoading }   // by file
   // name (or a path ending in one), case-insensitive, as page `documentId` means it (its own file
   // first, `attachmentForPage`): one shared name map per `attachment.list` result, and a caller
@@ -451,10 +447,6 @@ useAttachmentBytes(id | null) → { bytes: Uint8Array | null | undefined, retry(
   // loadAttachmentBytes(backend.attachments, id): `read`, else a fetch of the server's signed link
 decodeEntities(text, names = HTML_ENTITIES) → string   // character references and named
   // entities without a DOM; a reference that is no character becomes U+FFFD (XML_ENTITIES for XML)
-COVER_COLORS (name → class, type CoverColor), COVER_GRADIENTS (name → { color, image }, type
-  CoverGradient; `coverGradient("dusk")` → "gradient:dusk", as kept in the file), both the same in
-  both modes; coverFillOf(cover) → { className, style? } | null
-  // a cover that is no image: a palette name (`cover: blue`), a hex or a gradient; null for an image
 app.editor.outline(markdown) → { headings, blocks }, app.editor.assignBlockId(markdown, index)
 
 // "@lydie/plugin-api/databases" (src/databases/)
@@ -471,6 +463,7 @@ pageRowViewParams(definition, { id }) → DatabaseViewParams   // the view a pag
   // (computed values: relation titles, rollups, formulas) is read from: the properties panel's,
   // and what prefetchDoc starts
 useMembers() → Map<userId, WorkspaceMemberRow>
+personLabel(type, ref, members), useGroupLabel() → (key, property, label?)   // who a cell or a group names
 PropertyEditor({ property: PropertyLike, value, related?, initialText?, rowId?, onChange(value),
   onClose("commit" | "cancel" | "tab" | "shiftTab") })   // per-type editors, shared by every plugin
   // (the relation picker offers only the pages `relation.filter` matches, with "Show all"; the
@@ -501,10 +494,11 @@ PropertyLike { id, name, type, key, config, databaseId? }; rowValue(property, ro
   shows), TYPE_GLYPHS (plain text, only where an icon cannot go), ADDABLE_TYPES, PAGE_TYPES, OPTION_COLORS, optionsOf, optionFor,
   isEditableType, isListType, convertPageValue, VIEW_LABELS, VIEW_ICONS (per view type: the
   collection's view tabs and the sidebar tree)
-// re-exported from the contract: operatorsFor, groupable, sortable, convertValue, checkValue,
+// re-exported from the contract: operatorsFor, sortable, convertValue, checkValue,
 // parseExpression, ExpressionError, tryParseExpression, isStoredType, isUuid, normalizeId, COLORS, PROPERTY_TYPES,
 // VIEW_TYPES, ROLLUP_FUNCTIONS, SUMMARY_FUNCTIONS, LIST_TYPES, STORED_TYPES + database entity types,
 // CAPTURE_TYPES, CAPTURE_FIELDS, clipProperty (web clips a collection takes: ClipRule)
+// for a collection a plugin owns: sameOwner, ownedBy, ownedId, statusGroupOf, TASKS_OWNER, TASKS_PLAN
 ```
 
 ## Adding a feature as a plugin
@@ -536,12 +530,12 @@ AccountApi { apiUrl, scope, wanted, state: Observable<AccountState>, signIn /* r
   null: the generated avatar */, signUp, signOut, deleteAccount?({ password?, code? }) /* account.delete,
   then signs out and removes the device's copy; rejects with the reason as `code` */,
   signInWith("google", { then? }) /* web: leaves the page; desktop: system browser */,
-  cancelSignInWith(), takeProviderReturn() /* { then, error } once after the web app returns */,
+  cancelSignInWith(), takeProviderReturn() /* { then, at, error } once after the web app returns */,
   workspaces(), createWorkspace({ name, gettingStarted? /* the server adds the Getting started page */ }),
   localWorkspaces() /* this browser's, or recent folders (desktop); { id, name, kind, path?, current } */,
   openLocalWorkspace(id) /* in place of this window */, forgetLocalWorkspace?(id) /* a folder off the
   list, its files untouched; not the one open in this window; desktop only */, openFolder: (() => Promise<void>) | null
-  /* pick a folder, in place of this window; null in the browser */, openScope(scope) /* reopens */,
+  /* pick a folder, in place of this window; null in the browser */, openScope(scope, at?) /* reopens, at a page */,
   call(hostedOperationId, input) /* typed by hosted-operations.ts */,
   callContract?(operationId, input) /* a contract operation on the server, not the replica
   (workspace.export) */, handoff: { plan, run /* outcome.renamed: local → hosted ids that
@@ -613,11 +607,14 @@ table; boards and lists can share its selection and keyboard model). Plain TypeS
 co-located tests, plus one React hook.
 
 ```ts
-createGridStore() → GridStore { getState, subscribe, dispatch(GridEvent), setGeometry(geometry, scroll),
+createGridStore() → GridStore { getState, subscribe, dispatch(GridEvent), setLayout(geometry, order, columns, scroll),
   scrolled(scroll) /* moves the rendered window only when it changes */, revealTarget(cell, scroll) }
 useStoreSelector(store, selector, isEqual?)   // re-renders only when the selected slice changes
 reduce(state, event)   // modes: idle | selecting | editing | filling | resizing | rowDragging | columnDragging;
-                       // selection { anchor, focus }; rows (picked ids + anchor); escape unwinds one step
+                       // selection { anchor, focus }; rows (picked ids + anchor); escape unwinds one step.
+                       // Edits, drags, the selection and the pick anchor hold rows (`RowRef`: id + group);
+                       // "layout" (the rows and columns now shown) moves their
+                       // indexes, and ends them when the row, or the column being edited, is gone
 keyCommand(key, state, { page, editable, checkbox, isBlank }) → GridCommand | null   // select, edit,
   // toggle, open, peek, clear, toggleRow (X), selectAllRows (Mod+A), escape, filter (Shift+F),
   // fill { source, target } (Mod+D down / Mod+R right), ignore (Mod+D/R with nothing to copy:
@@ -626,7 +623,7 @@ createGeometry({ columnWidths, frozen, rowHeight, header, footer, inset?, leadin
   rowToItem }) → Geometry; cellBox, rangeBoxes (frozen / scrolling parts), columnLeft, itemTop,
   stickyStart, onScreen, nextViewport, reveal, hitTest(g, x, y, scroll), nearestRow, withColumnWidth
 selection: single, rectOf, isRange, inRect, moveSelection (Mod: data edges), tabSelection, dataEdge,
-  rowsSelection, columnsSelection, allSelection, clampSelection
+  rowsSelection, columnsSelection, allSelection
 clipboard: toTsv, parseTsv, toHtmlTable, parseHtmlTable, clipboardMatrix({ html, text }), pasteTargets
   (one value fills a range, one row fills rows, an even divisor tiles)
 parse: parseNumberText (separators, currency, %, accounting), parseDateText / parseDateRangeText,
@@ -663,7 +660,7 @@ the plugin that defines it). Shared code for the built-in features, not the stab
 ```ts
 defineSource(SourceDef { id /* stored in the collection's config.source.connector: never change */,
   name, description, kind: "feed" | "lookup", settings: SourceSetting[] /* not secrets: they sync */,
-  fields: SourceField[] { key, name, type, card? }, cover? /* a files field: card image */,
+  fields: SourceField[] { key, name, type, card? },
   board? { name, groupBy, options?, direction? } /* the board connecting adds */,
   defaults? /* values for pages a sync creates, e.g. { Status: "To read" } */, needsNet?,
   describe?(settings), homepage?(settings),

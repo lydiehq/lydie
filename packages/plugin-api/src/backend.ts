@@ -19,6 +19,7 @@ import type {
   Operations,
   OutgoingLink,
   OutputOf,
+  PageStanding,
   PublicAccess,
   PublicPageRow,
   SearchHit,
@@ -185,9 +186,11 @@ export type LiveQueries = {
 
 // Databases (shapes of @lydie/store's view queries)
 
-export type DatabaseSummaryRow = Database & { title: string; parentId: string | null };
+export type DatabaseSummaryRow = Database &
+  Required<PageStanding> & { title: string; parentId: string | null };
 
-export type DatabaseViewParams = ViewParams;
+// Without `me`: the backend fills in its own user (`BackendInfo.userId`).
+export type DatabaseViewParams = Omit<ViewParams, "me">;
 export type DatabaseViewItem = ViewItem;
 
 export type LiveQueryName = keyof LiveQueries;
@@ -362,6 +365,8 @@ export type BackendInfo = {
   // "local": local-only database (browser-private or a folder); "synced": attached to the cloud.
   mode: "local" | "synced";
   workspaceId: string;
+  // Who this window's operations run as, and who "me" is in filters: `LOCAL_USER_ID` outside the cloud.
+  userId: string;
   // false when the database only lives in memory (no OPFS); the UI must say so.
   persistent: boolean;
   // In memory on purpose (the marketing site's try-out), whose window says so itself.

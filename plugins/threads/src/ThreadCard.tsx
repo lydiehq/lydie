@@ -5,7 +5,13 @@ import type {
   CommentsState,
   CommentsThread,
 } from "@lydie/plugin-api/screens";
-import { Button, CheckRegular, DeleteRegular, TextArea } from "@lydie/plugin-api/ui";
+import {
+  Button,
+  CheckRegular,
+  DeleteRegular,
+  StreamingMarkdown,
+  TextArea,
+} from "@lydie/plugin-api/ui";
 import { useEffect, useRef } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 
@@ -78,6 +84,10 @@ export function Composer({
   );
 }
 
+// At the card's size, with the line breaks a person typed.
+const PROSE =
+  "[--editor-block-padding-x:0px] [--editor-font-size:14px] [&_p]:whitespace-pre-line [&_li]:whitespace-pre-line";
+
 type Said = Pick<CommentsThread, "id" | "by" | "author" | "when" | "at" | "text" | "canDelete">;
 type MessageProps = {
   said: Said;
@@ -128,11 +138,11 @@ function Message({ said, clamp, actions, dispatch }: MessageProps) {
             )}
           </div>
         </div>
-        <p
-          className={`mt-0.5 break-words whitespace-pre-wrap text-gray-700 ${clamp ? "line-clamp-3" : ""}`}
-        >
-          {said.text}
-        </p>
+        <div className={`mt-0.5 break-words ${clamp ? "line-clamp-3" : ""}`}>
+          <StreamingMarkdown streaming={false} className={PROSE}>
+            {said.text}
+          </StreamingMarkdown>
+        </div>
       </div>
     </li>
   );

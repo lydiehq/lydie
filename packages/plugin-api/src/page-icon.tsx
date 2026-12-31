@@ -1,11 +1,7 @@
-// Page icons and covers are frontmatter properties, so a vault stays readable elsewhere:
+// Page icons are frontmatter properties, so a vault stays readable elsewhere:
 //   icon: "🚀"                  an emoji (or any short text), an icon from a set:
 //                                `mingcute:pizza`, in a colour `mingcute:pizza:blue`, or one of
 //                                our doodles: `doodle:star`, `doodle:star:blue`
-//   cover: "banner.png"          an attachment file name, an http(s) URL, a colour (`blue`, see
-//                                COVER_COLORS, or a hex such as "#e8d5c4") or a gradient
-//                                (`gradient:dusk`, see COVER_GRADIENTS)
-//   cover-position: 35           vertical focus of a cover image, 0 (top) to 100 (bottom)
 //   full-width: true             the page uses the window's width
 // Every place that shows a document (tree, tabs, switcher, links) uses `DocIcon`.
 import {
@@ -23,20 +19,12 @@ import {
   SetIcon,
   setIconBody,
   setIconMarkup,
-  useImageUrl,
 } from "@lydie/ui";
 
-import { useAttachmentNamed, useAttachmentUrl } from "./attachments.ts";
-import { COVER_COLORS, COVER_GRADIENTS } from "./cover-fills.ts";
-import type { CoverColor, CoverGradient } from "./cover-fills.ts";
 import { useDatabaseIndex, useIsInDatabaseIndex } from "./database-index.ts";
 import { useDocumentMark } from "./doc-marks.ts";
 
-export * from "./cover-fills.ts";
-
 export const PAGE_ICON_KEY = "icon";
-export const PAGE_COVER_KEY = "cover";
-export const PAGE_COVER_POSITION_KEY = "cover-position";
 // `full-width: true` widens the page to the window; off is the key's absence, not `false`.
 export const PAGE_FULL_WIDTH_KEY = "full-width";
 
@@ -44,8 +32,9 @@ export const PAGE_FULL_WIDTH_KEY = "full-width";
 // the page menu), not properties. Lists of a page's properties leave them out.
 export const PAGE_OPTION_KEYS: ReadonlySet<string> = new Set([
   PAGE_ICON_KEY,
-  PAGE_COVER_KEY,
-  PAGE_COVER_POSITION_KEY,
+  // Pages can still have these from when there were covers, and from imports: kept in the file, not shown.
+  "cover",
+  "cover-position",
   PAGE_FULL_WIDTH_KEY,
 ]);
 
@@ -92,19 +81,6 @@ export function pageColumnClass(fullWidth: boolean): string {
 export function pageIconOf(properties: Record<string, unknown> | null | undefined): string | null {
   const icon = properties?.[PAGE_ICON_KEY];
   return typeof icon === "string" && icon.trim() ? icon.trim() : null;
-}
-
-// The cover and its vertical focus (0 top to 100 bottom, default the middle); null without one.
-export function pageCoverOf(
-  properties: Record<string, unknown> | null | undefined,
-): { cover: string; position: number } | null {
-  const cover = properties?.[PAGE_COVER_KEY];
-  if (typeof cover !== "string" || !cover.trim()) return null;
-  const raw = Number(properties?.[PAGE_COVER_POSITION_KEY]);
-  return {
-    cover: cover.trim(),
-    position: Number.isFinite(raw) ? Math.max(0, Math.min(100, raw)) : 50,
-  };
 }
 
 // A page's icon as it is drawn: the emoji as text, a set's icon or a doodle as its drawing, as
@@ -169,52 +145,6 @@ export function fillPageIcon(element: HTMLElement, icon: string): void {
   }
   element.innerHTML = doodleMarkup(doodle.doodle);
   element.classList.add(DOODLE_COLORS[doodle.color]);
-}
-
-function isUrl(value: string) {
-  return /^https?:\/\//i.test(value);
-}
-
-const GRADIENT_PREFIX = "gradient:";
-
-// The cover value of a gradient: "gradient:dusk".
-export function coverGradient(name: CoverGradient): string {
-  return `${GRADIENT_PREFIX}${name}`;
-}
-
-export type CoverFill = {
-  className: string;
-  style?: { backgroundColor: string; backgroundImage?: string };
-};
-
-// How a cover that is no image is painted: a palette name by its class, a hex colour (`"#e8d5c4"`)
-// as is, a gradient over its own colour. null when the cover is an image.
-export function coverFillOf(cover: string | null | undefined): CoverFill | null {
-  const value = cover?.trim().toLowerCase();
-  if (!value) return null;
-  if (Object.hasOwn(COVER_COLORS, value)) return { className: COVER_COLORS[value as CoverColor] };
-  if (/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/.test(value))
-    return { className: "", style: { backgroundColor: value } };
-  if (value.startsWith(GRADIENT_PREFIX)) {
-    const name = value.slice(GRADIENT_PREFIX.length);
-    if (!Object.hasOwn(COVER_GRADIENTS, name)) return null;
-    const { color, image } = COVER_GRADIENTS[name as CoverGradient];
-    return { className: "", style: { backgroundColor: color, backgroundImage: image } };
-  }
-  return null;
-}
-
-// A URL for page `docId`'s cover: an http(s) URL through `useImageUrl`, or the attachment with that file name
-// (null while it loads, when there is no such attachment, or when the cover is a colour or
-// gradient).
-export function useCoverUrl(cover: string | null, docId: string | null): string | null {
-  const file = cover && !isUrl(cover) && !coverFillOf(cover) ? cover : null;
-  const match = useAttachmentNamed(file, docId).attachment;
-  const url = useAttachmentUrl(match?.id ?? null);
-  const remote = useImageUrl(cover && isUrl(cover) ? cover : null);
-  if (!cover) return null;
-  if (isUrl(cover)) return remote;
-  return file && match ? url : null;
 }
 
 // The workspace's database ids (one shared live query), for database icons.

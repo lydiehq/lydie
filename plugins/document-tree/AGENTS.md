@@ -43,6 +43,10 @@ new tabs, the `documentMenu` items with `many`, move them to the trash. A menu o
 the selection clears it and is that row's own menu. A multi-drag carries
 `application/x-lydie-doc-ids`; `DRAG_TYPES.doc` stays the grabbed row, so a tab group opens that one; keyboard per the ARIA tree pattern with aria-activedescendant (Shift+F10 or the menu key for the context menu). The open document is revealed: its folders open and its row scrolls into view (`model.reveal`, only when it lives in this tree). The marked row is where the tab is going (`TabInfo.opening ?? path`), so a press or a new page is marked at once while the page on screen waits for the next one's data; reveal follows the page on screen. New pages go through `createAndOpen`, so a new top row is the marked one from its first frame, not the page that was open, which just moved down a row (Favorites mark the same way). The focus ring shows only while the tree has keyboard focus. The empty state's button and the "+" beside the "Documents" title (shown on hover, as in v1) run `core.newDocument`, so the "New documents" setting applies. The palette command `document-tree.collapseAll` ("Collapse all documents") closes all folders in every tree on screen (`collapseAllTrees` in `tree-model.ts`); it has no sidebar button.
 
+The collection a plugin keeps for this person (`config.owner`, LYD-712; `ownedBy`) is left out of the tree in a window where
+that plugin is on, because the plugin's page is the way in; `owner.hidden: false` shows it, and so
+does a window without the plugin. Only the tree leaves it out: its pages stay in search and links.
+
 Collections (LYD-426): a collection stays in the tree where it lives (the tree matches the
 folder), but it never lists its pages: a collection opens to its views (`database.get`, one live
 query per open collection), drawn with `VIEW_ICONS`, and its pages are reached through them. Which
@@ -87,7 +91,7 @@ plugin API: after a 60 ms rest and on the press), so it opens whole.
 Hover card (`DocHoverCard.tsx`): each row has a `useHoverCard` from `@lydie/ui`
 (React Aria's preview trigger). After 1.5 s on a row (twice the default, so crossing the tree
 does not set it off), a card beside the sidebar fades in and shows
-plugin-api's `DocCard` (also the link popover's card): the cover, emoji, title, the opening lines
+plugin-api's `DocCard` (also the link popover's card): the emoji, title, the opening lines
 (`summarizeDoc`: headings, text, lists, tasks, quotes, code; six lines at most, a title-repeating
 first heading skipped) and edited / documents inside / words.
 The pointer can move onto the card and it stays open there. While one is open (and briefly after),

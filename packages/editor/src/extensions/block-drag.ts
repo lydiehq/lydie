@@ -18,6 +18,10 @@ type Dragging = { slice: Slice; move: boolean; node?: NodeSelection };
 
 const blockDragKey = new PluginKey<DragSource | null>("lydieBlockDrag");
 
+// The toolbar over a selection. TipTap hides it when a drag starts in the page, and the handle is outside that: it
+// stayed over the page, and nothing could be dropped under it.
+export const bubbleMenuKey = new PluginKey("lydieBubbleMenu");
+
 // Whole sibling blocks: one node, or several of one parent.
 export function dragBlocks(view: EditorView, range: BlockRange) {
   const { doc } = view.state;
@@ -34,6 +38,7 @@ export function dragBlocks(view: EditorView, range: BlockRange) {
     view.state.tr
       .setSelection(selection)
       .setMeta(blockDragKey, range)
+      .setMeta(bubbleMenuKey, "hide")
       .setMeta("addToHistory", false),
   );
 }

@@ -1,7 +1,6 @@
 import { join } from "node:path";
 
 import { themeKotlin } from "./kotlin.ts";
-import { buildPageCovers } from "./page-covers.ts";
 import { buildPageIcons } from "./page-icons.ts";
 import { themeSwift, tokensSwift } from "./swift.ts";
 import { readTheme, themeFiles } from "./theme.ts";
@@ -15,18 +14,15 @@ export async function designFiles(): Promise<Record<string, Uint8Array<ArrayBuff
   const text = (value: string) => new TextEncoder().encode(value);
   const json = (value: unknown) => text(`${JSON.stringify(value, null, 2)}\n`);
   const theme = readTheme(await themeFiles());
-  const [{ font, glyphs }, covers] = await Promise.all([buildPageIcons(), buildPageCovers()]);
+  const { font, glyphs } = await buildPageIcons();
   return {
     "apps/ios/Resources/page-icons.otf": font,
     "apps/ios/design/page-icon-glyphs.json": json(glyphs),
-    "apps/ios/design/page-cover-fills.json": json(covers),
-    "apps/ios/Sources/LydieApp/Design/Tokens.swift": text(tokensSwift(theme, glyphs, covers)),
+    "apps/ios/Sources/LydieApp/Design/Tokens.swift": text(tokensSwift(theme, glyphs)),
     "apps/ios/Sources/LydieApp/Design/WebTheme.swift": text(themeSwift(theme)),
     "packages/ui/generated/tokens.json": json(themeTokens(theme)),
     "apps/android/ui/src/main/res/font/page_icons.otf": font,
-    "apps/android/ui/src/main/kotlin/co/lydie/design/Tokens.kt": text(
-      themeKotlin(theme, glyphs, covers),
-    ),
+    "apps/android/ui/src/main/kotlin/co/lydie/design/Tokens.kt": text(themeKotlin(theme, glyphs)),
   };
 }
 

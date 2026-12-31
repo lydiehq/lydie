@@ -1,5 +1,6 @@
 import type { Backend, ChildEntry, DocumentTreeSpace, LiveHandle } from "@lydie/plugin-api";
-import type { DatabaseView } from "@lydie/plugin-api/databases";
+import { ownedBy } from "@lydie/plugin-api/databases";
+import type { DatabaseSummaryRow, DatabaseView } from "@lydie/plugin-api/databases";
 
 // A page. `expandable`: it has pages inside, or it is a collection (which opens to its views).
 export type DocRow = {
@@ -49,6 +50,10 @@ export type TreeModelOptions = {
   // One hosted space: its top-level pages only (subpages follow their parent).
   space?: DocumentTreeSpace;
   rootFilter?: ((doc: ChildEntry) => boolean) | null;
+  // Whether a plugin is on in this window. A collection it owns is then reached through the
+  // plugin's page and left out here, unless its owner says shown (LYD-712). Only the one the page
+  // shows: a colleague's, or a second one, has no other way in.
+  pluginOn?: (id: string) => boolean;
 };
 
 // The trees on screen, for "Collapse all documents".
@@ -93,10 +98,11 @@ export function createTreeModel(
   let rowCache = new Map<string, TreeRow>();
   let scheduled = false;
   let wasLoading = true;
-  let collectionsHandle: LiveHandle<{ id: string }> | null = null;
+  let collectionsHandle: LiveHandle<DatabaseSummaryRow> | null = null;
   let offCollections: (() => void) | null = null;
   let collections = NO_COLLECTIONS;
-  let collectionsData: readonly { id: string }[] | null = null;
+  let ownedHidden = NO_COLLECTIONS;
+  let collectionsData: readonly DatabaseSummaryRow[] | null = null;
 
   // Which pages are collections is known once `database.list` has answered; until then the
   // tree waits rather than list a collection's pages for a moment.
@@ -120,6 +126,7 @@ export function createTreeModel(
       if (level?.kind !== "children") return;
       for (const doc of level.handle.getSnapshot().data) {
         if (parentId === null && rootFilter && !rootFilter(doc)) continue;
+        if (ownedHidden.has(doc.id)) continue;
         const collection = collections.has(doc.id);
         const expandable = collection || doc.childCount > 0;
         const open = expanded.has(doc.id) && expandable;
@@ -201,6 +208,14 @@ export function createTreeModel(
     if (snapshot && !snapshot.isLoading && snapshot.data !== collectionsData) {
       collectionsData = snapshot.data;
       collections = new Set(snapshot.data.map((d) => d.id));
+      ownedHidden = new Set(
+        snapshot.data.flatMap(({ id, config }) => {
+          const { owner } = config;
+          if (!owner || owner.hidden === false || !options.pluginOn?.(owner.plugin)) return [];
+          const [shown] = ownedBy(backend.info.userId, owner, snapshot.data, (row) => row);
+          return shown?.id === id ? [id] : [];
+        }),
+      );
       for (const id of expanded) watch(id);
     }
     schedule();

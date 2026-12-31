@@ -87,17 +87,10 @@ function readLine({ name, values, edit, checked, button, enabled, busy, link }: 
 
 export function readPageHead(state: PageHeadState): string[] {
   const { phase, message, content, canEdit, canAddInside, inside, titleText, placeholder } = state;
-  const { icon, cover, properties, more: button } = state;
+  const { icon, properties, more: button } = state;
   if (phase !== "ready") return [`(${phase}${message ? `: ${message}` : ""})`];
   return [
     `${inside ?? "?"} >${content === "text" ? "" : ` ${content}`}${canEdit ? "" : " (read)"}${canAddInside ? " +" : ""}`,
-    ...(cover
-      ? [
-          cover.kind === "fill"
-            ? `cover ${cover.fill}`
-            : `cover ${cover.image} at ${cover.position}`,
-        ]
-      : []),
     `${icon ? `${icon} ` : ""}${titleText || `(${placeholder})`}`,
     ...properties.map(readLine),
     ...(button ? [`> ${button}`] : []),
@@ -152,30 +145,33 @@ export const pageHeadScripts: WrittenScript[] = [
       ],
     ],
   }),
-  writtenScript("pageHead", "cover", "an icon, and a cover of a colour or an image", {
-    context: local,
-    names,
-    open: G.Packing,
-    seed: [
-      page(G.Trip, "Trip"),
-      page(G.Packing, "Packing", G.Trip, { properties: { icon: "🎒", cover: "Sand" } }),
-    ],
-    start: ["Trip > +", "cover sand", "🎒 Packing"],
-    steps: [
-      [
-        change("doc.setProperties", { id: G.Packing, set: { cover: "gradient:dawn" } }),
-        ["Trip > +", "cover gradient:dawn", "🎒 Packing"],
-      ],
-      [
-        change("doc.setProperties", {
-          id: G.Packing,
-          set: { cover: "https://a.example/b.jpg", "cover-position": 120 },
+  writtenScript(
+    "pageHead",
+    "cover",
+    "an icon, and a cover the file still has, which nothing shows",
+    {
+      context: local,
+      names,
+      open: G.Packing,
+      seed: [
+        page(G.Trip, "Trip"),
+        page(G.Packing, "Packing", G.Trip, {
+          properties: { icon: "🎒", cover: "Sand", "cover-position": 20 },
         }),
-        ["Trip > +", "cover https://a.example/b.jpg at 100", "🎒 Packing"],
       ],
-      [change("doc.delete", { id: G.Packing }), ["(gone: This page is not on this device)"]],
-    ],
-  }),
+      start: ["Trip > +", "🎒 Packing"],
+      steps: [
+        [
+          change("doc.setProperties", {
+            id: G.Packing,
+            set: { icon: "🧳", cover: "https://a.example/b.jpg" },
+          }),
+          ["Trip > +", "🧳 Packing"],
+        ],
+        [change("doc.delete", { id: G.Packing }), ["(gone: This page is not on this device)"]],
+      ],
+    },
+  ),
   writtenScript(
     "pageHead",
     "properties",

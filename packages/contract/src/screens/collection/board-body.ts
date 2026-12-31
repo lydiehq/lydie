@@ -1,11 +1,9 @@
-import { groupLabel, optionFor } from "../../collection/index.ts";
+import { activeSorts, groupLabel, groupsSpanYears, optionFor } from "../../collection/index.ts";
 import type { ViewParams } from "../../collection/index.ts";
 import type { DatabaseProperty, GroupKey, ViewRow } from "../../database/index.ts";
 import { lineOf, pageOf, perRow, sectionId, statusOf, toast } from "./body.ts";
 import type { Body, BodyPorts, Shown } from "./body.ts";
 import type { CollectionCard } from "./contract.ts";
-import { cardCover, coverSource } from "./cover.ts";
-import type { CardCover } from "./cover.ts";
 import { dropMove, withMoved } from "./drag.ts";
 import type { Moved } from "./drag.ts";
 import { createViewReader } from "./list.ts";
@@ -26,8 +24,8 @@ type Drawn = {
   shown: Shown;
   params: ViewParams;
   grouping: DatabaseProperty | undefined;
+  ordered: boolean;
   lineCount: number;
-  cover: CardCover | null;
   cardOf: (row: ViewRow) => CollectionCard;
 };
 
@@ -45,15 +43,14 @@ export function boardBody(ports: BodyPorts, first: Shown): Body {
   let drawn = draw(first);
 
   function draw(shown: Shown): Drawn {
-    const { definition, view, asking, search, names, hasText } = shown;
+    const { definition, view, asking, search, names } = shown;
     const properties = listProperties(definition, view);
-    const cover = cardCover(definition, view, !hasText);
     return {
       shown,
       params: listParams(definition, view, asking, search),
       grouping: definition.properties.find((p) => p.id === view.config.groupBy?.propertyId),
+      ordered: activeSorts(view.config, definition.properties).length === 0,
       lineCount: properties.length,
-      cover,
       cardOf: perRow((row) => ({
         ...pageOf(row),
         // A property has its own line, as on the desktop.
@@ -61,7 +58,6 @@ export function boardBody(ports: BodyPorts, first: Shown): Body {
           const values = lineOf([property], row, names);
           return values.length > 0 ? [{ id: keys(property.id), values }] : [];
         }),
-        image: cover?.property ? coverSource(cover.property, row) : null,
       })),
     };
   }
@@ -107,7 +103,7 @@ export function boardBody(ports: BodyPorts, first: Shown): Body {
     const { definition, view, edited } = drawn.shown;
     const all = groups().map(({ key }) => ({ key, cards: rowsOf(key).map((row) => ({ row })) }));
     const place = { index: all.findIndex(({ key }) => sectionId(key) === to), at: index };
-    const change = dropMove(all, card, place, view.config.sorts.length === 0);
+    const change = dropMove(all, card, place, drawn.ordered);
     if (!change) return;
     const painted: Moved = {
       ...card,
@@ -144,22 +140,21 @@ export function boardBody(ports: BodyPorts, first: Shown): Body {
       read();
     },
     state() {
-      const { shown, grouping, lineCount, cover, cardOf } = drawn;
-      const { layout, sorts } = shown.view.config;
+      const { shown, grouping, ordered, lineCount, cardOf } = drawn;
+      const { layout } = shown.view.config;
       const now = shape.getSnapshot();
+      const spansYears = groupsSpanYears(
+        grouping,
+        now.groups.map(({ key }) => key),
+      );
       return {
         kind: "board",
         ...statusOf(shown, now.groups.length > 0, now),
         canMove: canMove(),
-        ordered: sorts.length === 0,
+        ordered,
         groupName: grouping?.name ?? "",
         lineCount,
-        cover: cover && {
-          fromText: cover.property === null,
-          whole: cover.contain,
-          height: cover.height,
-        },
-        columns: now.groups.map(({ key, count }) => {
+        columns: now.groups.map(({ key, label, count }) => {
           const id = sectionId(key);
           const column = columns.get(id);
           const cards = rowsOf(key);
@@ -168,7 +163,7 @@ export function boardBody(ports: BodyPorts, first: Shown): Body {
           const waits = cards.length === 0 && count > 0 && column?.reader.getSnapshot().isLoading;
           return {
             id,
-            label: groupLabel(key, grouping),
+            label: groupLabel(key, grouping, label, spansYears),
             color: option?.color ?? null,
             tinted: layout.colorColumns === true && option !== null,
             count,

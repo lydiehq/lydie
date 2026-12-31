@@ -61,6 +61,7 @@ import {
   HISTORY_COLUMNS,
   keyPath,
   PROPERTY_COLUMNS,
+  spaceOf,
   THREAD_COLUMNS,
   toActivity,
   toAttachment,
@@ -80,7 +81,7 @@ import {
   VIEW_COLUMNS,
 } from "./rows.ts";
 import { nextUniqueNumber } from "./unique-numbers.ts";
-import { runViewQuery } from "./views.ts";
+import { peopleOf, runViewQuery } from "./views.ts";
 
 // Writes go to PowerSync's views (never the internal tables) so the same statements work with sync
 // on, where PowerSync turns them into upload-queue entries. Views report `rowsAffected` as 0, hence
@@ -129,6 +130,17 @@ function docsRead(tx: LockContext): DocsRead {
   };
   const docs: DocsRead = {
     get: (id) => one(`SELECT ${DOCUMENT_COLUMNS} FROM documents WHERE id = ?`, [id]),
+    // A page without a scope is on this device only, or not uploaded yet.
+    async editable(ids) {
+      if (ids.length === 0) return new Set();
+      const rows = await tx.getAll<{ id: string }>(
+        `SELECT d.id FROM documents d WHERE d.id IN (SELECT value FROM json_each(?))
+         AND (coalesce(d.scope_id, '') = '' OR EXISTS (SELECT 1 FROM access_scope_members a
+           WHERE a.scope_id = d.scope_id AND a.level IN ('edit', 'full')))`,
+        [json(ids)],
+      );
+      return new Set(rows.map((r) => r.id));
+    },
     async children(workspaceId, parentId, options) {
       const rows = await tx.getAll<Row>(
         `SELECT ${DOCUMENT_COLUMNS} FROM documents
@@ -248,6 +260,14 @@ function docsRead(tx: LockContext): DocsRead {
         [at],
       );
       return { lower, upper: at };
+    },
+    async spaces(ids) {
+      const rows = await tx.getAll<Row>(
+        `SELECT id, teamspace_id, private_owner_id FROM documents
+         WHERE id IN (SELECT value FROM json_each(?))`,
+        [json(ids)],
+      );
+      return new Map(rows.map((row) => [String(row.id), spaceOf(row)]));
     },
     async getMany(ids) {
       if (ids.length === 0) return [];
@@ -885,6 +905,7 @@ function databases(tx: LockContext): DatabasesRead & DatabasesWrite {
       );
       return row ? toView(row) : null;
     },
+    people: (workspaceId) => peopleOf((sql, params) => tx.getAll<Row>(sql, params), workspaceId),
     query: (q) => runViewQuery((sql, params) => tx.getAll<Row>(sql, params), q),
     async insert(d) {
       await tx.execute(

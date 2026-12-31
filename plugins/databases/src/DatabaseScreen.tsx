@@ -14,7 +14,7 @@ import type {
   DatabaseView,
   DatabaseViewParams,
 } from "@lydie/plugin-api/databases";
-import { titleProperty, withSearch } from "@lydie/plugin-api/databases";
+import { queriedGroups, titleProperty, withSearch } from "@lydie/plugin-api/databases";
 import { EmptyState, StatusBanner } from "@lydie/plugin-api/ui";
 import { useEffect, useState } from "react";
 import type { ReactNode, RefObject } from "react";
@@ -79,18 +79,18 @@ export function DatabaseScreen({
   const [search, setSearch] = useState("");
   const title = titleProperty(definition);
   const params = ((): DatabaseViewParams => {
-    const base: DatabaseViewParams = { databaseId: definition.database.id, me: "local" };
+    const base: DatabaseViewParams = { databaseId: definition.database.id };
     if (!view) return base;
     // The query takes the saved view by id and the personal changes (and search) over it.
     const uniqueIds = definition.properties.filter((p) => p.type === "uniqueId");
     const filter = withSearch(view.config.filter, title?.id ?? null, search, uniqueIds);
-    const config: NonNullable<DatabaseViewParams["view"]>["config"] = { ...overlay };
-    if (filter !== view.config.filter) config.filter = filter;
-    return {
-      ...base,
-      viewId: view.id,
-      ...(Object.keys(config).length > 0 ? { view: { config } } : {}),
+    // The groups are always said: a result is only drawn in the groups it was asked for.
+    const config: NonNullable<DatabaseViewParams["view"]>["config"] = {
+      ...overlay,
+      ...queriedGroups(view, true),
     };
+    if (filter !== view.config.filter) config.filter = filter;
+    return { ...base, viewId: view.id, view: { config } };
   })();
 
   // Any view as this device shows it (its personal changes, not the search).
@@ -237,7 +237,7 @@ function Screen({
         data-testid="views-bar"
         className={
           page
-            ? "sticky top-[var(--page-bar-overlay,0px)] left-0 z-[35] w-[var(--page-width)] shrink-0 bg-surface contain-layout"
+            ? "sticky top-0 left-0 z-[35] w-[var(--page-width)] shrink-0 bg-surface contain-layout"
             : "contents"
         }
       >

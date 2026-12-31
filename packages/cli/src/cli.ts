@@ -20,6 +20,7 @@ import {
   startHttpMcp,
   tokenPathFor,
   vaultWorkspace,
+  VERSION,
 } from "@lydie/mcp-local";
 
 export type CliIo = {
@@ -306,7 +307,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
     ),
   );
   if (first.flags.has("version")) {
-    io.stdout("lydie 0.0.0");
+    io.stdout(`lydie ${VERSION}`);
     return 0;
   }
   if (first.words.length === 0 || (first.words[0] === "help" && first.words.length === 1)) {

@@ -1,9 +1,13 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 
 import type { DatabaseDefinition, DatabaseProperty, ViewRow } from "../database/index.ts";
+import { rowsByDay } from "../screens/collection/calendar.ts";
+import { groupsSpanYears } from "./group-order.ts";
+import { valueText } from "./values.ts";
 import {
   allColumns,
   calendarColumns,
+  groupLabel,
   movedColumns,
   summarize,
   tableItems,
@@ -53,6 +57,39 @@ const row = (properties: Record<string, unknown>): ViewRow => ({
   group: null,
   subGroup: null,
   computed: {},
+});
+
+describe("a created time", () => {
+  const zone = process.env.TZ;
+  afterEach(() => {
+    process.env.TZ = zone ?? "UTC";
+  });
+  const created = prop("P4", "Created", "createdTime");
+
+  test("reads as this device's time, in its cell, its summary and on the calendar", () => {
+    process.env.TZ = "Europe/Copenhagen";
+    const page = { ...row({}), createdAt: "2026-02-28T23:30:00.000Z" };
+    expect(valueText(created, page.createdAt)).toBe("Mar 1, 2026 00:30");
+    expect(summarize("Latest", created, [page])).toBe("Mar 1, 2026 00:30");
+    expect([...rowsByDay(created, [page], ["2026-02-28", "2026-03-01"]).keys()]).toEqual([
+      "2026-03-01",
+    ]);
+  });
+
+  test("leaves a date property as it is written", () => {
+    process.env.TZ = "Europe/Copenhagen";
+    expect(valueText(due, "2026-02-28T23:30")).toBe("Feb 28, 2026 23:30");
+  });
+});
+
+test("date groups read as in a chart, and say their year where there are several", () => {
+  const labels = (...keys: (string | null)[]) =>
+    keys.map((key) => groupLabel(key, due, undefined, groupsSpanYears(due, keys)));
+  expect(labels("2026-11", "2026-12", null)).toEqual(["Nov", "Dec", "No Due"]);
+  expect(labels("2026-12", "2027-01")).toEqual(["Dec ’26", "Jan ’27"]);
+  expect(labels("2026-12-07", "2026-12-28")).toEqual(["Dec 7", "Dec 28"]);
+  expect(labels("2026-12-28", "2027-01-04")).toEqual(["Dec 28 ’26", "Jan 4 ’27"]);
+  expect(labels("2026", "2027")).toEqual(["2026", "2027"]);
 });
 
 describe("columns", () => {

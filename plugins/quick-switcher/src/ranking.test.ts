@@ -28,6 +28,11 @@ describe("quick switcher ranking", () => {
     ).toEqual(["b", "d"]);
   });
 
+  test("equal matches go by name, with numbers in order", () => {
+    const weeks = ["Week 10", "Week 2b"].map((title) => ({ id: title, title, path: "" }));
+    expect(rank(weeks, "week", {}, 0).map((d) => d.id)).toEqual(["Week 2b", "Week 10"]);
+  });
+
   test("candidates with their keys prepared rank the same", () => {
     const prepared = docs.map(withFindKeys);
     for (const q of ["road", "Road", "qrtrly", "lydie ideas", "work", "zzz", " ideas "])

@@ -777,6 +777,9 @@ describe("typing", () => {
       3000,
       "editor focus",
     );
+    // For 200 ms after focus ProseMirror takes a caret at the start of the page for a browser's reset and puts
+    // it back: the last ArrowUp would be lost.
+    await Bun.sleep(250);
     await keys("one{Enter}two{Enter}three{Enter}{ArrowUp}{ArrowUp}{ArrowUp}{Escape}");
     await activeEditor(page)
       .getByText("three", { exact: true })
@@ -937,7 +940,7 @@ describe("settings", () => {
     const toggle = () => page.getByRole("switch", { name: "Reduce motion" });
     expect(await moving()).toBeGreaterThan(0);
 
-    await page.goto(new URL("/settings/general", server.url).toString());
+    await page.goto(new URL("/settings/preferences", server.url).toString());
     await toggle().waitFor();
     await screenshot(page, "e2e-reduce-motion");
     await toggle().press("Space");
@@ -981,24 +984,5 @@ describe("storage", () => {
     await treeItem(page, "From page one").waitFor();
     await treeItem(page, "From page two").waitFor();
     expect(secondErrors).toEqual([]);
-  });
-
-  test("embed mode posts a ready message to the parent", async () => {
-    // A real navigation, so this page lets go of the database before the frame opens it.
-    await page.route("**/embed-host", (route) =>
-      route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Host</title>" }),
-    );
-    await page.goto(`${server.url}embed-host`);
-    const message = await page.evaluate(
-      () =>
-        new Promise<unknown>((resolve) => {
-          window.addEventListener("message", (event) => resolve(event.data), { once: true });
-          const frame = document.createElement("iframe");
-          frame.src = "/?embed=1";
-          frame.style.cssText = "width:1000px;height:700px";
-          document.body.append(frame);
-        }),
-    );
-    expect(message).toEqual({ type: "lydie:embed-ready" });
   });
 });

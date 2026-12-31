@@ -138,6 +138,7 @@ function splitText(cell: PropertyCell): Option[] {
   return names.map((name) => ({ name, color: "default" }));
 }
 
+// Not "kr": the export does not say whether it is a Danish, Norwegian or Swedish krone.
 const CURRENCIES: [RegExp, string][] = [
   [/R\$/, "BRL"],
   [/US\$|\$/, "USD"],
@@ -147,7 +148,6 @@ const CURRENCIES: [RegExp, string][] = [
   [/₹/, "INR"],
   [/₩/, "KRW"],
   [/CHF/, "CHF"],
-  [/kr/i, "SEK"],
 ];
 
 function numberConfig(texts: readonly string[]): PropertyConfigInput {

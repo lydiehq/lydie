@@ -1,4 +1,4 @@
-import { useApp } from "@lydie/plugin-api";
+import { compareNames, useApp } from "@lydie/plugin-api";
 import type { CommandInfo } from "@lydie/plugin-api";
 import {
   Button,
@@ -9,7 +9,7 @@ import {
   SettingsCardHeader,
   SettingsSection,
 } from "@lydie/plugin-api/ui";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 
 import { bindingOf, conflictsOf, isUsableBinding, normaliseBinding } from "../shortcuts.ts";
 import { GlobalShortcutCard } from "./GlobalShortcut.tsx";
@@ -140,22 +140,16 @@ function ShortcutRow({ command, commands }: { command: CommandInfo; commands: Co
 }
 
 const byGroupThenTitle = (a: CommandInfo, b: CommandInfo) =>
-  (a.group ?? "").localeCompare(b.group ?? "") || a.title.localeCompare(b.title);
+  compareNames(a.group ?? "", b.group ?? "") || compareNames(a.title, b.title);
 
 export function ShortcutsPage() {
   const app = useApp();
   const [filter, setFilter] = useState("");
-  useSyncExternalStore(app.keymap.subscribe, () =>
-    app
-      .commands()
-      .map((c) => c.keybindings.join())
-      .join("|"),
-  );
+  // In state: the React Compiler keeps what a call on `app` returned for as long as `app` is the same.
+  const [all, setAll] = useState(() => app.commands());
+  useEffect(() => app.keymap.subscribe(() => setAll(app.commands())), [app]);
   // A command that is not bindable still shows while it has a key, so an old binding can be cleared.
-  const commands = app
-    .commands()
-    .filter((c) => c.bindable || c.keybindings.length > 0)
-    .sort(byGroupThenTitle);
+  const commands = all.filter((c) => c.bindable || c.keybindings.length > 0).sort(byGroupThenTitle);
   const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = commands.filter((c) => {
     const text =

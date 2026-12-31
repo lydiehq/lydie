@@ -820,6 +820,7 @@ export type Publication = {
   filter: { property: string; equals: unknown } | null;
   config: Record<string, unknown>;
   autoPublish: boolean;
+  paused: ("creator_left" | "creator_lost_access") | null;
   lastRunAt: Timestamp | null;
   items: PublicationItem[];
   createdBy: string | null;
@@ -953,6 +954,7 @@ export type ShareLink = {
   includeSubpages: boolean;
   expiresAt: Timestamp | null;
   hasPassword: boolean;
+  allowCopy: boolean;
   createdBy: string | null;
   createdAt: Timestamp;
 };
@@ -1709,8 +1711,14 @@ export type ApiOperations = {
   };
   // GET /workspaces/{workspaceId}/tree: List the document tree
   "doc.listTree": {
-    input: { workspaceId: WorkspaceId; rootId?: Uuid; includeDeleted?: boolean };
-    output: { entries: TreeEntry[] };
+    input: {
+      workspaceId: WorkspaceId;
+      rootId?: Uuid;
+      includeDeleted?: boolean;
+      limit?: number;
+      cursor?: string;
+    };
+    output: { entries: TreeEntry[]; nextCursor?: string };
   };
   // GET /documents/{id}/versions: List a document's versions
   "doc.listVersions": {
@@ -1750,8 +1758,8 @@ export type ApiOperations = {
   };
   // GET /workspaces/{workspaceId}/search: Search documents
   "doc.search": {
-    input: { workspaceId: WorkspaceId; query: string; limit?: number };
-    output: { hits: SearchHit[] };
+    input: { workspaceId: WorkspaceId; query: string; limit?: number; cursor?: string };
+    output: { hits: SearchHit[]; nextCursor?: string };
   };
   // PATCH /documents/{id}/properties: Set document properties
   "doc.setProperties": {
@@ -1997,6 +2005,7 @@ export type ApiOperations = {
       includeSubpages?: boolean;
       expiresAt?: Timestamp | null;
       password?: string | null;
+      allowCopy?: boolean;
     };
     output: { shareLink: ShareLink; token: string; url: string };
   };
@@ -2010,6 +2019,7 @@ export type ApiOperations = {
       includeSubpages?: boolean;
       expiresAt?: Timestamp | null;
       password?: string | null;
+      allowCopy?: boolean;
     };
     output: ShareLink;
   };
@@ -2301,7 +2311,7 @@ export const apiRoutes = {
   "doc.listTree": {
     method: "GET",
     path: "/workspaces/{workspaceId}/tree",
-    query: ["rootId", "includeDeleted"],
+    query: ["rootId", "includeDeleted", "limit", "cursor"],
   },
   "doc.listVersions": { method: "GET", path: "/documents/{id}/versions", query: ["limit"] },
   "doc.move": { method: "POST", path: "/documents/{id}/move", query: [] },
@@ -2318,7 +2328,7 @@ export const apiRoutes = {
   "doc.search": {
     method: "GET",
     path: "/workspaces/{workspaceId}/search",
-    query: ["query", "limit"],
+    query: ["query", "limit", "cursor"],
   },
   "doc.setProperties": { method: "PATCH", path: "/documents/{id}/properties", query: [] },
   "doc.unlinkedMentions": {

@@ -399,6 +399,9 @@ export type AppCore = {
   // An https GET made by the shell, outside the page's cross-origin rules (desktop only; absent
   // in the browser, where `fetch` and its CORS rules are all there is). For feeds that send no
   // CORS headers. Public https addresses only, text up to 5 MB, no cookies (@lydie/platform `Net`).
+  // Text copied in another app since the window was last brought up, to offer as a capture (the
+  // desktop's quick-capture panel; absent elsewhere). Resolves null when there is none.
+  copied?: () => Promise<string | null>;
   net?: {
     getText(
       url: string,

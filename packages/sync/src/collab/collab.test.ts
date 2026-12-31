@@ -257,7 +257,8 @@ describe("collab provider", () => {
     await waitFor(() => refused > 0 && !doc.state.get().unsent, { what: "it to be sent too" });
     isFull = false;
     await waitFor(async () => (await disk.dirty()).length === 0, { what: "the mark to go" });
-  });
+    // The server's delay and the mark's own come to over 6 s, more than `bun test` allows by itself.
+  }, 30_000);
 
   test("a page closed twice does not unmark, late, what is typed in it the third time", async () => {
     const s = await server();
@@ -469,6 +470,35 @@ describe("collab provider", () => {
     expect(words(Y.encodeStateAsUpdate(again.ydoc))).toEqual([]);
   });
 
+  test("a page left open clears its deleted lines once it is quiet, unless it is offline", async () => {
+    const s = await server();
+    const open = async (user: string, isOffline: boolean) => {
+      const collab = createCollab({
+        token: async () => ({
+          url: s.url,
+          token: user,
+          expiresAt: new Date(Date.now() + 900_000).toISOString(),
+        }),
+        ...(isOffline ? { gate: () => new Promise<void>(() => {}) } : {}),
+        persistence: createMemoryYjsPersistence(),
+        clearDeletedMs: 20,
+      });
+      cleanups.push(() => collab.close());
+      const doc = collab.open(`page-${user}`);
+      await doc.loaded;
+      const line = new Y.XmlElement("paragraph");
+      line.insert(0, [new Y.XmlText("a deleted line")]);
+      doc.ydoc.getXmlFragment("default").insert(0, [line]);
+      doc.ydoc.getXmlFragment("default").delete(0, 1);
+      return () => new TextDecoder().decode(Y.encodeStateAsUpdate(doc.ydoc));
+    };
+    const offline = await open("alice", true);
+    const online = await open("bob", false);
+    expect(online()).toContain("a deleted line");
+    await waitFor(() => !online().includes("a deleted line"), { what: "the line to be cleared" });
+    expect(offline()).toContain("a deleted line");
+  });
+
   test("closing everything waits for a full disk to take the text", async () => {
     const { persistence, full, disk, stored } = fullDisk();
     const collab = createCollab({ token: () => new Promise(() => {}), persistence: full });
@@ -595,6 +625,35 @@ describe("collab provider", () => {
     await waitFor(() => collab.status.get().documents["doc-warmed"]?.reason === "disk is gone");
     await new Promise((resolve) => setImmediate(resolve));
     expect(unhandled).toEqual([]);
+  });
+
+  test("the token is fetched while the page waits for the server to have it", async () => {
+    const s = await server();
+    let tokens = 0;
+    let letIn = () => {};
+    const waiting = new Promise<void>((resolve) => (letIn = resolve));
+    const count = () => `alice#${tokens++}`;
+    const collab = client(s, "alice", undefined, count, () => waiting);
+    const doc = collab.open("page");
+    await waitFor(() => tokens === 1, { what: "the token" });
+    letIn();
+    await doc.whenSynced();
+    expect(tokens).toBe(1);
+  });
+
+  test("an empty page the server gave is here the next time, without the server", async () => {
+    const s = await server();
+    const persistence = createMemoryYjsPersistence();
+    const first = client(s, "alice", persistence);
+    const doc = first.open("page");
+    await doc.whenSynced();
+    doc.release();
+    await first.close();
+    const offline = createCollab({ token: () => new Promise(() => {}), persistence });
+    cleanups.push(() => offline.close());
+    const again = offline.open("page");
+    await again.loaded;
+    expect(again.hasBody()).toBe(true);
   });
 
   test("releasing a gated document stops waiting and keeps its edits", async () => {

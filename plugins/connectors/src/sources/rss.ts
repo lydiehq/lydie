@@ -137,7 +137,6 @@ export const rss = defineSource({
     { key: "Author", name: "Author", type: "text" },
     { key: "Image", name: "Image", type: "files", card: false },
   ],
-  cover: "Image",
   board: { name: "By month", groupBy: "Published", direction: "desc" },
   describe: (s) => {
     try {

@@ -69,6 +69,8 @@ export type CollabDocument = {
   hasBody(): boolean;
   // Resolves when the body is here, or will not come (unavailable, released).
   readonly body: Promise<void>;
+  // Whether the page says anything (words, an image, an embed), as it is written.
+  readonly hasText: Observable<boolean>;
   // Resolves when the server has every local change (status "synced"); rejects when the document
   // becomes unavailable or the timeout passes.
   whenSynced(timeoutMs?: number): Promise<void>;
@@ -76,6 +78,32 @@ export type CollabDocument = {
   // stay on the device and are pushed the next time the document (or `pushPending`) connects.
   release(): void;
 };
+
+// Blocks and marks of a line that say nothing while they are empty.
+const SILENT = new Set(["paragraph", "heading", "codeBlock", "hardBreak"]);
+
+function saysSomething(type: Y.XmlFragment | Y.XmlText): boolean {
+  if (type instanceof Y.XmlText) {
+    return (type.toDelta() as { insert: unknown }[]).some(
+      ({ insert }) => typeof insert !== "string" || insert.trim() !== "",
+    );
+  }
+  if (type.length === 0) return type instanceof Y.XmlElement && !SILENT.has(type.nodeName);
+  return (type.toArray() as (Y.XmlElement | Y.XmlText)[]).some(saysSomething);
+}
+
+// `CollabDocument.hasText` of any page body.
+export function textIn(ydoc: Y.Doc): Observable<boolean> {
+  const get = () => saysSomething(ydoc.getXmlFragment("default"));
+  return {
+    get,
+    subscribe(listener) {
+      const changed = () => listener(get());
+      ydoc.on("update", changed);
+      return () => ydoc.off("update", changed);
+    },
+  };
+}
 
 export type CollabConnection = "idle" | "connecting" | "connected" | "offline" | "auth-expired";
 
@@ -105,6 +133,8 @@ export type CollabOptions = {
   compactEvery?: number;
   // Updates are written merged, one write at most this often per document. Default 500 ms.
   flushMs?: number;
+  // An open page forgets its deleted lines once nothing was typed in it for this long. Default 10 min.
+  clearDeletedMs?: number;
   // Close the socket this long after the last document is released. Default 30 s.
   idleDisconnectMs?: number;
   // Resolves once the server has the document and this user's access to it (hosted: the page's
@@ -207,6 +237,8 @@ type Entry = {
   before: Promise<void>;
   // Takes the mark off the stored copy once nothing was typed for a while.
   sentTimer: ReturnType<typeof setTimeout> | null;
+  // Forgets the deleted lines once the page is quiet.
+  quietTimer: ReturnType<typeof setTimeout> | null;
   dirty: boolean;
   // The stored copy says it is dirty; null when that is not known, as after a write that failed.
   marked: boolean | null;
@@ -244,6 +276,7 @@ class Socket extends HocuspocusProviderWebsocket {
 export function createCollab(options: CollabOptions): Collab {
   const compactEvery = options.compactEvery ?? 200;
   const flushMs = options.flushMs ?? 500;
+  const clearDeletedMs = options.clearDeletedMs ?? 600_000;
   const tokenBackoff: BackoffOptions = {
     ...(options.reconnect?.delayMs !== undefined ? { baseMs: options.reconnect.delayMs } : {}),
     ...(options.reconnect?.maxDelayMs !== undefined ? { maxMs: options.reconnect.maxDelayMs } : {}),
@@ -487,6 +520,18 @@ export function createCollab(options: CollabOptions): Collab {
     entry.sentTimer = null;
   }
 
+  // Only what the server has: offline, what others typed in those lines may still be on its way.
+  function waitForQuiet(entry: Entry) {
+    if (entry.quietTimer) clearTimeout(entry.quietTimer);
+    entry.quietTimer = setTimeout(() => {
+      entry.quietTimer = null;
+      if (entry.lifecycle === "closing") return;
+      if (displayStatus(entry) !== "synced") return waitForQuiet(entry);
+      const { store } = entry.ydoc;
+      Y.tryGc(Y.createDeleteSetFromStructStore(store), store, () => true);
+    }, clearDeletedMs);
+  }
+
   // Something that Yjs told of was not dealt with: the whole text is written once more, with its mark.
   function writeAnew(entry: Entry) {
     entry.marked = null;
@@ -580,6 +625,11 @@ export function createCollab(options: CollabOptions): Collab {
     });
     provider.on("synced", () => {
       refresh(entry);
+      if (!entry.hasBody && entry.appended === 0 && entry.unwritten.length === 0) {
+        // An empty page tells of no change: kept as well, or offline it looks like one that never came.
+        entry.unwritten.push(Y.encodeStateAsUpdate(entry.ydoc));
+        flush(entry);
+      }
       entry.gotBody();
     });
     const onUnsynced = ({ number }: { number: number }) => {
@@ -679,6 +729,7 @@ export function createCollab(options: CollabOptions): Collab {
       failedWrites: 0,
       flushTimer: null,
       sentTimer: null,
+      quietTimer: null,
       dirty: false,
       marked: false,
       isPush: false,
@@ -710,6 +761,7 @@ export function createCollab(options: CollabOptions): Collab {
         persist(entry, () => mark(entry).catch(() => writeFailed(entry)));
         refresh(entry);
       }
+      waitForQuiet(entry);
       entry.unwritten.push(update);
       entry.flushTimer ??= setTimeout(() => flush(entry, true), flushMs);
     };
@@ -772,6 +824,8 @@ export function createCollab(options: CollabOptions): Collab {
       entry.lifecycle = "open";
       refresh(entry);
       const gate = options.gate?.(docId, entry.abort.signal) ?? Promise.resolve();
+      // It says nothing about the page, so it need not wait. A failure is met again by the socket.
+      if (options.gate && connection !== "auth-expired") getToken().catch(() => {});
       gate.then(
         () =>
           ensureSocket().then(
@@ -801,6 +855,7 @@ export function createCollab(options: CollabOptions): Collab {
       loaded: entry.loaded,
       hasBody: () => entry.hasBody,
       body: entry.body,
+      hasText: textIn(entry.ydoc),
       whenSynced: (timeoutMs) => whenSynced(entry, timeoutMs),
       release() {
         if (released) return;
@@ -852,6 +907,7 @@ export function createCollab(options: CollabOptions): Collab {
 
   async function lastWrite(entry: Entry) {
     entry.lifecycle = "closing";
+    if (entry.quietTimer) clearTimeout(entry.quietTimer);
     entry.stopWaiting();
     entry.abort.abort();
     if (entry.retryTimer) clearTimeout(entry.retryTimer);

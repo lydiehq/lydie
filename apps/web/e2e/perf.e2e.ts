@@ -12,6 +12,11 @@ import type { BrowserContext, Page } from "playwright";
 import { browserType, startServer, until } from "./helpers.ts";
 import type { Server } from "./helpers.ts";
 
+// A shared runner is several times slower than a laptop, and never evenly: the nightly run allows
+// that much more, to find what became many times slower. Counts are the same everywhere.
+const ALLOWANCE = Number(process.env.LYDIE_PERF_ALLOWANCE ?? 1);
+const budget = (ms: number) => ms * ALLOWANCE;
+
 const PROFILE = process.env.LYDIE_PERF_PROFILE ?? "/tmp/lydie-perf-profile";
 let server: Server;
 let context: BrowserContext;
@@ -128,7 +133,7 @@ test("cold start to interactive", async () => {
     () => (window as unknown as { __lydie: { bootMs: number } }).__lydie.bootMs,
   );
   results.indexMs = await indexed();
-  expect(median(times)).toBeLessThan(5000);
+  expect(median(times)).toBeLessThan(budget(5000));
 });
 
 test("tree: expanding a folder with 5,000 children is virtualised", async () => {
@@ -191,9 +196,9 @@ test("tree: expanding a folder with 5,000 children is virtualised", async () => 
       ) as HTMLElement | null
     )?.click();
   }, id);
-  expect(expand).toBeLessThan(1000);
+  expect(expand).toBeLessThan(budget(1000));
   expect(rendered).toBeLessThan(200);
-  expect(scroll.p95!).toBeLessThan(50);
+  expect(scroll.p95!).toBeLessThan(budget(50));
 });
 
 test("rename and move paint within a frame or two", async () => {
@@ -221,8 +226,8 @@ test("rename and move paint within a frame or two", async () => {
   results.renamePaintMs = renames;
   results.movePaintMs = move;
   // Measured action → painted frame: within two frames even on a busy machine.
-  expect(median(renames)).toBeLessThan(34);
-  expect(move).toBeLessThan(34);
+  expect(median(renames)).toBeLessThan(budget(34));
+  expect(move).toBeLessThan(budget(34));
 });
 
 test("open a document, switch tabs without mounting", async () => {
@@ -251,8 +256,8 @@ test("open a document, switch tabs without mounting", async () => {
   expect(await page.getByTestId("tab-view").count()).toBe(views);
   results.openDocMs = open;
   results.tabSwitchMs = switches;
-  expect(open).toBeLessThan(1000);
-  expect(median(switches)).toBeLessThan(34);
+  expect(open).toBeLessThan(budget(1000));
+  expect(median(switches)).toBeLessThan(budget(34));
 });
 
 // The seed's 2,000-block document, open in the active tab.
@@ -347,8 +352,8 @@ test("typing in the 2,000-block document", async () => {
   const r = await recorded();
   results.typingLatencyMs = { p50: r.p50, p95: r.p95, max: r.max };
   // Keypress → next painted frame.
-  expect(r.p50).toBeLessThan(25);
-  expect(r.p95).toBeLessThan(34);
+  expect(r.p50).toBeLessThan(budget(25));
+  expect(r.p95).toBeLessThan(budget(34));
 });
 
 // Typing with pauses lets the 400 ms save run between words: each save serialises and verifies
@@ -384,9 +389,9 @@ test("saving while typing in the 2,000-block document", async () => {
     longTasksMs: r.longTasks,
   };
   expect(body).toContain(` ${words.join(" ")}`);
-  expect(r.p50).toBeLessThan(25);
+  expect(r.p50).toBeLessThan(budget(25));
   // A save may land on a keypress; it must still not hold the page for long.
-  if (r.longTasks) expect(r.longTasks[0] ?? 0).toBeLessThan(250);
+  if (r.longTasks) expect(r.longTasks[0] ?? 0).toBeLessThan(budget(250));
 });
 
 test("typing in a code block of the 2,000-block document", async () => {
@@ -400,6 +405,6 @@ test("typing in a code block of the 2,000-block document", async () => {
   const r = await recorded();
   results.codeBlockTypingMs = { p50: r.p50, p95: r.p95, max: r.max, longTasksMs: r.longTasks };
   expect(await code.textContent()).toContain(" + value * 2");
-  expect(r.p50).toBeLessThan(25);
-  expect(r.p95).toBeLessThan(34);
+  expect(r.p50).toBeLessThan(budget(25));
+  expect(r.p95).toBeLessThan(budget(34));
 });

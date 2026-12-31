@@ -18,6 +18,8 @@ import { SecuritySections, useHasPassword } from "./Security.tsx";
 import { toCloud } from "./sign-up.ts";
 import { SyncDetailsBody } from "./SyncStatus.tsx";
 
+const HERE = "/settings/account";
+
 export function AccountPage() {
   const app = useApp();
   const { api, state } = useAccount();
@@ -29,12 +31,12 @@ export function AccountPage() {
   if (state.status !== "signed-in") {
     return (
       <EmptyState
-        title="Not signed in"
+        title="Sign in to manage your account"
         illustration={<SyncIllustration />}
-        description="Sign in to Lydie Cloud to keep your notes on all your devices and write with your team."
+        description="Change your password or delete your account here once you are signed in. Lydie Cloud keeps your notes on all your devices and lets you write with your team."
         action={
           <div className="flex gap-2">
-            <Button size="sm" onPress={() => app.overlays.open("account.signIn")}>
+            <Button size="sm" onPress={() => app.overlays.open("account.signIn", { at: HERE })}>
               Sign in
             </Button>
             <Button

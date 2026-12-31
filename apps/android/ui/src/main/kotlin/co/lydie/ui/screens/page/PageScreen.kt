@@ -67,7 +67,7 @@ fun PageScreen(id: String, isNew: Boolean) {
         },
     ) { state, dispatch ->
         val rows = rememberLazyListState()
-        val goneAt = with(LocalDensity.current) { (48.dp + if (state.cover == null) 0.dp else coverHeight).toPx() }
+        val goneAt = with(LocalDensity.current) { 48.dp.toPx() }
         val isTitleGone by remember(goneAt) { derivedStateOf { rows.firstVisibleItemIndex > 0 || rows.firstVisibleItemScrollOffset > goneAt } }
         Page(
             state.title,
@@ -82,8 +82,8 @@ fun PageScreen(id: String, isNew: Boolean) {
             Box(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()).imePadding()) {
                 when (state.phase) {
                     PageHeadPhase.Loading -> Waiting(Modifier.align(Alignment.Center))
-                    PageHeadPhase.Ready -> if (state.content == PageHeadContent.Collection) CollectionScreen(id, rows) { PageHeadView(id, isNew, state, dispatch) }
-                    else WrittenPage(id, rows, padding.calculateBottomPadding() + 24.dp) { PageHeadView(id, isNew, state, dispatch) }
+                    PageHeadPhase.Ready -> if (state.content == PageHeadContent.Collection) CollectionScreen(id, rows) { PageHeadView(isNew, state, dispatch) }
+                    else WrittenPage(id, rows, padding.calculateBottomPadding() + 24.dp) { PageHeadView(isNew, state, dispatch) }
                     PageHeadPhase.Gone, PageHeadPhase.Failed, PageHeadPhase.Unknown ->
                         state.message?.let { Quiet(it, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 40.dp).testTag("message"), TextAlign.Center) }
                 }

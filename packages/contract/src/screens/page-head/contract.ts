@@ -1,4 +1,4 @@
-// What stands over a page's text: its cover, icon, title and properties, and the bar that says where it
+// What stands over a page's text: its icon, title and properties, and the bar that says where it
 // is. The text itself is the editor's. The sheets behind it are screens of their own: every property
 // (`pageProperties`), and the editor of one (`editProperty`).
 import { z } from "zod";
@@ -41,21 +41,6 @@ const lineEffects = [
   toast,
 ] as const;
 
-export const PageCover = named(
-  "PageHeadCover",
-  z.discriminatedUnion("kind", [
-    z.object({
-      kind: z.literal("fill"),
-      fill: z.string().describe("The name of a colour, `gradient:` and one's name, or #rrggbb."),
-    }),
-    z.object({
-      kind: z.literal("image"),
-      image: z.string().describe("An attachment's id or an address."),
-      position: z.number().describe("Which part of a tall image shows, from 0 (its top) to 100."),
-    }),
-  ]),
-);
-
 export const PageHeadState = named(
   "PageHeadState",
   z.object({
@@ -73,7 +58,6 @@ export const PageHeadState = named(
     titleText: z.string().describe("Of the field: empty for a page without a name."),
     placeholder: z.string(),
     icon: maybe(z.string()),
-    cover: maybe(PageCover),
     properties: z.array(PropertyLine),
     more: maybe(z.string()).describe("What the button says that shows every property."),
   }),

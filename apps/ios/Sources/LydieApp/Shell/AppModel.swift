@@ -115,7 +115,6 @@ final class AppModel: ScreenSource {
     // The core counts a visit, and fetches ahead what is inside.
     func shown(page: String?) { send("shown", ["page": page]) }
     func openText(_ page: String) -> PageText.Open? { PageText.Open(page, isHosted: workspace?.hosted ?? false, core: core) }
-    func image(page: String, src: String) async -> ImageAddress { await core.image(page: page, src: src) }
     func tapped(notification: Data) { core.send("notificationTapped", String(decoding: notification, as: UTF8.self)) }
 
     // Also before a workspace is open: a widget can start the app.

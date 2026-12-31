@@ -269,7 +269,7 @@ export function starters(today: string): Starter[] {
     {
       id: "reading-list",
       name: "Reading list",
-      description: "Books, ratings and covers",
+      description: "Books, authors and ratings",
       drawing: "chart",
       opens: "books",
       collections: [
@@ -299,16 +299,12 @@ export function starters(today: string): Starter[] {
                 })),
               },
             },
-            { name: "Cover", type: "files" },
           ],
           views: [
             {
               name: "Shelf",
               type: "board",
-              config: {
-                groupBy: by("Status"),
-                layout: { cover: { type: "property", propertyId: "Cover" }, coverStyle: "book" },
-              },
+              config: { groupBy: by("Status") },
             },
             { name: "All books", type: "table" },
             {

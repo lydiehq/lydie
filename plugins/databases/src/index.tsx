@@ -215,7 +215,7 @@ export const databasesPlugin = definePlugin({
   permissions: ["vault"],
   activate(ctx) {
     ctx.documents.register({ id: "database", slot: "body", component: CollectionBody });
-    // Before the cover and the icon (page-decor), whose buttons use the room above the title.
+    // Before the icon (page-decor), whose buttons use the room above the title.
     ctx.documents.register({ id: "template", slot: "top", order: -10, component: TemplateBanner });
     preloadDatabaseViews();
     ctx.links.register({

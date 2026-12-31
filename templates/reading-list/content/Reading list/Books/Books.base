@@ -35,7 +35,6 @@ views:
     groupBy:
       property: note.Status
       direction: ASC
-    image: note.Cover
     lydie:
       id: 01a231cd-afdb-7599-82e3-1a4648ea0a3c
       columns:
@@ -59,8 +58,6 @@ views:
           visible: false
         - propertyId: 01a231cd-afd5-7526-904b-18d13be0ce79
           visible: false
-      layout:
-        coverStyle: book
   - type: table
     name: All books
     order:

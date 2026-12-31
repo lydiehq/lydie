@@ -38,7 +38,6 @@ describe("starters", () => {
             ...(config?.sorts ?? []).map((s) => s.propertyId),
             ...Object.keys(config?.summaries ?? {}),
             config?.layout?.calendarPropertyId,
-            config?.layout?.cover?.type === "property" ? config.layout.cover.propertyId : undefined,
           ].filter((ref) => ref !== undefined);
           for (const ref of used) expect(names).toContain(ref);
         }

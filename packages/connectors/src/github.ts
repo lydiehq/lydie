@@ -45,7 +45,8 @@ const Settings = z.object({
     .describe("GitHub repository, owner/name."),
   branch: z
     .string()
-    .regex(/^[\w./-]+$/)
+    // Git would read a leading dash as an option.
+    .regex(/^[\w./][\w./-]*$/)
     .default("main"),
   // Any git remote instead of GitHub (GitLab, Gitea, a self-hosted server). https only in
   // production.
@@ -353,9 +354,22 @@ async function checkRemote(ctx: ConnectorContext<Settings>, url: string): Promis
 
 type Git = (args: string[], options?: { allowFail?: boolean }) => Promise<string>;
 
+// Without SystemRoot a process on Windows cannot open sockets; git and what it starts also look for
+// the temporary folder and the command interpreter.
+export function windowsEnv(from: NodeJS.ProcessEnv, platform = process.platform) {
+  const env: Record<string, string> = {};
+  if (platform !== "win32") return env;
+  for (const name of ["SystemRoot", "TEMP", "TMP", "ComSpec"]) {
+    const value = from[name];
+    if (value) env[name] = value;
+  }
+  return env;
+}
+
 function gitRunner(ctx: ConnectorContext<Settings>, cwd: string): Git {
   const secret = token(ctx);
   const env: Record<string, string> = {
+    ...windowsEnv(process.env),
     PATH: process.env.PATH ?? "/usr/bin:/bin",
     HOME: cwd,
     GIT_TERMINAL_PROMPT: "0",

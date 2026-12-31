@@ -55,3 +55,33 @@ test("the trash of a cloud workspace is read in a few queries, however many page
     expect([item.canRestore, item.canDelete]).toEqual(i % 3 === 1 ? [false, false] : [true, true]);
   }
 });
+
+test("a page may be edited with edit access to it, or when it is on this device only", async () => {
+  const { store } = await openTestStore("synced");
+  const page = (n: number) => `00000000-0000-7000-8000-00000000000${n}`;
+  await store.db.writeTransaction(async (tx) => {
+    for (const [n, level] of [
+      [1, "full"],
+      [2, "edit"],
+      [3, "comment"],
+      [4, "view"],
+      [5, null],
+      [6, undefined],
+    ] as const) {
+      const scope = level === undefined ? null : `s${n}`;
+      await tx.execute(
+        `INSERT INTO documents (id, workspace_id, title, sort_key, properties, scope_id)
+         VALUES (?, 'ws1', 'Page', 'a0', '{}', ?)`,
+        [page(n), scope],
+      );
+      if (level)
+        await tx.execute(
+          "INSERT INTO access_scope_members (id, scope_id, workspace_id, level) VALUES (?, ?, 'ws1', ?)",
+          [scope, scope, level],
+        );
+    }
+  });
+  const ids = [1, 2, 3, 4, 5, 6, 7].map(page);
+  const editable = await store.ports.db.read((tx) => tx.docs.editable!(ids));
+  expect([...editable].sort()).toEqual([page(1), page(2), page(6)]);
+});

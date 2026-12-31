@@ -443,7 +443,7 @@ export const TEMPLATE_BUNDLES: Record<string, TemplateBundle> = {
   "reading-list": {
     "slug": "reading-list",
     "title": "Reading list",
-    "description": "Keep track of the books you want to read, are reading and have finished, on a shelf of covers filled in from Open Library.",
+    "description": "Keep track of the books you want to read, are reading and have finished, on a shelf, with authors and genres filled in from Open Library.",
     "icon": "📚",
     "pageCount": 10,
     "rootId": "01a231cd-af98-7635-9dd1-1cf98e0aa1bd",
@@ -455,7 +455,7 @@ export const TEMPLATE_BUNDLES: Record<string, TemplateBundle> = {
         "properties": {
           "icon": "📚"
         },
-        "markdown": "\nBooks you want to read, are reading and have read, in one place.\n\n![[Books.base]]\n\n## How it works\n\n- Each book is a page. Open one to keep notes, quotes and what you thought of it.\n- **Status** says where a book is: To read, Reading or Read. On the **Shelf**, drag a book to another column to move it.\n- When you finish a book, set **Finished** and give it a **Rating**. The **Read** view lists them, newest first.\n- [[Books]] is connected to Open Library. Choose **Open Library → Add from Open Library** on it to search for a book: its cover, author, year and genres are filled in.\n\n## Make it yours\n\n- Add a property for anything else you want to keep: the format, who recommended it, where you got it.\n- Delete the example books once you have added a few of your own.\n"
+        "markdown": "\nBooks you want to read, are reading and have read, in one place.\n\n![[Books.base]]\n\n## How it works\n\n- Each book is a page. Open one to keep notes, quotes and what you thought of it.\n- **Status** says where a book is: To read, Reading or Read. On the **Shelf**, drag a book to another column to move it.\n- When you finish a book, set **Finished** and give it a **Rating**. The **Read** view lists them, newest first.\n- [[Books]] is connected to Open Library. Choose **Open Library → Add from Open Library** on it to search for a book: its author, year and genres are filled in.\n\n## Make it yours\n\n- Add a property for anything else you want to keep: the format, who recommended it, where you got it.\n- Delete the example books once you have added a few of your own.\n"
       },
       {
         "id": "01a231cd-afad-7574-923f-e8c1b3e997fb",
@@ -469,9 +469,6 @@ export const TEMPLATE_BUNDLES: Record<string, TemplateBundle> = {
         "parentId": "01a231cd-afad-7574-923f-e8c1b3e997fb",
         "title": "The Left Hand of Darkness",
         "properties": {
-          "Cover": [
-            "https://covers.openlibrary.org/b/id/10618463-L.jpg"
-          ],
           "Author": "Ursula K. Le Guin",
           "Status": "Read",
           "Rating": "★★★★★",
@@ -492,9 +489,6 @@ export const TEMPLATE_BUNDLES: Record<string, TemplateBundle> = {
         "parentId": "01a231cd-afad-7574-923f-e8c1b3e997fb",
         "title": "The Overstory",
         "properties": {
-          "Cover": [
-            "https://covers.openlibrary.org/b/id/8758252-L.jpg"
-          ],
           "Author": "Richard Powers",
           "Status": "Read",
           "Rating": "★★★★",
@@ -514,9 +508,6 @@ export const TEMPLATE_BUNDLES: Record<string, TemplateBundle> = {
         "parentId": "01a231cd-afad-7574-923f-e8c1b3e997fb",
         "title": "Braiding Sweetgrass",
         "properties": {
-          "Cover": [
-            "https://covers.openlibrary.org/b/id/7281575-L.jpg"
-          ],
           "Author": "Robin Wall Kimmerer",
           "Status": "Read",
           "Rating": "★★★★",
@@ -537,9 +528,6 @@ export const TEMPLATE_BUNDLES: Record<string, TemplateBundle> = {
         "parentId": "01a231cd-afad-7574-923f-e8c1b3e997fb",
         "title": "Middlemarch",
         "properties": {
-          "Cover": [
-            "https://covers.openlibrary.org/b/id/252882-L.jpg"
-          ],
           "Author": "George Eliot",
           "Status": "Reading",
           "Genres": [
@@ -558,9 +546,6 @@ export const TEMPLATE_BUNDLES: Record<string, TemplateBundle> = {
         "parentId": "01a231cd-afad-7574-923f-e8c1b3e997fb",
         "title": "Thinking in Systems",
         "properties": {
-          "Cover": [
-            "https://covers.openlibrary.org/b/id/14420637-L.jpg"
-          ],
           "Author": "Donella H. Meadows",
           "Status": "Reading",
           "Genres": [
@@ -578,9 +563,6 @@ export const TEMPLATE_BUNDLES: Record<string, TemplateBundle> = {
         "parentId": "01a231cd-afad-7574-923f-e8c1b3e997fb",
         "title": "Pachinko",
         "properties": {
-          "Cover": [
-            "https://covers.openlibrary.org/b/id/8044605-L.jpg"
-          ],
           "Author": "Min Jin Lee",
           "Status": "To read",
           "Genres": [
@@ -597,9 +579,6 @@ export const TEMPLATE_BUNDLES: Record<string, TemplateBundle> = {
         "parentId": "01a231cd-afad-7574-923f-e8c1b3e997fb",
         "title": "Station Eleven",
         "properties": {
-          "Cover": [
-            "https://covers.openlibrary.org/b/id/7369961-L.jpg"
-          ],
           "Author": "Emily St. John Mandel",
           "Status": "To read",
           "Genres": [
@@ -616,9 +595,6 @@ export const TEMPLATE_BUNDLES: Record<string, TemplateBundle> = {
         "parentId": "01a231cd-afad-7574-923f-e8c1b3e997fb",
         "title": "A Pattern Language",
         "properties": {
-          "Cover": [
-            "https://covers.openlibrary.org/b/id/120825-L.jpg"
-          ],
           "Author": "Christopher Alexander",
           "Status": "To read",
           "Genres": [
@@ -864,13 +840,7 @@ export const TEMPLATE_BUNDLES: Record<string, TemplateBundle> = {
                 ],
                 "limit": null,
                 "summaries": {},
-                "layout": {
-                  "cover": {
-                    "type": "property",
-                    "propertyId": "01a231cd-afba-77ab-b9f7-ad9abba1eb30"
-                  },
-                  "coverStyle": "book"
-                },
+                "layout": {},
                 "extra": {}
               }
             },

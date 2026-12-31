@@ -15,7 +15,6 @@ import type {
   PagePropertiesEffect,
   PagePropertiesState,
 } from "./contract.ts";
-import { coverOf } from "./cover.ts";
 import { createLines } from "./lines.ts";
 import { createPageValues, unread } from "./page.ts";
 import type { PageValuesPorts } from "./page.ts";
@@ -44,7 +43,6 @@ const NONE: PageHeadState = {
   titleText: "",
   placeholder: UNTITLED,
   icon: null,
-  cover: null,
   properties: [],
   more: null,
 };
@@ -161,7 +159,6 @@ export function pageHeadScreen(id: string, ports: PageHeadPorts): PageHeadScreen
           titleText: titleNow(),
           placeholder: UNTITLED,
           icon,
-          cover: coverOf(document.properties, hosted),
           properties: lines.lines(properties),
           more: more === 0 ? null : more === 1 ? "1 more property" : `${more} more properties`,
         };

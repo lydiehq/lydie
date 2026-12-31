@@ -36,6 +36,15 @@ for the fake connector's schemas).
 - A destination deleted there is never proposed (a pull request would put it back); keeping the
   deletion (`keepRemote`) leaves the item unpublished with a `keptAt` marker, and only manual runs
   publish it again.
+- Automatic runs (`auto`, `poll`) never put out what was taken down: a page unpublished with its
+  publication (pages added since included), one that left it (trashed, moved, no longer readable) or
+  one the destination refused to take down waits for a manual run. Only the publication's own
+  filter takes a page down and puts it out again by itself. `divergence.reason` on the item says
+  which (`left`, `filtered`, `refused`; null for the whole publication); a row without one counts
+  as taken down.
+- A run whose requester can no longer read the publication's page pauses: it publishes nothing and
+  takes down only what is in the trash. Pages missing from their scope are otherwise taken down,
+  and someone leaving the workspace must not do that.
 - Time, ids and jitter come from the host (`clock`, `ids`, `random`), with the system's as
   fallbacks. The engine uses no Node API.
 

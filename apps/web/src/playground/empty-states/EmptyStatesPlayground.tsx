@@ -118,9 +118,9 @@ const ILLUSTRATIONS: Illustration[] = [
     id: "sync",
     name: "Not signed in",
     where: "account · signed out; team · local workspace",
-    title: "Not signed in",
+    title: "Sign in to manage your account",
     description:
-      "Sign in to Lydie Cloud to keep your notes on all your devices and write with your team.",
+      "Change your password or delete your account here once you are signed in. Lydie Cloud keeps your notes on all your devices and lets you write with your team.",
     component: SyncIllustration,
   },
   {

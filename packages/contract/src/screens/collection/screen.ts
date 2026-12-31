@@ -293,7 +293,7 @@ export function collectionScreen(id: string, ports: CollectionPorts): Collection
         templatesHaveNoText: !hasText,
       },
       definition,
-      { view, edited, me: asking.me, ...options },
+      { view, edited, ...asking, ...options },
     );
     created
       .then(

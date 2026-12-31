@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, setSystemTime } from "bun:test";
 
-import { SUMMARY_NAMES } from "@lydie/contract";
+import { FOLDED_LETTERS, foldText, SUMMARY_NAMES } from "@lydie/contract";
 import type {
   FilterNode,
   GroupBy,
@@ -10,6 +10,7 @@ import type {
   ViewRow,
   ViewWindowInput,
 } from "@lydie/contract";
+import type { ViewItem } from "@lydie/contract/collection";
 import { createRuntime } from "@lydie/runtime";
 import type { Runtime } from "@lydie/runtime";
 import { createMemoryPorts } from "@lydie/runtime/memory";
@@ -17,6 +18,7 @@ import { createMemoryPorts } from "@lydie/runtime/memory";
 import { liveDefinition } from "./live-definition.ts";
 import { queries } from "./queries.ts";
 import { closeTestStores, nextLive, openTestStore, waitFor } from "./test-utils.ts";
+import { fold } from "./views.ts";
 
 afterEach(closeTestStores);
 
@@ -127,6 +129,11 @@ async function scenario(runtime: Runtime) {
   });
   await ops.doc.setProperties({ id: rows[1]!.id, set: { Tags: "a", Due: "", Priority: 5 } });
   await ops.doc.setProperties({ id: rows[2]!.id, set: { Owner: "solo", Done: "true" } });
+  // An item listed twice, and text that differs from another row's only in case.
+  await ops.doc.setProperties({
+    id: rows[4]!.id,
+    set: { Tags: ["a", "a"], Owner: [ME, ME], Notes: "ALPHA" },
+  });
   await ops.doc.delete({ id: rows[3]!.id });
   // A row created by an agent, for createdBy filters.
   await runtime
@@ -134,6 +141,54 @@ async function scenario(runtime: Runtime) {
     .database.createRow({ databaseId: db, title: "From agent" });
   return { db, P, projects, budget };
 }
+
+// Links and people whose ids sort otherwise than what they show, added to `scenario`: a project
+// titled as another but for case, tasks that link trashed and missing pages (beside a live one, and
+// alone), text and a boolean in a number property, and text that differs in case and accents alone.
+async function labelScenario(runtime: Runtime, s: Awaited<ReturnType<typeof scenario>>) {
+  const { ops } = runtime;
+  const project = (title: string) =>
+    ops.database.createRow({ databaseId: s.projects.database.id, title });
+  const first = await project("zulu");
+  const same = await project("atlas");
+  const accented = await project("Épic");
+  const unlinked = await project("Nobody links here");
+  const gone = await project("Gone");
+  await ops.doc.delete({ id: gone.id });
+  const tasks = (
+    await ops.database.query({
+      databaseId: s.db,
+      view: { type: "table", config: { sorts: [{ propertyId: s.P.title.id }] } },
+      window: { limit: 100 },
+    })
+  ).rows;
+  const missing = "01930000-0000-7000-8000-00000000dead";
+  const set = (i: number, values: Record<string, PropertyValue>) =>
+    ops.doc.setProperties({ id: tasks[i]!.id, set: values });
+  await set(0, { Project: [first.id, gone.id, same.id, first.id], Estimate: "n/a" });
+  await set(1, { Project: [gone.id], Estimate: "Later" });
+  await set(2, { Project: [missing], Estimate: true });
+  await set(3, { Project: [accented.id], Estimate: "1e1" });
+  await set(4, { Project: same.id, Estimate: "0x10" });
+  const plain = await project("epic");
+  const upper = await project("ÉPIC");
+  await set(5, { Project: [plain.id], Notes: "Århus", Link: "https://example.com/Ærø" });
+  await set(6, { Project: [upper.id], Notes: "ÅRHUS", Link: "https://example.com/ÆRØ" });
+  await set(7, { Project: [accented.id, same.id], Notes: "arhus" });
+  await set(8, { Project: [plain.id, first.id], Notes: "Straße Жук" });
+  await set(9, { Notes: "STRASSE Жук" });
+  await set(10, { Notes: "épsilon", Estimate: "Été" });
+  await set(11, { Notes: "漢字 é", Estimate: "ete" });
+  for (const [i, title] of ["Émile", "emile", "ÉMILE", "Emile", "Ørsted", "Zoe"].entries()) {
+    await ops.doc.rename({ id: tasks[12 + i]!.id, title });
+  }
+  return { gone: gone.id, missing, unlinked: unlinked.id, first: first.id };
+}
+
+const PEOPLE = [
+  { id: ME, name: "zoe" },
+  { id: "ana", name: "Bo" },
+];
 
 // Rollups over the projects (LYD-486), added to `scenario`: every function SQL computes, over a
 // number, a checkbox, a list and the title, plus some only JavaScript computes; tasks that point
@@ -170,7 +225,7 @@ async function rollupScenario(runtime: Runtime, s: Awaited<ReturnType<typeof sce
   const delta = await ops.database.createRow({
     databaseId: projectsDb,
     title: "delta",
-    values: { [s.budget.id]: 2.5, [active.id]: true, [code.id]: "A-1" },
+    values: { [s.budget.id]: 12, [active.id]: true, [code.id]: "A-1", [labels.id]: ["y", "X"] },
   });
   await ops.doc.setProperties({ id: delta.id, set: { Code: true } });
   const gone = await ops.database.createRow({
@@ -214,6 +269,14 @@ async function rollupScenario(runtime: Runtime, s: Awaited<ReturnType<typeof sce
   const mixed = await add("Mixed", "formula", {
     expression: 'if(Budget, formula["Task estimate"] * 100 + Budget, 0)',
   });
+
+  // Projects of the projects, one of them trashed: a rollup of links reads two hops.
+  const parts = await add("Parts", "relation", { relation: { databaseId: projectsDb } });
+  await set(atlas!, { [parts.id]: [delta.id, boreal!] });
+  await ops.doc.setProperties({ id: boreal!, set: { Parts: [gone.id] } });
+  await ops.doc.setProperties({ id: cirrus!, set: { Parts: [boreal!] } });
+  const opened = await add("Opened", "createdTime");
+  const links = await add("Links", "formula", { expression: "note.Parts" });
 
   const R: Record<string, string> = {};
   const rollup = async (name: string, target: { id: string }, fn: string) => {
@@ -271,6 +334,11 @@ async function rollupScenario(runtime: Runtime, s: Awaited<ReturnType<typeof sce
   }
   for (const fn of ["countUnique", "percentEmpty", "countValues", "latest"]) {
     await rollup(`code ${fn}`, code, fn);
+  }
+  for (const fn of ["min", "max", "latest", "range"]) await rollup(`opened ${fn}`, opened, fn);
+  for (const fn of ["showOriginal", "showUnique", "countUnique", "countEmpty", "latest"]) {
+    await rollup(`parts ${fn}`, parts, fn);
+    await rollup(`links ${fn}`, links, fn);
   }
   await rollup("weight sum", weight, "sum");
   await rollup("task estimate sum", taskEstimate, "sum");
@@ -365,10 +433,23 @@ function rollupCases(P: Awaited<ReturnType<typeof scenario>>["P"], R: Record<str
     },
     window: { offset: 1, limit: 5 },
   });
+  {
+    const id = R["opened max"]!;
+    for (const filter of [
+      c(id, "eq", "Feb 20, 2026"),
+      c(id, "between", ["2026-02-21", "2026-02-20"]),
+      c(id, "gt", "2026-02-20T13:00"),
+      c(id, "notIn", ["2026-02-20", "someday"]),
+      c(id, "contains", "2026-02"),
+    ]) {
+      cases.push({ config: { filter, sorts: [byTitle] }, window: {} });
+    }
+  }
   // Only JavaScript: a median, a list of values, the earliest of numbers, a number's text, and
   // grouping by a sum.
   cases.push({ config: { sorts: [{ propertyId: R["budget median"]! }] }, window: {} });
   cases.push({ config: { filter: c(R["budget showOriginal"]!, "contains", "40") }, window: {} });
+  cases.push({ config: { filter: c(R["parts showOriginal"]!, "startsWith", "bor") }, window: {} });
   cases.push({
     config: { filter: c(R["budget sum"]!, "contains", "4"), sorts: [byTitle] },
     window: {},
@@ -378,6 +459,10 @@ function rollupCases(P: Awaited<ReturnType<typeof scenario>>["P"], R: Record<str
     window: {},
   });
   cases.push({ config: { filter: c(R["code latest"]!, "isNotEmpty") }, window: {} });
+  cases.push({
+    config: { groupBy: { propertyId: R["parts showUnique"]!, direction: "asc" }, sorts: [byTitle] },
+    window: {},
+  });
   return cases;
 }
 
@@ -388,7 +473,14 @@ async function both() {
     actor: { type: "user", id: ME },
     ...deterministic(),
   });
+  memoryPorts.state.people.set(WS, PEOPLE);
   const { store } = await openTestStore();
+  for (const { id, name } of PEOPLE) {
+    await store.db.execute(
+      "INSERT INTO workspace_members (id, workspace_id, user_id, role, user_name, user_email) VALUES (?, ?, ?, 'member', ?, 'x@example.com')",
+      [`m-${id}`, WS, id, name],
+    );
+  }
   const sqlite = createRuntime({
     ...store.ports,
     actor: { type: "user", id: ME },
@@ -397,12 +489,14 @@ async function both() {
   const a = await scenario(memory);
   const b = await scenario(sqlite);
   expect(b.db).toBe(a.db);
-  return { memory, sqlite, store, ...a };
+  return { memory, sqlite, store, memoryPorts, scenarios: { memory: a, sqlite: b }, ...a };
 }
 
 describe("database view parity (SQL vs JavaScript)", () => {
   it("gives identical results for filters, sorts, groups and windows", async () => {
-    const { memory, sqlite, db, P, store } = await both();
+    const { memory, sqlite, db, P, store, scenarios } = await both();
+    const L = await labelScenario(memory, scenarios.memory);
+    expect(await labelScenario(sqlite, scenarios.sqlite)).toEqual(L);
     // The store runs views in SQL; the memory backend in JavaScript.
     expect(store.ports.db).toBeDefined();
     const c = (propertyId: string, op: string, value?: unknown): FilterNode =>
@@ -467,15 +561,41 @@ describe("database view parity (SQL vs JavaScript)", () => {
       c(P.url.id, "endsWith", "ta"),
       c(P.notes.id, "contains", "ps"),
       c(P.notes.id, "eq", "true"),
+      c(P.notes.id, "eq", "Alpha"),
+      c(P.notes.id, "neq", "BETA"),
+      c(P.notes.id, "in", ["ALPHA", "zeta", "épsilon"]),
+      c(P.status.id, "eq", "done"),
+      c(P.estimate.id, "between", [8, 0]),
+      c(P.estimate.id, "in", ["250%", "x", 8]),
+      c(P.estimate.id, "contains", "1"),
+      c(P.due.id, "between", ["2026-03-15", "2026-03-01"]),
+      c(P.due.id, "between", ["2026-03-04", "2026-03-01T09:30"]),
+      c(P.due.id, "eq", "Mar 1, 2026"),
+      c(P.due.id, "gte", "2026"),
+      c(P.due.id, "neq", "someday"),
+      c(P.done.id, "eq", "yes"),
+      c(P.owner.id, "contains", "ANA"),
       c(P.notes.id, "notContains", "a"),
       c(P.notes.id, "isNotEmpty"),
       c(P.notes.id, "gt", "delta"),
       c(P.title.id, "startsWith", "write"),
       c(P.title.id, "contains", "ád"),
+      c(P.title.id, "contains", "AD"),
+      c(P.title.id, "eq", "émile"),
+      c(P.title.id, "startsWith", "ør"),
+      c(P.notes.id, "contains", "ÅRH"),
+      c(P.notes.id, "notContains", "é"),
+      c(P.notes.id, "in", ["århus", "strasse жук", "Strasse Жук"]),
+      c(P.notes.id, "endsWith", "É"),
+      c(P.notes.id, "startsWith", "straß"),
+      c(P.url.id, "endsWith", "aero"),
       c(P.owner.id, "contains", { me: true }),
       c(P.owner.id, "in", ["solo", "ana"]),
       c(P.files.id, "isNotEmpty"),
       c(P.project.id, "contains", "01933e6f-2284-0000-0000-000000000000"),
+      c(P.project.id, "contains", L.first),
+      c(P.project.id, "isEmpty"),
+      c(P.project.id, "isNotEmpty"),
       c(P.created.id, "gte", "2026-02-22"),
       c(P.by.id, "eq", { me: true }),
       c(P.by.id, "neq", ME),
@@ -485,6 +605,10 @@ describe("database view parity (SQL vs JavaScript)", () => {
     ];
     const sorts = [
       [{ propertyId: P.title.id }],
+      [{ propertyId: P.title.id, direction: "desc" }],
+      [{ propertyId: P.notes.id }, { propertyId: P.created.id, direction: "desc" }],
+      [{ propertyId: P.notes.id, direction: "desc" }, { propertyId: P.title.id }],
+      [{ propertyId: P.project.id, direction: "desc" }],
       [{ propertyId: P.status.id }, { propertyId: P.estimate.id, direction: "desc" }],
       [{ propertyId: P.priority.id, direction: "desc" }],
       [{ propertyId: P.tags.id }],
@@ -492,6 +616,8 @@ describe("database view parity (SQL vs JavaScript)", () => {
       [{ propertyId: P.done.id }, { propertyId: P.notes.id }],
       [{ propertyId: P.owner.id, direction: "desc" }, { propertyId: P.url.id }],
       [{ propertyId: P.project.id }, { propertyId: P.created.id, direction: "desc" }],
+      [{ propertyId: P.by.id, direction: "desc" }, { propertyId: P.owner.id }],
+      [{ propertyId: P.owner.id }, { propertyId: P.by.id }],
     ];
     const groupings: Pick<ViewConfigInput, "groupBy" | "subGroupBy">[] = [
       { groupBy: g(P.status.id) },
@@ -505,7 +631,14 @@ describe("database view parity (SQL vs JavaScript)", () => {
       { groupBy: g(P.estimate.id, { direction: "desc" }) },
       { groupBy: g(P.owner.id) },
       { groupBy: g(P.notes.id) },
+      { groupBy: g(P.notes.id, { direction: "desc" }) },
       { groupBy: g(P.project.id) },
+      { groupBy: g(P.project.id, { direction: "desc", hideEmpty: true }) },
+      { groupBy: g(P.project.id, { order: [L.gone, L.unlinked, null, L.first, L.missing] }) },
+      { groupBy: g(P.project.id), subGroupBy: g(P.owner.id, { direction: "desc" }) },
+      { groupBy: g(P.by.id), subGroupBy: g(P.project.id) },
+      { groupBy: g(P.owner.id, { order: ["ana", "solo", null] }) },
+      { groupBy: g(P.estimate.id) },
       { groupBy: g(P.by.id) },
       { groupBy: g(P.status.id), subGroupBy: g(P.owner.id) },
       { groupBy: g(P.tags.id), subGroupBy: g(P.priority.id, { order: ["High", "Low"] }) },
@@ -569,6 +702,107 @@ describe("database view parity (SQL vs JavaScript)", () => {
       checked++;
     }
     expect(checked).toBe(cases.length);
+  });
+
+  it("folds text in SQL as foldText does", async () => {
+    const { store } = await openTestStore();
+    const texts = [
+      ...FOLDED_LETTERS.keys(),
+      [...FOLDED_LETTERS.keys()].join(""),
+      "",
+      "Plain 'ASCII' ~ text",
+      "ÅRHUS straße ÆØ, ŁÓDŹ",
+      "ΑΒΓ Жук É 漢字 é漢 😀Ä😀",
+      "E\u0301 × ÷ \u00a0İ",
+      "Tab\tÉ\nLine\u0001\u007fÉnd",
+    ];
+    const folded = fold({ s: "value", p: [] });
+    const rows = await store.db.getAll<{ folded: string }>(
+      `SELECT ${folded.s} AS folded FROM json_each(?) ORDER BY key`,
+      [...folded.p, JSON.stringify(texts)],
+    );
+    expect(rows.map((r) => r.folded)).toEqual(texts.map(foldText));
+  });
+
+  it("agrees on values a file holds in another type than their property's", async () => {
+    const { memory, sqlite, store, memoryPorts, db, P } = await both();
+    // By row: numbers where text belongs, days that are none, options by number and objects.
+    const rows: Record<string, unknown>[] = [
+      { Notes: 1e-5, Status: 1, Tags: ["c", "a"], Due: "now", Estimate: true },
+      { Notes: 1e21, Status: 2, Tags: ["a", "b"], Due: "2026", Estimate: 1 },
+      { Notes: 2.5, Status: "2", Tags: ["b", "a"], Due: "12:00", Estimate: false },
+      { Notes: "2.5", Status: 1e-7, Tags: ["b"], Due: "2026-02-30", Estimate: 1e-7 },
+      { Notes: false, Status: true, Tags: { a: "b", c: "a" }, Due: "2026-13-01" },
+      { Notes: { a: 1 }, Status: { a: 1 }, Tags: [{ a: "b" }, "a"], Due: { a: 1 } },
+      { Notes: 7, Status: 10, Tags: [1e-7, "a"], Due: 20260301, Owner: { x: ME } },
+      { Notes: "b", Status: "1", Tags: 5, Due: "2026-03-01 later", Owner: [1e-7] },
+      { Notes: "B", Status: null, Tags: [], Due: "2026-03-02/then", Owner: [true, ME] },
+    ];
+    const ids: string[] = [];
+    for (const runtime of [memory, sqlite]) {
+      await runtime.ops.database.updateProperty({
+        id: P.status.id,
+        config: {
+          options: [
+            { name: "2", group: "todo" },
+            { name: "1", group: "inProgress" },
+            { name: "1e-7", group: "complete" },
+          ],
+        },
+      });
+      for (const [i] of rows.entries()) {
+        const { id } = await runtime.ops.database.createRow({ databaseId: db, title: `odd ${i}` });
+        if (runtime === memory) ids.push(id);
+      }
+    }
+    // Past the operations, which take no objects: a synced row may hold them.
+    for (const ports of [memoryPorts, store.ports]) {
+      await ports.db.write(async (tx) => {
+        for (const [i, properties] of rows.entries()) {
+          await tx.docs.update(ids[i]!, {
+            properties: properties as Record<string, PropertyValue>,
+          });
+        }
+      });
+    }
+    const odd = { type: "condition", propertyId: P.title.id, op: "startsWith", value: "odd" };
+    const query = async (runtime: Runtime, config: ViewConfigInput) => {
+      const r = await runtime.ops.database.query({
+        databaseId: db,
+        view: { type: "table", config: { filter: odd as FilterNode, ...config } },
+        today: TODAY,
+      });
+      return {
+        groups: r.groups.map((g) => `${g.key} ${g.count}`),
+        rows: r.rows.map((x) => `${x.title.slice(4)} ${x.group}`),
+      };
+    };
+    const configs: ViewConfigInput[] = [];
+    for (const p of [P.notes, P.status, P.tags, P.due, P.estimate, P.owner, P.files, P.project]) {
+      for (const direction of ["asc", "desc"] as const) {
+        configs.push({ sorts: [{ propertyId: p.id, direction }] });
+        configs.push({ groupBy: { propertyId: p.id, direction } });
+      }
+    }
+    for (const dateBucket of ["day", "week", "month", "year"] as const) {
+      configs.push({ groupBy: { propertyId: P.due.id, direction: "asc", dateBucket } });
+    }
+    for (const config of configs) {
+      const expected = await query(memory, config);
+      expect({ config, ...(await query(sqlite, config)) }).toEqual({ config, ...expected });
+    }
+
+    const order = async (p: { id: string }) =>
+      (await query(sqlite, { sorts: [{ propertyId: p.id }] })).rows.map((r) => r.split(" ")[0]);
+    // Options 2, 1, 1e-7, then the names that are none; `true` reads as 1.
+    expect(await order(P.status)).toEqual(["1", "2", "0", "4", "7", "3", "5", "6", "8"]);
+    // Options b, a, c (`scenario` adds it), then the rest; an object is one item.
+    expect(await order(P.tags)).toEqual(["3", "2", "1", "0", "4", "7", "5", "6", "8"]);
+    const weeks = await query(sqlite, {
+      groupBy: { propertyId: P.due.id, direction: "asc", dateBucket: "week" },
+    });
+    // Sunday March 1st and Monday the 2nd; the other seven start on no day.
+    expect(weeks.groups).toEqual(["2026-02-23 1", "2026-03-02 1", "null 7"]);
   });
 
   it("agrees on computed columns, and on views that need JavaScript", async () => {
@@ -781,6 +1015,96 @@ describe("database view parity (SQL vs JavaScript)", () => {
     // Over 100 cases on two runtimes: slow when every package's tests run at once beside it.
   }, 120_000);
 
+  it("agrees on the day of a created time in a time zone", async () => {
+    const memoryPorts = createMemoryPorts();
+    const { store } = await openTestStore();
+    // Copenhagen: 23:30 on Feb 28, 00:30 on Mar 1 (a Sunday) and Jul 2, both sides of summer time.
+    const instants = [
+      "2026-02-28T22:30:00.000Z",
+      "2026-02-28T23:30:00.000Z",
+      "2026-03-01T22:59:59.999Z",
+      "2026-07-01T21:59:00.000Z",
+      "2026-07-01T22:30:00.000Z",
+    ];
+    const cases = async (ports: typeof memoryPorts | typeof store.ports) => {
+      let at = "2026-02-01T00:00:00.000Z";
+      const { ops } = createRuntime({
+        ...ports,
+        actor: { type: "user", id: ME },
+        clock: { now: () => new Date(at) },
+      });
+      const { database } = await ops.database.create({ workspaceId: WS, title: "Log" });
+      const databaseId = database.id;
+      const created = await ops.database.addProperty({
+        databaseId,
+        name: "Created",
+        type: "createdTime",
+      });
+      const due = await ops.database.addProperty({ databaseId, name: "Due", type: "date" });
+      for (const [i, instant] of instants.entries()) {
+        at = instant;
+        await ops.database.createRow({
+          databaseId,
+          title: String(i),
+          values: { [due.id]: "2026-02-28T23:30" },
+        });
+      }
+      at = "2026-03-01T12:00:00.000Z";
+      const query = async (
+        config: ViewConfigInput,
+        window: ViewWindowInput = {},
+        timeZone: string | undefined = "Europe/Copenhagen",
+      ) =>
+        ops.database.query({
+          databaseId,
+          view: { type: "table", config },
+          window,
+          ...(timeZone ? { timeZone } : {}),
+        });
+      const filtered = async (p: { id: string }, op: string, value: unknown, zone?: string) =>
+        (
+          await query(
+            { filter: { type: "condition", propertyId: p.id, op, value } as FilterNode },
+            {},
+            zone,
+          )
+        ).rows.map((r) => r.title);
+      const grouped = async (p: { id: string }, dateBucket: GroupBy["dateBucket"]) =>
+        (await query({ groupBy: { propertyId: p.id, direction: "asc", dateBucket } })).groups.map(
+          (g) => `${g.key} ${g.count}`,
+        );
+      return {
+        today: await filtered(created, "eq", { relative: "today" }),
+        todayInUtc: await filtered(created, "eq", { relative: "today" }, "UTC"),
+        before: await filtered(created, "lt", "2026-03-01"),
+        since: await filtered(created, "gte", "2026-02-28T23:30:00.000Z"),
+        days: await grouped(created, "day"),
+        weeks: await grouped(created, "week"),
+        months: await grouped(created, "month"),
+        calendar: (
+          await query(
+            {},
+            { range: { propertyId: created.id, start: "2026-03-01", end: "2026-07-02" } },
+          )
+        ).rows.map((r) => r.title),
+        dates: await grouped(due, "day"),
+      };
+    };
+    const expected = {
+      today: ["1", "2"],
+      todayInUtc: ["2"],
+      before: ["0"],
+      since: ["1", "2", "3", "4"],
+      days: ["2026-02-28 1", "2026-03-01 2", "2026-07-01 1", "2026-07-02 1"],
+      weeks: ["2026-02-23 3", "2026-06-29 2"],
+      months: ["2026-02 1", "2026-03 2", "2026-07 2"],
+      calendar: ["1", "2", "3"],
+      dates: ["2026-02-28 5"],
+    };
+    expect(await cases(memoryPorts)).toEqual(expected);
+    expect(await cases(store.ports)).toEqual(expected);
+  });
+
   it("agrees on every database operation's results", async () => {
     const { memory, sqlite, db, P } = await both();
     for (const runtime of [memory, sqlite]) {
@@ -877,9 +1201,7 @@ async function summaryScenario(runtime: Runtime, db: string, P: Record<string, {
     });
     if (random() < 0.4) {
       const key = any(keys);
-      // Grouping by a date that holds no text differs between the engines; not what this checks.
-      const value = any(key === "Due" ? messy.filter((v) => typeof v === "string") : messy);
-      await ops.doc.setProperties({ id: row.id, set: { [key]: value as PropertyValue } });
+      await ops.doc.setProperties({ id: row.id, set: { [key]: any(messy) as PropertyValue } });
     }
   }
 }
@@ -1081,6 +1403,41 @@ describe("live views", () => {
     }
   });
 
+  it("name their groups anew when a page is renamed or a member's name arrives", async () => {
+    const { store, runtime } = await openTestStore();
+    const { db, P, projects } = await scenario(runtime);
+    const labels = (propertyId: string) => {
+      const view = store.liveView({
+        databaseId: db,
+        view: { config: { groupBy: { propertyId, direction: "asc" } } },
+        window: { limit: 0 },
+        today: TODAY,
+      });
+      const has = (label: string) => (items: readonly ViewItem[]) =>
+        items.some((i) => i.kind === "group" && i.group.label === label);
+      return { view, has };
+    };
+    const pages = labels(P.project.id);
+    const people = labels(P.owner.id);
+    try {
+      await nextLive(pages.view, pages.has("Atlas"));
+      await nextLive(people.view, (items) => items.length > 0);
+      const [atlas] = (await store.query(queries.children(WS, projects.database.id))).filter(
+        (d) => d.title === "Atlas",
+      );
+      await runtime.ops.doc.rename({ id: atlas!.id, title: "Zephyr" });
+      await nextLive(pages.view, pages.has("Zephyr"));
+      await store.db.execute(
+        "INSERT INTO workspace_members (id, workspace_id, user_id, role, user_name) VALUES ('m1', ?, 'ana', 'member', 'Ana Lund')",
+        [WS],
+      );
+      await nextLive(people.view, people.has("Ana Lund"));
+    } finally {
+      await pages.view.close();
+      await people.view.close();
+    }
+  });
+
   it("repaint on changes and keep unchanged rows", async () => {
     const { store, runtime } = await openTestStore();
     const { db, P } = await scenario(runtime);
@@ -1130,6 +1487,122 @@ describe("live views", () => {
         ),
       );
     } finally {
+      await view.close();
+    }
+  });
+
+  it("follow a linked page wherever it is, and no page they do not read", async () => {
+    const { store, runtime } = await openTestStore();
+    const { ops } = runtime;
+    const linked = await ops.database.create({ workspaceId: WS, title: "Projects" });
+    const projects = linked.database.id;
+    const databaseId = (await ops.database.create({ workspaceId: WS, title: "Tasks" })).database.id;
+    const project = await ops.database.addProperty({
+      databaseId,
+      name: "Project",
+      type: "relation",
+      config: { relation: { databaseId: projects } },
+    });
+    const add = async (id: string, title: string, values = {}) =>
+      (await ops.database.createRow({ databaseId: id, title, values })).id;
+    const zeta = await add(projects, "Zeta");
+    const mid = await add(projects, "Mid");
+    const spare = await add(projects, "Spare");
+    await add(databaseId, "one", { [project.id]: [zeta] });
+    await add(databaseId, "two", { [project.id]: [mid] });
+    await ops.doc.move({ id: zeta, parentId: null });
+    const count = await ops.database.addProperty({
+      databaseId,
+      name: "Projects",
+      type: "rollup",
+      config: {
+        rollup: {
+          relationPropertyId: project.id,
+          targetPropertyId: linked.properties[0]!.id,
+          function: "count",
+        },
+      },
+    });
+    const runs = { n: 0 };
+    const getAll = store.db.getAll.bind(store.db);
+    (store.db as { getAll: typeof getAll }).getAll = ((sql: string, params?: unknown[]) => {
+      if (sql.includes("f AS MATERIALIZED")) runs.n++;
+      return getAll(sql, params);
+    }) as typeof getAll;
+    const open = (config: ViewConfigInput, limit: number) =>
+      store.liveView({ databaseId, view: { config }, window: { limit }, today: TODAY });
+    const cells = open({}, 10);
+    // One row each: the other row's page is read only to sort or filter.
+    const sorted = open({ sorts: [{ propertyId: project.id }] }, 1);
+    const counted = open(
+      { filter: { type: "condition", propertyId: count.id, op: "gt", value: 0 } },
+      0,
+    );
+    const shown = (items: readonly ViewItem[]) =>
+      items.flatMap((i) =>
+        i.kind === "row"
+          ? (i.row.computed[project.id] as { title: string }[]).map((r) => r.title)
+          : [],
+      );
+    const total = (items: readonly ViewItem[]) =>
+      items.flatMap((i) => (i.kind === "meta" ? [i.total] : []))[0];
+    try {
+      await nextLive(cells, (items) => shown(items).join() === "Zeta,Mid");
+      await nextLive(sorted, (items) => shown(items).join() === "Mid");
+      await nextLive(counted, (items) => total(items) === 2);
+      const settle = () => new Promise((r) => setTimeout(r, 80));
+      await settle();
+      const base = runs.n;
+      await ops.doc.rename({ id: spare, title: "Spare 2" });
+      await settle();
+      expect(runs.n).toBe(base);
+
+      await ops.doc.rename({ id: zeta, title: "Alpha" });
+      await nextLive(cells, (items) => shown(items).join() === "Alpha,Mid");
+      await nextLive(sorted, (items) => shown(items).join() === "Alpha");
+      await ops.doc.delete({ id: zeta });
+      await nextLive(cells, (items) => shown(items).join() === "Mid");
+      await nextLive(counted, (items) => total(items) === 1);
+      // Looked for and not found, then there again.
+      await ops.doc.restore({ id: zeta });
+      await nextLive(cells, (items) => shown(items).join() === "Alpha,Mid");
+      await nextLive(counted, (items) => total(items) === 2);
+    } finally {
+      await Promise.all([cells.close(), sorted.close(), counted.close()]);
+    }
+  });
+
+  it("move on to the next day's rows at midnight, with nothing written", async () => {
+    const { store, runtime } = await openTestStore();
+    const { ops } = runtime;
+    const { database } = await ops.database.create({ workspaceId: WS, title: "Tasks" });
+    const databaseId = database.id;
+    const due = await ops.database.addProperty({ databaseId, name: "Due", type: "date" });
+    for (const day of ["2026-03-01", "2026-03-02"])
+      await ops.database.createRow({ databaseId, title: day, values: { [due.id]: day } });
+    const titles = (items: readonly ViewItem[]) =>
+      items.flatMap((i) => (i.kind === "row" ? [i.row.title] : []));
+    setSystemTime(new Date(2026, 2, 1, 23, 59, 59, 950));
+    const view = store.liveView({
+      databaseId,
+      view: {
+        config: {
+          filter: {
+            type: "condition",
+            propertyId: due.id,
+            op: "eq",
+            value: { relative: "today" },
+          },
+        },
+      },
+    });
+    try {
+      expect(titles(await nextLive(view, (items) => items.length > 0))).toEqual(["2026-03-01"]);
+      setSystemTime(new Date(2026, 2, 2));
+      const next = await nextLive(view, (items) => !titles(items).includes("2026-03-01"));
+      expect(titles(next)).toEqual(["2026-03-02"]);
+    } finally {
+      setSystemTime();
       await view.close();
     }
   });

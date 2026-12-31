@@ -31,12 +31,13 @@ marks it seen. `view:/changelog` (and `/changelog/:id`, scrolled to that entry) 
 down a timeline. Command `changelog.open` ("What's new").
 
 New versions (permission "device", for `app.updater`; nothing where it is absent: the browser,
-development builds): a pill after the "?" (`UpdateButton.tsx`). "Restart to update" once an
-update is downloaded (`restartToUpdate`); "Update available", a link to the release page, when
-the build cannot install it itself (an unsigned macOS build, `installable: false`). An update
-the build can install shows nothing until it is downloaded. `update-offer.ts` (unit-tested)
-turns the updater's state into the offer and keeps it while a later background check runs or
-fails, so the pill does not blink every few hours.
+development builds): the "?" becomes a pill, "Restart to update" once an update is downloaded,
+"Update available" (keeping the "?" icon) when the build cannot install it itself (an unsigned
+macOS build, `installable: false`). The pill opens the same popover, which then starts with a row
+for the version: "Restart" (`restartToUpdate`) or "Download", a link to the release page. An
+update the build can install shows nothing until it is downloaded. `update-offer.ts`
+(unit-tested) turns the updater's state into the offer and keeps it while a later background
+check runs or fails, so the pill does not blink every few hours.
 
 Command `changelog.update` ("Check for updates"; "Restart to update" in the palette once an update
 is downloaded, which it then does). Otherwise it checks, downloads what it finds and says how it

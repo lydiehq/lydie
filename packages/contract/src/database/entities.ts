@@ -524,6 +524,8 @@ export const ChartSettings = z
   .meta({ id: "ChartSettings" });
 export type ChartSettings = z.infer<typeof ChartSettings>;
 
+// Views no longer draw images. The `cover` settings stay: without them a save would drop them from the
+// `.base` files people have, which other apps and earlier versions read.
 export const ViewLayout = z
   .object({
     rowHeight: z.enum(["short", "medium", "tall", "extra"]).optional().describe("table"),
@@ -536,13 +538,10 @@ export const ViewLayout = z
       ])
       .nullable()
       .optional()
-      .describe("board: the card image"),
-    coverFit: z.enum(["cover", "contain"]).optional(),
-    coverStyle: z
-      .enum(["flat", "book", "cassette"])
-      .optional()
-      .describe("board: the card image drawn flat (default), as a book or as a video cassette"),
-    coverAspectRatio: z.number().min(0.1).max(10).optional(),
+      .describe("An image for cards: kept, not shown"),
+    coverFit: z.enum(["cover", "contain"]).optional().describe("Kept, not shown"),
+    coverStyle: z.enum(["flat", "book", "cassette"]).optional().describe("Kept, not shown"),
+    coverAspectRatio: z.number().min(0.1).max(10).optional().describe("Kept, not shown"),
     markers: z.enum(["bullet", "number", "none"]).optional().describe("list"),
     calendarPropertyId: PropertyReference.optional().describe(
       "calendar: the date property placing rows",
@@ -634,6 +633,42 @@ export const DatabaseSource = z
   .meta({ id: "DatabaseSource" });
 export type DatabaseSource = z.infer<typeof DatabaseSource>;
 
+// A plugin that shows this database through a page of its own (Tasks, Clips) and finds it again by
+// this, never by its title (`.base`: `lydie.owner`). `roles` name the properties the plugin reads,
+// by id, so they can be renamed; those are the ones that cannot be deleted or change type while
+// the database is owned (LYD-712).
+export const DatabaseOwner = z
+  .object({
+    plugin: z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9-]{0,63}$/)
+      .describe('The plugin\'s id, e.g. "tasks".'),
+    key: z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9-]{0,63}$/)
+      .describe("Which of the plugin's databases this is; a plugin may own several."),
+    roles: z
+      .record(z.string().regex(/^[a-z][A-Za-z0-9]{0,63}$/), Uuid)
+      .refine((r) => Object.keys(r).length <= 40, "At most 40 roles")
+      .default({})
+      .describe("What the plugin reads, by role: { due: <property id>, … }."),
+    hidden: z
+      .boolean()
+      .default(true)
+      .describe("Left out of the page tree where the plugin is on. Its pages stay findable."),
+  })
+  .meta({ id: "DatabaseOwner" });
+export type DatabaseOwner = z.infer<typeof DatabaseOwner>;
+
+// The role a property has for the database's owner, if any.
+export function ownerRoleOf(
+  owner: DatabaseOwner | null | undefined,
+  propertyId: string,
+): string | null {
+  for (const [role, id] of Object.entries(owner?.roles ?? {})) if (id === propertyId) return role;
+  return null;
+}
+
 // How a page of the database lays out its properties (LYD-488): some pinned in a compact row at
 // the top that stays when the properties are collapsed, some hidden behind "more", the rest in
 // order. Pages of different kinds (a bug, a feature) get different layouts by the value of one
@@ -694,6 +729,8 @@ export const DatabaseConfig = z
     filter: FilterNode.nullable().default(null),
     // The connector rows are synced from, if any.
     source: DatabaseSource.nullable().default(null),
+    // Absent: an ordinary database.
+    owner: DatabaseOwner.optional(),
     // Documents new rows can be created from (their properties and body are copied).
     templateIds: z.array(Uuid).default([]),
     // The template the app's "New" uses (one of templateIds). Absent: a blank page. API and MCP
@@ -795,6 +832,11 @@ export const ViewGroup = z
   .object({
     key: GroupKey,
     subKey: GroupKey.describe("Set for sub-groups (board swimlanes); null otherwise."),
+    label: z
+      .string()
+      .optional()
+      .describe("What to show for `key` where it is an id: a page's title or a person's name."),
+    subLabel: z.string().optional().describe("The same for `subKey`."),
     count: z.number().int().min(0),
     // Position of the group's first row in the full ordered result.
     start: z.number().int().min(0),

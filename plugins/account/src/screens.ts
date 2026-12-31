@@ -23,11 +23,14 @@ import {
   twoFactorMessage,
 } from "./format.ts";
 
+// What a sign-in is for: its follow-up, and the page to come back to.
+export type SignInAim = { then: SignInFollowUp; at: string | null };
+
 // Where the window goes, once somebody is signed in.
 export async function goOn(
   app: AppApi,
   api: AccountApi,
-  then: SignInFollowUp,
+  aim: SignInAim,
   how: "sign-in" | "sign-up",
 ): Promise<void> {
   // A hosted window opened without a session: now it can open what it was meant to.
@@ -41,7 +44,7 @@ export async function goOn(
         action: { label: "Try again", onPress: () => void api.openScope(wanted) },
       }),
     );
-  else await continueAfterSignIn(app, api, { then, how });
+  else await continueAfterSignIn(app, api, { ...aim, how });
 }
 
 const codeOf = (error: unknown) => (error as { code?: string } | null)?.code ?? "";
@@ -60,8 +63,8 @@ const yes = () => true;
 const current = { getSnapshot: () => false, subscribe: () => () => {} };
 
 // `open`: what the window does next.
-export const signIn: ScreenDef<SignInFollowUp, SignInState, SignInAction, SignInEffect, AppApi> = {
-  open(then, { app }) {
+export const signIn: ScreenDef<SignInAim, SignInState, SignInAction, SignInEffect, AppApi> = {
+  open(aim, { app }) {
     const api = app.services!.account!;
     const state = api.state.get();
     return signInScreen({
@@ -70,7 +73,7 @@ export const signIn: ScreenDef<SignInFollowUp, SignInState, SignInAction, SignIn
       providers: ["google"],
       // The web app leaves the page here and finishes when it comes back.
       provider: () =>
-        api.signInWith("google", { then }).then(yes, (error: unknown) => {
+        api.signInWith("google", aim).then(yes, (error: unknown) => {
           const message = providerMessage(error);
           if (message === null) return false;
           return failed(() => message)(error);
@@ -85,14 +88,14 @@ export const signIn: ScreenDef<SignInFollowUp, SignInState, SignInAction, SignIn
       failure: (error) => error as SignInFailure,
     });
   },
-  perform(effect, { app, open: then, isClosed, pass }) {
+  perform(effect, { app, open: aim, isClosed, pass }) {
     switch (effect.type) {
       case "signedIn": {
         // The dialog was closed meanwhile: the person went on with something else.
         if (isClosed()) return;
         // It closes first, so nothing after that may fail onto it.
         app.overlays.close("account.signIn");
-        void goOn(app, app.services!.account!, then, "sign-in");
+        void goOn(app, app.services!.account!, aim, "sign-in");
         return;
       }
       case "clearCode":

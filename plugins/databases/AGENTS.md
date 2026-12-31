@@ -47,8 +47,8 @@ Licence: AGPL-3.0-only.
   in the page's menu (`databases.describe`, tab state `DESCRIBING_KEY`) opens it (and goes to
   the top). A collection's own page is laid out as a sheet, not as a page of text: full width
   unless its frontmatter says `full-width: false` (`pageFullWidthOf(properties, true)`), and the
-  doc view gives it a smaller title 12 px under the page's bar (page-decor's "Add icon" / "Add
-  cover" show on hover at the right of the title's line) and 3rem of padding (`--page-pad`,
+  doc view gives it a smaller title 12 px under the page's bar (page-decor's "Add icon"
+  shows on hover at the right of the title's line) and 3rem of padding (`--page-pad`,
   which the insets below follow). The editor is rendered in the same place for plain pages and
   collections (wrappers with `contents`), so an agent turning a page into a collection or back
   (`database.create { documentId }`, `database.delete`) never remounts it: keep it that way, a
@@ -150,7 +150,7 @@ Licence: AGPL-3.0-only.
   The model is `@lydie/contract/collection`'s `templates-model.ts`, `templates.ts` the operations, each one undo step. A
   template is made with `doc.create`, so it takes no unique id. Deleting the default clears it; the
   page stays in `templateIds`, so restoring it from the trash brings back a template.
-  A template's page shows `TemplateBanner.tsx` (documents slot `top`, before page-decor's cover):
+  A template's page shows `TemplateBanner.tsx` (documents slot `top`, before page-decor's icon):
   "Template for {Collection}", the default switch, and "Done", which closes the panel it is in or
   opens the collection. The sidebar tree never lists a collection's pages, so templates are not in
   it either; search and the quick switcher do find them.
@@ -212,8 +212,8 @@ inbox (`inbox.capture`). The setting is `@lydie/plugin-web-clipper`'s page, not 
   saved underneath shows through wherever the overlay has no opinion.
 - `ctx.view` is the merged view; `ctx.savedView`, `ctx.overlay`, `ctx.edited`. The query gets
   `viewId` plus the overlay (and the search) as `view.config`.
-- An option renamed while the view is open is renamed in the overlay's filter and groups too
-  (`renamedOptions`, `renameOptionInView`), as `database.updateOption` does in the saved views.
+- An option renamed or deleted, or a property given another type, while the view is open changes the
+  overlay's filter and groups too (`followProperties`), as the operations do in the saved views.
 - "Edited · Reset · Save for everyone" at the end of the chips row (`ViewChips.tsx`): save is one
   `database.updateView` (one undo step) then clears the overlay; without edit access (hosted
   view/comment) it reads "Only you see this".
@@ -404,7 +404,7 @@ inbox (`inbox.capture`). The setting is `@lydie/plugin-web-clipper`'s page, not 
   "…" menu has Move left/right and Hide column; the first such change turns the automatic order
   into a manual one (with empty columns hidden by "Hide empty groups" kept in it).
 - `board/BoardView.tsx` (a window per column, swimlanes, drag cards with optimistic placement;
-  `Card.tsx` with covers). A column renders only the cards within a band of its viewport: cards
+  `Card.tsx`). A column renders only the cards within a band of its viewport: cards
   are measured as they render (`ResizeObserver`; an estimate before), spacers take the rest's
   room, and a drop's place comes from those heights by binary search (`board-layout.ts`, pure,
   tested), not from every card's box, `ListView.tsx`, `calendar/` (month/week, drag to move,
@@ -430,7 +430,8 @@ inbox (`inbox.capture`). The setting is `@lydie/plugin-web-clipper`'s page, not 
 - `table-write.ts`: writes such a table into a collection that has only its title, inside the
   caller's transaction (`changeSchema` then `writeRows` in calls of 1,000).
 - `table-export.ts` (pure parts tested): the view as this device shows it (saved view plus overlay,
-  not the search) read in pages of 1,000 with groups off, each page once; the visible columns in
+  not the search) read in pages of 1,000, in its groups' order and without the groups it hides (a
+  calendar has no groups), each page once; the visible columns in
   order; values as `cellText` copies them; RFC 4180, CRLF, UTF-8 with a BOM; named
   "<Collection> - <View>.csv"; saved with `app.saveFile`. Import of an export round-trips (test).
   The view's menu "Export as CSV" exports that view (also another tab's view, right-clicked).
@@ -448,5 +449,6 @@ chip, invisible hit areas) and takes the shared recipes (`buttonStyles`, `Checkb
 `bun test` (DOM preload from `@lydie/ui`'s `test/setup.ts`, see `bunfig.toml`): the row menu, automation
 sentences and editor model, web clips (`clips-model`, the settings page), embed targets and unique titles (`embed-target`), filter model, chips model, overlays, slash items, starters, cell values (paste parsing, fill), calendar arithmetic,
 CSV import/export (`table-import`, `table-export`, `table-plan`). End to end:
-`apps/web/e2e/databases.e2e.ts` and `databases-perf.e2e.ts` (`bun run test:e2e:databases` in
-`apps/web`).
+`apps/web/e2e/databases.e2e.ts` (`bun run test:e2e:databases` in `apps/web`, in CI; its last test counts the renders, rows and view queries
+of a scroll, an edit and a filter change, with `databases-work.ts`) and
+`databases-perf.e2e.ts` (`bun run test:perf:databases`, by hand).

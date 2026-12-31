@@ -24,8 +24,10 @@ type FakeOptions = { capabilities?: Partial<Capabilities>; rootIsContainer?: boo
 function fakeDestination(options: FakeOptions = {}) {
   const files = new Map<string, string>();
   const publishes: string[][] = [];
+  // The run each session was opened for.
+  const openedFor: (string | undefined)[] = [];
   const proposals: PublishItem[] = [];
-  const failures = { open: [] as Error[], publish: [] as Error[] };
+  const failures = { open: [] as Error[], publish: [] as Error[], unpublish: [] as Error[] };
   // Documents whose writes are made but left out of publish()'s results.
   const unconfirmed = new Set<string>();
   const capabilities: Capabilities = {
@@ -68,6 +70,8 @@ function fakeDestination(options: FakeOptions = {}) {
       });
     },
     async unpublish(items) {
+      const failure = failures.unpublish.shift();
+      if (failure) throw failure;
       for (const { externalId } of items) {
         if (capabilities.unpublish === "delete") files.delete(externalId);
         else files.set(externalId, `draft\n${files.get(externalId) ?? ""}`);
@@ -117,13 +121,14 @@ function fakeDestination(options: FakeOptions = {}) {
       };
     },
     rootIsContainer: () => options.rootIsContainer === true,
-    async open() {
+    async open(_ctx, _config, run) {
+      openedFor.push(run?.id);
       const failure = failures.open.shift();
       if (failure) throw failure;
       return session;
     },
   };
-  return { connector, files, publishes, proposals, failures, unconfirmed };
+  return { connector, files, publishes, openedFor, proposals, failures, unconfirmed };
 }
 
 function setup(options: FakeOptions & { includeSubpages?: boolean; maxAttempts?: number } = {}) {
@@ -638,6 +643,7 @@ describe("failures", () => {
       error: { kind: "network", message: "Unreachable", attempts: 3 },
     });
     expect(names(third.run)).toEqual(["attempt", "error", "attempt", "error", "attempt", "error"]);
+    expect(t.dest.openedFor).toEqual([first.run.id, first.run.id, first.run.id]);
     expect(t.state.items.get("i1")).toMatchObject({
       state: "failed",
       lastError: { kind: "network", message: "Unreachable" },
@@ -729,6 +735,181 @@ describe("unpublishing", () => {
     const again = await t.run();
     expect(stepsOf(again.run, "published")).toHaveLength(1);
     expect(t.dest.files.get("home.md")).toBe("# Home\n\nWelcome.");
+  });
+
+  // What a reader of the destination finds, after each automatic run that could bring a page back.
+  const automatic = ["auto", "poll"] as const;
+
+  test("delete: taken down stays down through edits and polls, until someone publishes", async () => {
+    const t = setup();
+    t.doc("a", "Hello", "Hi.");
+    await t.run();
+    await t.run("unpublish");
+    expect([...t.dest.files.keys()]).toEqual([]);
+
+    t.edit("a", "Hi, edited.");
+    for (const trigger of automatic) {
+      const { run } = await t.run("publish", {}, trigger);
+      expect(run.status).toBe("succeeded");
+      expect([...t.dest.files.keys()]).toEqual([]);
+      expect(t.item("a").state).toBe("unpublished");
+    }
+
+    await t.run();
+    expect(t.dest.files.get("hello.md")).toBe("# Hello\n\nHi, edited.");
+    t.edit("a", "Hi, twice.");
+    await t.run("publish", {}, "auto");
+    expect(t.dest.files.get("hello.md")).toBe("# Hello\n\nHi, twice.");
+  });
+
+  test("draft: a post back in draft is not made public by an edit or a poll", async () => {
+    const t = setup({ includeSubpages: false, capabilities: { unpublish: "draft" } });
+    await t.run();
+    await t.run("unpublish");
+    t.edit("root", "Welcome, edited.");
+    for (const trigger of automatic) {
+      await t.run("publish", {}, trigger);
+      expect(t.dest.files.get("home.md")).toBe("draft\n# Home\n\nWelcome.");
+    }
+  });
+
+  test("a page added after the publication was taken down waits for someone to publish", async () => {
+    const t = setup();
+    await t.run();
+    await t.run("unpublish");
+    t.doc("b", "New", "Later.");
+    for (const trigger of automatic) {
+      await t.run("publish", {}, trigger);
+      expect([...t.dest.files.keys()]).toEqual([]);
+    }
+    await t.run();
+    expect([...t.dest.files.keys()].sort()).toEqual(["home.md", "new.md"]);
+  });
+
+  test("taken down before anything was out: nothing goes out by itself", async () => {
+    const t = setup();
+    await t.run("unpublish");
+    for (const trigger of automatic) {
+      await t.run("publish", {}, trigger);
+      expect([...t.dest.files.keys()]).toEqual([]);
+    }
+  });
+
+  test("a page the destination refused to take down is not written again by itself", async () => {
+    const t = setup({ includeSubpages: false, capabilities: { unpublish: "draft" } });
+    await t.run();
+    t.dest.failures.unpublish.push(new ConnectorError("invalid", "No", { retryable: false }));
+    await t.run("unpublish");
+    expect(t.item("root").state).toBe("failed");
+    t.edit("root", "Secret now.");
+    for (const trigger of automatic) {
+      await t.run("publish", {}, trigger);
+      expect(t.dest.files.get("home.md")).toBe("# Home\n\nWelcome.");
+    }
+    await t.run("unpublish");
+    expect(t.item("root").state).toBe("unpublished");
+  });
+
+  test("a create that crashed before the publication was taken down is not adopted by itself", async () => {
+    const t = setup({ includeSubpages: false });
+    t.dest.unconfirmed.add("root");
+    await t.run();
+    expect(t.item("root")).toMatchObject({ state: "failed", externalId: null });
+    await t.run("unpublish");
+    expect(t.item("root").state).toBe("failed");
+    t.edit("root", "Secret now.");
+    for (const trigger of automatic) {
+      await t.run("publish", {}, trigger);
+      expect(t.dest.files.get("home.md")).toBe("# Home\n\nWelcome.");
+    }
+
+    t.dest.unconfirmed.clear();
+    await t.run();
+    await t.run("unpublish");
+    expect([...t.dest.files.keys()]).toEqual([]);
+    expect(t.item("root").state).toBe("unpublished");
+  });
+
+  test("out of the trash: down until someone publishes it", async () => {
+    const t = setup();
+    t.doc("a", "Hello", "Hi.");
+    await t.run();
+    const a = t.state.documents.get("a")!;
+    t.state.documents.set("a", { ...a, deletedAt: "2026-11-24T11:00:00.000Z" });
+    await t.run("publish", {}, "auto");
+    expect(t.dest.files.has("hello.md")).toBe(false);
+
+    t.state.documents.set("a", a);
+    t.doc("b", "New", "Later.");
+    for (const trigger of automatic) {
+      await t.run("publish", {}, trigger);
+      expect([...t.dest.files.keys()].sort()).toEqual(["home.md", "new.md"]);
+    }
+    await t.run();
+    expect(t.dest.files.has("hello.md")).toBe(true);
+  });
+
+  test("the publication's filter still puts a page out and takes it down by itself", async () => {
+    const t = setup();
+    const only = { property: "status", equals: "published" };
+    t.state.publications.set("p1", { ...t.state.publications.get("p1")!, filter: only });
+    t.doc("a", "Hello", "Hi.");
+    const a = t.state.documents.get("a")!;
+    const status = (value: string) =>
+      t.state.documents.set("a", { ...a, properties: { status: value } });
+    const out = async () => {
+      await t.run("publish", {}, "auto");
+      return t.dest.files.has("hello.md");
+    };
+    status("published");
+    expect(await out()).toBe(true);
+    status("draft");
+    expect(await out()).toBe(false);
+    status("published");
+    expect(await out()).toBe(true);
+
+    // Taken down while the filter had it out already: the filter no longer brings it back.
+    status("draft");
+    expect(await out()).toBe(false);
+    await t.run("unpublish");
+    status("published");
+    expect(await out()).toBe(false);
+  });
+
+  test("a publication whose person lost access pauses, and still takes down what is trashed", async () => {
+    const t = setup();
+    t.doc("a", "Hello", "Hi.");
+    t.doc("b", "Bye", "Bye.");
+    await t.run();
+    const readers = (list: string[]) => {
+      for (const [id, doc] of t.state.documents)
+        t.state.documents.set(id, { ...doc, readers: list });
+    };
+    readers(["u2"]);
+    t.edit("a", "Changed since.");
+    for (const trigger of ["auto", "poll", "manual"] as const) {
+      const { run } = await t.run("publish", {}, trigger);
+      expect(names(run)).toEqual(["attempt", "open", "paused"]);
+      expect(t.dest.files.get("hello.md")).toBe("# Hello\n\nHi.");
+      expect(t.dest.files.size).toBe(3);
+    }
+
+    const b = t.state.documents.get("b")!;
+    t.state.documents.set("b", { ...b, deletedAt: "2026-11-24T11:00:00.000Z" });
+    await t.run("publish", {}, "auto");
+    expect([...t.dest.files.keys()].sort()).toEqual(["hello.md", "home.md"]);
+
+    // Someone who can read it goes on from there.
+    readers(["u1", "u2"]);
+    await t.run("publish", {}, "auto");
+    expect(t.dest.files.get("hello.md")).toBe("# Hello\n\nChanged since.");
+
+    // The publication's own page in the trash takes everything down, whoever is left.
+    readers(["u2"]);
+    const root = t.state.documents.get("root")!;
+    t.state.documents.set("root", { ...root, deletedAt: "2026-11-24T12:00:00.000Z" });
+    await t.run("publish", {}, "auto");
+    expect(t.dest.files.size).toBe(0);
   });
 
   test("a document that left the publication is taken down", async () => {

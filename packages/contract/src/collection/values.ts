@@ -7,6 +7,7 @@ import type {
   ViewRow,
 } from "../database/index.ts";
 // Reading, formatting and parsing property values for display and editing.
+import { deviceTimeZone, localTime } from "../dates.ts";
 import { ownValue } from "../own-value.ts";
 import { parseNumberText } from "./parse.ts";
 
@@ -163,7 +164,20 @@ export function isEmptyValue(value: unknown): boolean {
   );
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+export const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
 
 export type DateParts = { start: string; end: string | null };
 
@@ -173,6 +187,19 @@ export function parseDateValue(value: unknown): DateParts | null {
   return slash === -1
     ? { start: value, end: null }
     : { start: value.slice(0, slash), end: value.slice(slash + 1) };
+}
+
+// Whether a type holds instants (stored in UTC). A date property has no zone: it is a day, or a day
+// and time, wherever it is read.
+export const isInstantType = (type: PropertyType) =>
+  type === "createdTime" || type === "updatedTime";
+
+// A date cell as a calendar in `timeZone` has it (default UTC): its first ten characters are the day
+// that filters, groups, calendars and cells agree on.
+export function dateText(type: PropertyType, value: unknown, timeZone: string | undefined) {
+  return timeZone && isInstantType(type) && typeof value === "string"
+    ? localTime(value, timeZone)
+    : value;
 }
 
 export function joinDate(parts: DateParts): string {
@@ -243,7 +270,7 @@ export function valueText(
     }
     case "createdTime":
     case "updatedTime":
-      return typeof value === "string" ? formatDate(value.replace("Z", "")) : String(value);
+      return formatDate(String(dateText(property.type, value, deviceTimeZone())));
     case "relation":
       if (related) return related.map((r) => r.title || "Untitled").join(", ");
       return Array.isArray(value) ? value.join(", ") : String(value);

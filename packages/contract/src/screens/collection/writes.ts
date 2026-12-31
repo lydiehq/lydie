@@ -4,6 +4,7 @@ import {
   groupedValues,
   groupMoveValues,
   impliedValues,
+  todayIso,
 } from "../../collection/index.ts";
 import type { TemplateRef } from "../../collection/index.ts";
 import type {
@@ -28,6 +29,8 @@ export type NewRow = {
   edited?: boolean;
   // Who "me" filters mean.
   me?: string;
+  // Their day, for relative dates. Default: this device's.
+  today?: string;
   group?: GroupKey;
   // By property id, over what the view implies.
   values?: Record<string, PropertyValue>;
@@ -48,7 +51,7 @@ export type RowPorts = {
 export function createRow(
   ports: RowPorts,
   { database: { id: databaseId, config }, properties }: DatabaseDefinition,
-  { view, edited = false, me, group, values, templateId: chosen }: NewRow = {},
+  { view, edited = false, me, today = todayIso(), group, values, templateId: chosen }: NewRow = {},
 ) {
   const id = ports.newId();
   const create = async (): Promise<CreatedRow> => {
@@ -62,7 +65,11 @@ export function createRow(
         ? groupedValues(
             properties,
             [[view.config.groupBy, group]],
-            impliedValues(view.config.filter, properties, me ?? null),
+            impliedValues(view.config.filter, properties, {
+              me: me ?? null,
+              now: Date.now(),
+              today,
+            }),
           )
         : {};
     await ports.writer.execute("database.createRow", {

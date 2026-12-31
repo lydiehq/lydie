@@ -126,7 +126,7 @@ function Publications({ documentId }: { documentId: string }) {
   }, [busy, any, reload, api]);
 
   return (
-    <div className="flex flex-col gap-3 p-3 text-sm" data-testid="publish-panel">
+    <div className="flex flex-col gap-3 px-3 pt-2.5 pb-3 text-sm" data-testid="publish-panel">
       {publications.error && !publications.data && (
         <ErrorState
           title="Could not load where it is published"
@@ -152,7 +152,7 @@ function Publications({ documentId }: { documentId: string }) {
         />
       ))}
       {publications.data && list.length === 0 && !adding && (
-        <p className="text-xs text-gray-500">This document is not published anywhere.</p>
+        <p className="text-gray-500">This document is not published anywhere.</p>
       )}
       {adding ? (
         <NewPublication
@@ -365,6 +365,14 @@ function PublicationCard({
       {item?.state === "failed" && item.lastError && (
         <p className="text-xs text-red-600">
           {textOf((item.lastError as { message?: unknown }).message ?? item.lastError)}
+        </p>
+      )}
+      {publication.paused && publication.autoPublish && (
+        <p className="text-xs text-gray-500" data-testid="publication-paused">
+          {publication.paused === "creator_left"
+            ? "Paused: the person who published it left the workspace."
+            : "Paused: the person who published it can no longer open this page."}{" "}
+          Publish now to take it over.
         </p>
       )}
       {item && deletionKept(item.state, item.divergence) && (

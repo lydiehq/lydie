@@ -243,7 +243,26 @@ function stackColumns(text: string, rewrites: Array<[string, string]>): string {
 const isWebTarget = (target: string) =>
   /^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith("/") || target.startsWith("#");
 
+// A person (`lydie:user/<id>`) or a reminder, which only Lydie opens and which names who it is by id:
+// out of the app it is its words.
+const isAppLink = (link: LinkRef) => link.kind === "markdown" && /^lydie:/i.test(link.target);
+
+// Lydie Markdown for a reader outside the workspace, otherwise as written.
+export function withoutAppLinks(markdown: string): string {
+  let out = "";
+  let at = 0;
+  for (const link of extract(markdown)
+    .links.filter((l) => l.block >= 0 && isAppLink(l))
+    .sort((a, b) => a.from - b.from)) {
+    if (link.from < at) continue;
+    out += markdown.slice(at, link.from) + escapeLinkText(link.alias ?? "");
+    at = link.to;
+  }
+  return out + markdown.slice(at);
+}
+
 function rewriteLink(link: LinkRef, source: string, options: MarkdownOptions): string | null {
+  if (isAppLink(link)) return escapeLinkText(link.alias ?? "");
   const attachment = attachmentIdIn(link.target) !== null;
   if (!attachment && link.kind !== "wikilink" && isWebTarget(link.target)) return null;
   const isAsset = attachment || (link.kind !== "wikilink" && looksLikeFile(link.target));

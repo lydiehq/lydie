@@ -3,10 +3,12 @@
 // unlabelled block with highlightAuto (every grammar in turn): typing in a document with many code
 // blocks took hundreds of milliseconds per key. Here only the code blocks a transaction touches are
 // highlighted again, results are cached by language and text, and an unlabelled block's language is
-// guessed once and again only when typing pauses.
+// guessed once and again only when typing pauses. So is a long block highlighted: until then its colors move with
+// the text.
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
+import { Mapping, StepMap } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { createLowlight } from "lowlight";
 
@@ -96,22 +98,35 @@ function highlight(language: string, text: string): Highlight {
 function detect(text: string): Highlight {
   if (!grammarsReady()) return PLAIN;
   return cached(`\n${text}`, () => {
-    const root = lowlight.highlightAuto(text);
-    return { language: root.data?.language, tokens: tokensOf(root) };
+    // Its start says enough of a long one.
+    const root = lowlight.highlightAuto(text.slice(0, LONG_BLOCK));
+    const language = root.data?.language;
+    if (text.length <= LONG_BLOCK || !language) return { language, tokens: tokensOf(root) };
+    return highlight(language, text);
   });
 }
 
 // What is remembered of a code block between transactions (the spec of a node decoration that is
 // never drawn). `guess` is set for an unlabelled block: the language guessed for it, and whether
 // its text changed since.
-type BlockSpec = { codeBlock: true; guess?: { language: string | undefined; stale: boolean } };
+// `late`: a long block that was edited since it was highlighted.
+type BlockSpec = {
+  codeBlock: true;
+  guess?: { language: string | undefined; stale: boolean };
+  late?: true;
+};
 
 export type CodeHighlightState = {
   decorations: DecorationSet;
   blocks: DecorationSet;
   // Some unlabelled block has changed since its language was guessed.
   stale: boolean;
+  // Some long block has changed since it was highlighted.
+  late: boolean;
 };
+
+// From here on (characters, some 30 lines) highlighting a block and drawing it takes longer than a key may.
+export const LONG_BLOCK = 2000;
 
 export const codeHighlightKey = new PluginKey<CodeHighlightState>("codeHighlight");
 
@@ -160,7 +175,17 @@ export function buildCodeHighlight(doc: ProseMirrorNode, name: string): CodeHigh
     decorations: DecorationSet.create(doc, decorations),
     blocks: DecorationSet.create(doc, blocks),
     stale: false,
+    late: false,
   };
+}
+
+// `DecorationSet.remove` compares each with every other: 0.1 s for a block of 300 lines. What is in text that was
+// replaced goes in one pass.
+function without(set: DecorationSet, doc: ProseMirrorNode, from: number, to: number) {
+  if (!set.find(from, to).length) return set;
+  const mapped = set.map(new Mapping([new StepMap([from, to - from, to - from])]), doc);
+  // Those that reach out of it are only cut short.
+  return mapped.remove(mapped.find(from, to));
 }
 
 function blockEntries(blocks: DecorationSet, from: number, to: number) {
@@ -177,18 +202,23 @@ export function applyCodeHighlight(
   const doc = tr.doc;
   let decorations = value.decorations.map(tr.mapping, doc);
   let blocks = value.blocks.map(tr.mapping, doc);
-  const removeDecorations: Decoration[] = [];
   const removeBlocks: Decoration[] = [];
   const addDecorations: Decoration[] = [];
   const addBlocks: Decoration[] = [];
   for (const { node, pos } of changedTextblocks(tr)) {
     const end = pos + node.nodeSize;
-    removeDecorations.push(...decorations.find(pos + 1, end - 1));
     const entries = blockEntries(blocks, pos, end);
     removeBlocks.push(...entries);
-    if (node.type.name !== name) continue;
     const previous = (entries.find((d) => d.from === pos) ?? entries[0])?.spec as
       BlockSpec | undefined;
+    const isCode = node.type.name === name;
+    if (isCode && previous && node.content.size >= LONG_BLOCK && !isRelabelled(tr, pos)) {
+      const guess = previous.guess && { ...previous.guess, stale: true };
+      addBlocks.push(Decoration.node(pos, end, {}, { ...previous, guess, late: true }));
+      continue;
+    }
+    decorations = without(decorations, doc, pos + 1, end - 1);
+    if (!isCode) continue;
     const built = buildBlock(node, pos, previous);
     addDecorations.push(...built.decorations);
     addBlocks.push(built.block);
@@ -198,35 +228,48 @@ export function applyCodeHighlight(
   const stale = value.stale || addBlocks.some((d) => (d.spec as BlockSpec).guess?.stale === true);
   // In document order, as changedTextblocks gives them: DecorationSet#add walks the document once
   // and drops node decorations that come out of order.
-  if (removeDecorations.length) decorations = decorations.remove(removeDecorations);
+  const late = value.late || addBlocks.some((d) => (d.spec as BlockSpec).late);
   if (addDecorations.length) decorations = decorations.add(doc, addDecorations);
   if (removeBlocks.length) blocks = blocks.remove(removeBlocks);
   if (addBlocks.length) blocks = blocks.add(doc, addBlocks);
-  return { decorations, blocks, stale };
+  return { decorations, blocks, stale, late };
 }
 
-// Guesses the language of every unlabelled block edited since the last guess.
-function guessAgain(state: EditorState, value: CodeHighlightState): CodeHighlightState {
-  const stale = value.blocks.find(
-    undefined,
-    undefined,
-    (spec) => (spec as BlockSpec).guess?.stale === true,
+// Whether the block's language may be another one now: its colors are then wrong, and not only behind.
+function isRelabelled(tr: Transaction, pos: number): boolean {
+  const before = tr.before.resolve(tr.mapping.invert().map(pos + 1, -1)).parent;
+  return before.attrs.language !== tr.doc.nodeAt(pos)!.attrs.language;
+}
+
+// Highlights the long blocks edited since they were (`late`), or guesses the language of every unlabelled block
+// edited since the last guess.
+function catchUp(
+  state: EditorState,
+  value: CodeHighlightState,
+  what: "late" | "guess",
+): CodeHighlightState {
+  const behind = value.blocks.find(undefined, undefined, (spec) =>
+    what === "late" ? Boolean(spec.late) : (spec as BlockSpec).guess?.stale === true,
   );
   let { decorations, blocks } = value;
-  for (const entry of stale) {
+  for (const entry of behind) {
     const node = state.doc.nodeAt(entry.from);
     if (!node) continue;
-    const built = buildBlock(node, entry.from, undefined);
-    decorations = decorations
-      .remove(decorations.find(entry.from + 1, entry.to - 1))
-      .add(state.doc, built.decorations);
+    const previous = what === "late" ? (entry.spec as BlockSpec) : undefined;
+    const built = buildBlock(node, entry.from, previous);
+    decorations = without(decorations, state.doc, entry.from + 1, entry.to - 1);
+    decorations = decorations.add(state.doc, built.decorations);
     blocks = blocks.remove([entry]).add(state.doc, [built.block]);
   }
-  return { decorations, blocks, stale: false };
+  if (what === "late") return { decorations, blocks, stale: value.stale, late: false };
+  const late = blocks.find(undefined, undefined, (spec) => Boolean(spec.late)).length > 0;
+  return { decorations, blocks, stale: false, late };
 }
 
 // How long typing must pause before an edited unlabelled block's language is guessed again.
 export const GUESS_DELAY = 500;
+// And before a long block is highlighted.
+export const LATE_DELAY = 150;
 
 const idle = (fn: () => void) =>
   (globalThis as { requestIdleCallback?: (fn: () => void) => void }).requestIdleCallback?.(fn) ??
@@ -238,16 +281,22 @@ export function codeHighlightPlugin(name: string) {
     state: {
       init: (_, { doc }) => buildCodeHighlight(doc, name),
       apply(tr, value, _oldState, newState) {
-        const meta = tr.getMeta(codeHighlightKey) as "grammars" | "guess" | undefined;
+        const meta = tr.getMeta(codeHighlightKey) as "grammars" | "guess" | "late" | undefined;
         if (meta === "grammars") return buildCodeHighlight(newState.doc, name);
-        if (meta === "guess") return guessAgain(newState, value);
+        if (meta) return catchUp(newState, value, meta);
         if (!tr.docChanged) return value;
         return applyCodeHighlight(tr, value, name);
       },
     },
     props: { decorations: (state) => codeHighlightKey.getState(state)?.decorations },
     view(view) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timers: Partial<Record<"late" | "guess", ReturnType<typeof setTimeout>>> = {};
+      const later = (what: "late" | "guess", ms: number) => {
+        clearTimeout(timers[what]);
+        timers[what] = setTimeout(() => {
+          if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(codeHighlightKey, what));
+        }, ms);
+      };
       let off: (() => void) | undefined;
       if (!grammarsReady())
         off = subscribeGrammars(() => {
@@ -268,14 +317,12 @@ export function codeHighlightPlugin(name: string) {
           const value = codeHighlightKey.getState(view.state)!;
           if (value === codeHighlightKey.getState(prevState)) return;
           if (grammarsChunk.get().status === "idle" && hasCode(view.state)) startGrammars();
-          if (!value.stale) return;
-          clearTimeout(timer);
-          timer = setTimeout(() => {
-            if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(codeHighlightKey, "guess"));
-          }, GUESS_DELAY);
+          if (value.late) later("late", LATE_DELAY);
+          if (value.stale) later("guess", GUESS_DELAY);
         },
         destroy() {
-          clearTimeout(timer);
+          clearTimeout(timers.late);
+          clearTimeout(timers.guess);
           off?.();
         },
       };

@@ -1,4 +1,6 @@
 // Recordings of several steps, where what an operation does depends on what came before it.
+import { ownedId } from "@lydie/contract";
+
 import type { Action, As, Call } from "./recording.ts";
 import { AGENT, OTHER_USER, OTHER_WS, WS } from "./seeds.ts";
 import type { SeedIds } from "./seeds.ts";
@@ -54,7 +56,44 @@ export function stories(s: SeedIds): Script[] {
       },
     });
 
+  const tasks = { plugin: "tasks", key: "tasks" };
+  const tasksDb = ownedId(WS, "u1", tasks, "database");
+  const tasksDue = ownedId(WS, "u1", tasks, "role:due");
+  const ensureInput = {
+    workspaceId: WS,
+    owner: tasks,
+    plan: { title: "Tasks", properties: [{ role: "due", name: "Due", type: "date" }] },
+  };
+  const ensureTasks = run("database.ensureOwned", ensureInput);
+  const ensureAs = (as: As) => run("database.ensureOwned", ensureInput, as);
+
   return [
+    {
+      name: "owned: a plugin's collection is made once, keeps what the plugin reads, and is let go",
+      steps: [
+        ensureTasks,
+        ensureTasks,
+        run("database.deleteProperty", { id: tasksDue }),
+        run("database.changePropertyType", { id: tasksDue, type: "text" }),
+        run("database.delete", { id: tasksDb }),
+        run("doc.delete", { id: tasksDb }),
+        ensureTasks,
+        run("doc.restore", { id: tasksDb }),
+        run("database.setOwner", { id: tasksDb, owner: null }),
+        run("database.deleteProperty", { id: tasksDue }),
+        ensureTasks,
+      ],
+    },
+    {
+      name: "owned: each person has a collection of their own, also through an agent",
+      steps: [
+        ensureTasks,
+        ensureAs({ actor: OTHER_USER }),
+        ensureAs({ actor: OTHER_USER }),
+        ensureAs(agent),
+        ensureAs({ actor: { type: "system", id: "file-bridge" }, history: false }),
+      ],
+    },
     {
       name: "order: two with one sort key come by id, whichever was made first",
       steps: [

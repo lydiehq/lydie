@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { extract } from "./extract";
 import { bodyLinksOf, clearParseCache, parseFragment, parseInPieces, parseWhole } from "./parse";
 import type { ParseResult } from "./parse";
+import * as syntax from "./syntax";
 
 afterEach(clearParseCache);
 
@@ -127,16 +128,20 @@ describe("a text parsed in pieces", () => {
     await expectSame(texts.filter((text) => !text.includes("%%")).join("\n\n"));
   });
 
-  test("takes time in proportion to its length", () => {
-    const quotes = (n: number) => {
-      const text = `${"> quoted text\n\n".repeat(n)}[a]: b\n`;
-      const started = performance.now();
+  test("takes work in proportion to its length", () => {
+    const reads = spyOn(syntax, "parseMdast");
+    try {
+      const text = `${"> quoted text\n\n".repeat(16_000)}[a]: b\n`;
       parseFragment(text);
-      return performance.now() - started;
-    };
-    quotes(1_000);
-    // In one go eight times the text takes some sixty times as long.
-    expect(quotes(16_000)).toBeLessThan(25 * Math.max(5, quotes(2_000)));
+      // The parser's time grows with the square of what it reads at once, so no read may be long,
+      // and next to nothing may be read twice.
+      const lengths = reads.mock.calls.map(([read]) => read.length);
+      expect(text.length).toBe(240_007);
+      expect(Math.max(...lengths)).toBeLessThan(9_000);
+      expect(lengths.reduce((sum, length) => sum + length, 0)).toBeLessThan(250_000);
+    } finally {
+      reads.mockRestore();
+    }
   });
 
   test("lets others go first, and is there for whoever parses the text next", async () => {

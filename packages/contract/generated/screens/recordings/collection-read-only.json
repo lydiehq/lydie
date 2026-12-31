@@ -607,7 +607,6 @@
        "ordered": true,
        "groupName": "Status",
        "lineCount": 3,
-       "cover": null,
        "columns": [
         {
          "id": "\"Todo\"",
@@ -656,8 +655,7 @@
               }
              ]
             }
-           ],
-           "image": null
+           ]
           },
           {
            "id": "00000000-0000-7000-8000-000000000042",
@@ -687,8 +685,7 @@
               }
              ]
             }
-           ],
-           "image": null
+           ]
           }
          ],
          "more": 0
@@ -729,8 +726,7 @@
               }
              ]
             }
-           ],
-           "image": null
+           ]
           }
          ],
          "more": 0

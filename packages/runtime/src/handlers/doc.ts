@@ -1,4 +1,4 @@
-import { isUuid, LydieError, normalizeId, ownValue } from "@lydie/contract";
+import { isUuid, linkKey, LydieError, normalizeId, ownValue, targetKey } from "@lydie/contract";
 import type {
   Attachment,
   Document,
@@ -8,7 +8,7 @@ import type {
   Warning,
 } from "@lydie/contract";
 
-import { isRelativeLink, resolveLinks, targetKey } from "../links.ts";
+import { isRelativeLink, resolveLinks } from "../links.ts";
 import type { DbRead, DbTx, DocPatch, LinkRow, RestoredVersion } from "../ports.ts";
 import { placeKey } from "../position.ts";
 import {
@@ -20,7 +20,7 @@ import {
 import { catchLinks, releaseLinks, relinkRelations, wakeLinks } from "../relation-links.ts";
 import type { Handlers, MutationContext, Prepares } from "../runtime.ts";
 import { sharedEnds } from "../shared-ends.ts";
-import { applyEdits, bodyVersion, linkKey } from "../text.ts";
+import { applyEdits, bodyVersion } from "../text.ts";
 import type { Extracted, ExtractedLink } from "../text.ts";
 import { syncRowRelations } from "./database.ts";
 import { openThreads } from "./thread.ts";
@@ -59,6 +59,19 @@ const writtenAs = (l: {
   targetRef: string;
   sourceProperty?: string | null | undefined;
 }) => `${l.kind}\u0000${l.syntax ?? ""}\u0000${l.targetRef}\u0000${l.sourceProperty ?? ""}`;
+
+// A cursor is how many came before it ("o20").
+function offsetOf(cursor: string | undefined): number {
+  if (cursor === undefined) return 0;
+  const offset = /^o(\d{1,6})$/.exec(cursor)?.[1];
+  if (!offset) throw new LydieError("invalid_input", "This is not a cursor of an earlier page");
+  return Number(offset);
+}
+
+function pageOf<T>(all: readonly T[], from: number, limit: number | undefined) {
+  const to = limit === undefined ? all.length : from + limit;
+  return { items: all.slice(from, to), ...(to < all.length ? { nextCursor: `o${to}` } : {}) };
+}
 
 type LinkTargets = Record<string, string>;
 
@@ -715,7 +728,9 @@ export const docHandlers: Handlers<Operations> = {
     // A whole large body as input: journal the edit it amounts to instead (LYD-244).
     if (input.markdown !== undefined) {
       const forward = bodyInverse(doc.id, markdown, current.markdown, current.version);
-      if ("edits" in forward) ctx.journal?.(forward);
+      ctx.journal?.("edits" in forward ? forward : input);
+      // For the server, whose page may have moved on: it merges instead of replacing what others wrote.
+      ctx.pin({ base: current.markdown });
     }
     return { document: { ...doc, ...stamp }, version, warnings };
   },
@@ -821,7 +836,8 @@ export const docHandlers: Handlers<Operations> = {
       includeDeleted: input.includeDeleted,
       ...(input.rootId ? { rootId: input.rootId } : {}),
     });
-    return { entries };
+    const { items, ...next } = pageOf(entries, offsetOf(input.cursor), input.limit);
+    return { entries: items, ...next };
   },
 
   async "doc.listChildren"(ctx, input) {
@@ -832,7 +848,16 @@ export const docHandlers: Handlers<Operations> = {
   },
 
   async "doc.search"(ctx, input) {
-    return { hits: await (ctx.tx.search ?? ctx.search).query(input) };
+    const { workspaceId, query, limit } = input;
+    const from = offsetOf(input.cursor);
+    // One more than is asked for tells whether there is another page.
+    const found = await (ctx.tx.search ?? ctx.search).query({
+      workspaceId,
+      query,
+      limit: from + limit + 1,
+    });
+    const { items, ...next } = pageOf(found, from, limit);
+    return { hits: items, ...next };
   },
 
   async "doc.backlinks"(ctx, input) {

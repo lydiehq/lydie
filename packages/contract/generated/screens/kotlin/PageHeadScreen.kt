@@ -27,7 +27,6 @@ data class PageHeadState(
     val titleText: String,
     val placeholder: String,
     val icon: String? = null,
-    val cover: PageHeadCover? = null,
     val properties: kotlin.collections.List<LydiePropertyLine>,
     /** What the button says that shows every property. */
     val more: String? = null,
@@ -49,31 +48,6 @@ enum class PageHeadContent {
     @SerialName("collection") Collection,
     /** One this build does not know. */
     @SerialName("unknown") Unknown,
-}
-
-@Serializable
-@JsonClassDiscriminator("kind")
-sealed interface PageHeadCover {
-    @Serializable
-    @SerialName("fill")
-    data class Fill(
-        /** The name of a colour, `gradient:` and one's name, or #rrggbb. */
-        val fill: String,
-    ) : PageHeadCover
-
-    @Serializable
-    @SerialName("image")
-    data class Image(
-        /** An attachment's id or an address. */
-        val image: String,
-        /** Which part of a tall image shows, from 0 (its top) to 100. */
-        val position: Double,
-    ) : PageHeadCover
-
-    /** One this build does not know. */
-    @Serializable
-    @SerialName("unknown")
-    data object Unknown : PageHeadCover
 }
 
 @Serializable
@@ -189,7 +163,6 @@ sealed interface PageHeadEffect {
 }
 
 val pageHeadScreenModule = SerializersModule {
-    polymorphicDefaultDeserializer(PageHeadCover::class) { PageHeadCover.Unknown.serializer() }
     polymorphicDefaultDeserializer(PageHeadAction::class) { PageHeadAction.Unknown.serializer() }
     polymorphicDefaultDeserializer(PageHeadEffect::class) { PageHeadEffect.Unknown.serializer() }
 }

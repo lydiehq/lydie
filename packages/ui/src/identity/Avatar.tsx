@@ -6,12 +6,14 @@ import { AGENT_MARKS } from "./agent-marks";
 import type { AgentMark } from "./agent-marks";
 import { MARK_PATH, SQUIRCLE_PATH } from "./cut";
 import { useImageUrlOrPending } from "./image-url";
+import { NotebookIcon } from "./Notebook";
+import { isNotebookImage } from "./notebooks";
 import { ScribbleIcon } from "./Scribble";
 import { agentScribbleFor, SCRIBBLE_PAPER, scribbleOutline } from "./scribbles";
 
 // Who did something, at a glance: the shape says what kind of thing it is (a person is a circle, a
-// place a squircle), the drawing who it is (people and places get doodles, agents a sparkle,
-// Lydie itself is its mark in its green).
+// place a squircle), the drawing who it is (people get doodles, places a notebook, agents a
+// sparkle, Lydie itself is its mark in its green).
 
 type GlyphProps = { size: number; className?: string | undefined };
 
@@ -180,7 +182,7 @@ export function LydieAvatar({ size = 32, className }: Partial<GlyphProps>) {
   );
 }
 
-// A place (a workspace, a teamspace, an app): its picture, or a pen doodle on a beige squircle.
+// A place (a workspace, a teamspace): its picture, or a notebook in the place's colour.
 export function SpaceIcon({
   seed,
   image,
@@ -188,6 +190,19 @@ export function SpaceIcon({
   className,
 }: Partial<GlyphProps> & { seed: string; image?: string | null | undefined }) {
   const clip = `space-${useId().replace(/[^\w-]/g, "")}`;
+  if (isNotebookImage(image)) {
+    return (
+      <img
+        src={image}
+        alt=""
+        width={size}
+        height={size}
+        draggable={false}
+        className={clsx("shrink-0", className)}
+        style={{ width: size, height: size }}
+      />
+    );
+  }
   if (image) {
     // Cut to the squircle in SVG: CSS `clip-path: path()` does not scale with the size.
     return (
@@ -212,5 +227,5 @@ export function SpaceIcon({
       </svg>
     );
   }
-  return <ScribbleIcon seed={seed} size={size} shape="squircle" className={className} />;
+  return <NotebookIcon seed={seed} size={size} className={className} />;
 }

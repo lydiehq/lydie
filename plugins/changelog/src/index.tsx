@@ -1,30 +1,21 @@
 import { definePlugin } from "@lydie/plugin-api";
 import { QuestionRegular, Refresh2Regular } from "@lydie/plugin-api/ui";
 
-import { ChangelogButton } from "./ChangelogButton.tsx";
+import { changelogButton } from "./ChangelogButton.tsx";
 import { ChangelogView } from "./ChangelogView.tsx";
 import { runUpdateCommand, UPDATE_COMMAND_TITLE, updateCommandTitle } from "./update-command.ts";
 import { createOfferStore } from "./update-offer.ts";
-import type { OfferStore } from "./update-offer.ts";
-import { updateButton } from "./UpdateButton.tsx";
 
 export const changelogPlugin = definePlugin({
   id: "changelog",
   name: "Changelog",
   description: "What's new in Lydie, and new versions to install, from the sidebar's footer.",
-  // The updater, for the footer's "Restart to update".
+  // The updater, for "Restart to update".
   permissions: ["device"],
   activate(ctx) {
     const updater = ctx.app.updater;
-    let offers: OfferStore | null = null;
+    const offers = updater ? createOfferStore(updater) : null;
     if (updater) {
-      offers = createOfferStore(updater);
-      ctx.statusBar.register({
-        id: "changelog.update",
-        align: "left",
-        order: -5,
-        component: updateButton(offers),
-      });
       ctx.commands.register({
         id: "changelog.update",
         title: UPDATE_COMMAND_TITLE,
@@ -54,7 +45,7 @@ export const changelogPlugin = definePlugin({
       id: "changelog",
       align: "left",
       order: -10,
-      component: ChangelogButton,
+      component: changelogButton(offers),
     });
     ctx.commands.register({
       id: "changelog.open",

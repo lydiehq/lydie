@@ -116,7 +116,6 @@ export const CollectionCard = named(
     lines: z.array(
       named("CollectionLine", z.object({ id: z.string(), values: z.array(CollectionValue) })),
     ),
-    image: maybe(z.string()).describe("An attachment's id or an address, from a property."),
   }),
 );
 
@@ -219,18 +218,6 @@ export const CollectionBody = named(
       ordered: z.boolean().describe("Whether cards stand where they are put; else the sorts say."),
       groupName: z.string(),
       lineCount: z.int().describe("Properties a card can show, for a placeholder's height."),
-      cover: maybe(
-        named(
-          "CollectionCover",
-          z.object({
-            fromText: z
-              .boolean()
-              .describe("The first image in the page's text, which the shell finds; else `image`."),
-            whole: z.boolean().describe("Shown whole; else it fills its place."),
-            height: z.number(),
-          }),
-        ),
-      ),
       columns: z.array(CollectionBoardColumn),
     }),
     z.object({
@@ -297,7 +284,6 @@ export type CollectionSection = z.output<typeof CollectionSection>;
 export type CollectionCard = z.output<typeof CollectionCard>;
 export type CollectionBoardColumn = z.output<typeof CollectionBoardColumn>;
 export type CollectionCheck = z.output<typeof CollectionCheck>;
-export type CollectionCover = NonNullable<BodyOf<"board">["cover"]>;
 export type CollectionValue = z.output<typeof CollectionValue>;
 export type CollectionDay = z.output<typeof CollectionDay>;
 export type CollectionChart = z.output<typeof CollectionChart>;

@@ -115,6 +115,7 @@ export const invokeContract = {
   "window:close": channel()(none),
   // From a panel window only (`platform.panel`).
   "panel:open-in-app": channel()(z.object({ path: z.string().min(1).max(2000) }).strict()),
+  "panel:copied": channel<string | null>()(none),
   "panel:set-height": channel()(z.object({ height: z.number().int().min(40).max(1000) }).strict()),
   "window:set-title": channel()(z.object({ title: z.string().max(500) }).strict()),
   "window:open": channel()(

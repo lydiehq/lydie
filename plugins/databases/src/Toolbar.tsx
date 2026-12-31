@@ -4,13 +4,14 @@
 // Changes to the view are personal until saved (`ViewContext.updateView`); the search is per tab
 // and never saved.
 import {
+  activeSorts,
   allColumns,
   canGroupBy,
   chartKind,
   chartMeasure,
   COLORS,
-  groupEntries,
-  groupLabel,
+  groupChoices,
+  groupsSpanYears,
   heatmapDateProperty,
   MAX_WEEKS,
   measureCandidates,
@@ -21,6 +22,8 @@ import {
   sortable,
   TypeIcon,
   useDatabaseView,
+  useGroupLabel,
+  withBucket,
   withColumn,
   withOrder,
 } from "@lydie/plugin-api/databases";
@@ -33,6 +36,7 @@ import type {
   GroupBy,
   GroupKey,
   Sort,
+  ViewGroup,
 } from "@lydie/plugin-api/databases";
 import {
   Button,
@@ -253,10 +257,13 @@ function DisplaySection({ title, children }: { title: string; children: ReactNod
 
 function SortMenu() {
   const { definition, view, updateView } = useViewContext();
-  const [sorts, setSorts] = useDraft(view.config.sorts);
+  const [stored, setStored] = useDraft(view.config.sorts);
+  const sorts = activeSorts({ sorts: stored }, definition.properties);
+  const inactive = stored.filter((s) => !sorts.includes(s));
   const candidates = definition.properties.filter((p) => sortable(p.type));
-  const save = (next: Sort[]) => {
-    setSorts(next);
+  const save = (shown: Sort[]) => {
+    const next = [...shown, ...inactive];
+    setStored(next);
     updateView({ sorts: next }, { label: "Change sort" });
   };
   const unused = candidates.find((p) => !sorts.some((s) => s.propertyId === p.id));
@@ -373,7 +380,9 @@ function GroupPicker({
   onChange: (value: GroupBy | null) => void;
 }) {
   const property = candidates.find((p) => p.id === value?.propertyId);
-  const automatic = useAutomaticGroups(value);
+  const groups = useGroups(value, false);
+  const listed = useGroups(value?.order ? value : null, true);
+  const automatic = groups?.map((g) => g.key);
   return (
     <div className="flex flex-col gap-1">
       <SettingRow label={label}>
@@ -413,7 +422,7 @@ function GroupPicker({
                 aria-label="Date grouping"
                 selectedKey={value.dateBucket ?? "month"}
                 onSelectionChange={(key) =>
-                  onChange({ ...value, dateBucket: key as GroupBy["dateBucket"] })
+                  onChange(withBucket(value, key as NonNullable<GroupBy["dateBucket"]>))
                 }
               >
                 <SelectItem id="day">Day</SelectItem>
@@ -445,7 +454,8 @@ function GroupPicker({
             <GroupOrderList
               value={value}
               property={property}
-              automatic={automatic ?? []}
+              automatic={groups ?? []}
+              listed={listed ?? []}
               onChange={onChange}
             />
           )}
@@ -461,8 +471,9 @@ function GroupPicker({
   );
 }
 
-// Every group the view would show without a manual order, empty ones included (null while loading).
-function useAutomaticGroups(value: GroupBy | null): GroupKey[] | null {
+// Every group the view shows, empty ones included, with or without its manual order (null while
+// loading).
+function useGroups(value: GroupBy | null, ordered: boolean): readonly ViewGroup[] | null {
   const { params } = useViewContext();
   const shape = useDatabaseView(
     value
@@ -472,7 +483,7 @@ function useAutomaticGroups(value: GroupBy | null): GroupKey[] | null {
             ...params.view,
             config: {
               ...params.view?.config,
-              groupBy: { ...withOrder(value, null), hideEmpty: false },
+              groupBy: { ...(ordered ? value : withOrder(value, null)), hideEmpty: false },
               subGroupBy: null,
             },
           },
@@ -481,7 +492,7 @@ function useAutomaticGroups(value: GroupBy | null): GroupKey[] | null {
       : null,
   );
   if (!value || shape.isLoading) return null;
-  return shape.groups.map((g) => g.key);
+  return shape.groups;
 }
 
 const GROUP_MIME = "application/x-lydie-db-group";
@@ -491,23 +502,30 @@ function GroupOrderList({
   value,
   property,
   automatic,
+  listed,
   onChange,
 }: {
   value: GroupBy;
   property: DatabaseProperty;
-  automatic: readonly GroupKey[];
+  automatic: readonly ViewGroup[];
+  listed: readonly ViewGroup[];
   onChange: (value: GroupBy) => void;
 }) {
-  const order = value.order ?? [];
-  const entries = groupEntries(value, automatic);
+  const groupLabel = useGroupLabel();
+  const entries = groupChoices(value, property, automatic, listed);
+  const order = entries.flatMap(({ key, shown }) => (shown ? [key] : []));
+  const spansYears = groupsSpanYears(
+    property,
+    entries.map(({ key }) => key),
+  );
   const [over, setOver] = useDragState<string>();
   const set = (next: GroupKey[]) => onChange(withOrder(value, next));
   return (
     <div className="-mx-2 flex flex-col">
       <ul aria-label="Groups in this view">
-        {entries.map(({ key, shown }, i) => {
+        {entries.map(({ key, label: name, shown }, i) => {
           const id = JSON.stringify(key);
-          const label = groupLabel(key, property);
+          const label = groupLabel(key, property, name, spansYears);
           return (
             <li
               key={id}
@@ -701,98 +719,7 @@ function MoveButtons({ columns, id }: { columns: ReturnType<typeof allColumns>; 
 function ViewSettings() {
   const { view } = useViewContext();
   if (view.type === "calendar") return <CalendarSettings />;
-  if (view.type === "board") return <CardSettings title="Cards" />;
-  if (view.type === "list") return <CardSettings title="Rows" />;
   return null;
-}
-
-const COVER_STYLES = [
-  { id: "flat", label: "Flat" },
-  { id: "book", label: "Book" },
-  { id: "cassette", label: "Cassette" },
-] as const;
-
-// A board's cards and a list's rows: the image, and how it is drawn.
-function CardSettings({ title }: { title: string }) {
-  const { definition, view, updateView } = useViewContext();
-  const cover = view.config.layout.cover;
-  const files = definition.properties.filter((p) => p.type === "files");
-  const value = !cover ? NONE : cover.type === "pageContent" ? "page" : cover.propertyId;
-  return (
-    <DisplaySection title={title}>
-      <SettingRow label={title === "Cards" ? "Card preview" : "Image"}>
-        <Select
-          size="sm"
-          aria-label={title === "Cards" ? "Card preview" : "Image"}
-          selectedKey={value}
-          onSelectionChange={(key) => {
-            const v = String(key);
-            updateView(
-              {
-                layout: {
-                  ...view.config.layout,
-                  cover:
-                    v === NONE
-                      ? null
-                      : v === "page"
-                        ? { type: "pageContent" }
-                        : { type: "property", propertyId: v },
-                },
-              },
-              { label: "Card preview" },
-            );
-          }}
-        >
-          {[
-            <SelectItem key={NONE} id={NONE}>
-              None
-            </SelectItem>,
-            <SelectItem key="page" id="page">
-              Page content
-            </SelectItem>,
-            ...files.map((p) => (
-              <SelectItem key={p.id} id={p.id}>
-                {p.name}
-              </SelectItem>
-            )),
-          ]}
-        </Select>
-      </SettingRow>
-      {cover && (
-        <SettingRow label="Style">
-          <Select
-            size="sm"
-            aria-label="Style"
-            selectedKey={
-              title === "Cards"
-                ? (view.config.layout.coverStyle ?? "flat")
-                : view.config.layout.coverStyle === "cassette"
-                  ? "cassette"
-                  : "book"
-            }
-            onSelectionChange={(key) =>
-              updateView(
-                {
-                  layout: {
-                    ...view.config.layout,
-                    coverStyle: String(key) as "flat" | "book" | "cassette",
-                  },
-                },
-                { label: "Image style" },
-              )
-            }
-          >
-            {/* A list row draws its image only as an object: no flat crop to fit a line. */}
-            {(title === "Cards" ? COVER_STYLES : COVER_STYLES.slice(1)).map((s) => (
-              <SelectItem key={s.id} id={s.id}>
-                {s.label}
-              </SelectItem>
-            ))}
-          </Select>
-        </SettingRow>
-      )}
-    </DisplaySection>
-  );
 }
 
 function CalendarSettings() {

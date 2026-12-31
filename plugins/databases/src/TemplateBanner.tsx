@@ -36,10 +36,7 @@ export function TemplateBanner({ docId }: DocumentSlotProps) {
   const isDefault = collection.config.defaultTemplateId === docId;
   const inPanel = peek?.docId === docId;
   return (
-    // On a page with a cover the page's bar lies over the content: keep clear of it.
-    <div
-      className={`${pageColumnClass(fullWidth)} shrink-0 pt-[calc(var(--page-bar-overlay,0px)+0.5rem)] pb-2`}
-    >
+    <div className={`${pageColumnClass(fullWidth)} shrink-0 pt-2 pb-2`}>
       <div
         role="note"
         data-testid="template-banner"

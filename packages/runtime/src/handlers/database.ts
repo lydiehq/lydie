@@ -4,25 +4,38 @@ import {
   formatsNumbers,
   formatUniqueId,
   fromFileValue,
+  isPersonsOwn,
   isStoredType,
   isUuid,
+  linkKey,
+  localTime,
   LydieError,
   NO_KEY,
   optionIndex,
+  ownedBy,
+  ownedId,
+  ownerRoleOf,
   ownValue,
   parseExpression,
+  personBehind,
   renameOptionInFilter,
   renameOptionInView,
+  sameOwner,
   ViewConfig,
 } from "@lydie/contract";
 import type {
+  Automation,
+  AutomationAction,
+  AutomationTrigger,
   Color,
   Database,
   DatabaseConfig,
   DatabaseDefinition,
+  DatabaseOwner,
   DatabaseProperty,
   DatabaseView,
   Document,
+  FilterNode,
   GroupKey,
   Operations,
   ParsedInputOf,
@@ -38,7 +51,14 @@ import type {
   ViewType,
   WrittenRow,
 } from "@lydie/contract";
-import { groupedValues, groupValue, impliedValues } from "@lydie/contract/collection";
+import {
+  groupedValues,
+  groupMoveValues,
+  impliedValues,
+  removeOptionInFilter,
+  removeOptionInView,
+  retypeInFilter,
+} from "@lydie/contract/collection";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 
 import type { ActivityHint } from "../activity.ts";
@@ -62,7 +82,6 @@ import { placeKey } from "../position.ts";
 import { relationKeysIn } from "../property-links.ts";
 import { relinkRelations, renameLinkProperty } from "../relation-links.ts";
 import type { Handlers, MutationContext, QueryContext } from "../runtime.ts";
-import { linkKey } from "../text.ts";
 import { relinkProperties, requireDoc, requireLive, unsupported, withTargets } from "./doc.ts";
 
 type Tx = DbRead | DbTx;
@@ -113,6 +132,29 @@ export async function definitionOf(tx: Tx, id: string): Promise<DatabaseDefiniti
   const { database } = await requireDatabase(tx, id);
   const [properties, views] = await Promise.all([dbs(tx).properties(id), dbs(tx).views(id)]);
   return { database, properties, views };
+}
+
+// What an owned database refuses (LYD-712): losing a property its plugin reads, or its being a
+// database. Against accidents, not a boundary: setOwner lifts it. The file bridge writes what the
+// folder says, and the owner's next ensureOwned repairs it.
+const guarded = (ctx: MutationContext) => ctx.actor.type !== "system";
+
+function refuseBound(
+  ctx: MutationContext,
+  database: Database | null,
+  p: Pick<DatabaseProperty, "id" | "name">,
+  what: string,
+) {
+  const owner = database?.config.owner;
+  if (!owner || !guarded(ctx) || !ownerRoleOf(owner, p.id)) return;
+  throw new LydieError(
+    "forbidden",
+    `${p.name} cannot ${what}: the ${owner.plugin} plugin reads it`,
+    {
+      hint: "Give the plugin another property for this (database.setOwner), or remove the owner.",
+      details: { owner: { plugin: owner.plugin, key: owner.key }, propertyId: p.id },
+    },
+  );
 }
 
 const stamp = (ctx: MutationContext) => ({ updatedAt: ctx.now, updatedBy: ctx.actorRef });
@@ -312,6 +354,14 @@ async function collectionProperties(ctx: MutationContext, id: string) {
   return dbs(ctx.tx).properties(id);
 }
 
+// What a page keeps under these is its look (`PAGE_OPTION_KEYS` in the plugin API), not a property.
+const PAGE_OPTIONS: ReadonlySet<string> = new Set([
+  "icon",
+  "cover",
+  "cover-position",
+  "full-width",
+]);
+
 // Names may be 200 characters, keys 128: room is left for the number that makes one unique.
 function uniqueKey(wanted: string, taken: ReadonlySet<string>): string {
   const base =
@@ -321,7 +371,7 @@ function uniqueKey(wanted: string, taken: ReadonlySet<string>): string {
       .slice(0, 120)
       .replace(/[\uD800-\uDBFF]$/, "")
       .trim() || "property";
-  if (!taken.has(base) && base !== NO_KEY) return base;
+  if (!taken.has(base) && base !== NO_KEY && !PAGE_OPTIONS.has(base)) return base;
   for (let n = 2; ; n++) if (!taken.has(`${base} ${n}`)) return `${base} ${n}`;
 }
 
@@ -1180,6 +1230,25 @@ async function changePropertyType(
     },
     { rewrite: info },
   );
+  // An undo puts the filters and automations back itself.
+  if (!input.exact && !restoring) {
+    const filter = (node: FilterNode | null) =>
+      retypeInFilter(node, { id: p.id, from: p.type, to: input.type });
+    // One whose trigger no longer fits is off, not without its condition: that would run on every change.
+    await rewriteAutomations(ctx, await store.get(p.databaseId), (a) => {
+      const waits = a.trigger.type === "valueChanged" && a.trigger.propertyId === p.id;
+      const trigger =
+        waits && !isStoredType(input.type) ? null : rewriteTrigger(a.trigger, p, filter);
+      return trigger ? { ...a, trigger } : { ...a, enabled: false };
+    });
+    await rewriteViewSettings(ctx, p, {
+      filter,
+      view: (config) => {
+        const next = filter(config.filter);
+        return next === config.filter ? config : { ...config, filter: next };
+      },
+    });
+  }
   const property = { ...p, type: input.type, key, config: normalised, ...stamp(ctx) };
   // After the type change, so undo restores the previous values while the property can hold them.
   // Not with `convert: false`, which keeps the numbers rows have (undo).
@@ -1389,6 +1458,14 @@ export const databaseHandlers: Handlers<Operations> = {
     const database = await dbs(ctx.tx).get(input.id);
     if (!database) throw new LydieError("not_found", `Database ${input.id} not found`);
     if (database.deletedAt) return database;
+    const owner = database.config.owner;
+    if (owner && guarded(ctx)) {
+      throw new LydieError(
+        "forbidden",
+        `This database belongs to the ${owner.plugin} plugin and cannot be turned back into a page`,
+        { hint: "Remove the owner first (database.setOwner with owner: null)." },
+      );
+    }
     const patch = { deletedAt: ctx.now, ...stamp(ctx) };
     const relink = await watchRelations(ctx, [database.id]);
     await dbs(ctx.tx).update(database.id, patch);
@@ -1409,6 +1486,121 @@ export const databaseHandlers: Handlers<Operations> = {
     ctx.inverse("database.delete", { id: database.id });
     changed(ctx, database.workspaceId, database.id, "database");
     return { ...database, ...patch };
+  },
+
+  async "database.setOwner"(ctx, input) {
+    const { database } = await requireDatabase(ctx.tx, input.id);
+    if (input.owner) {
+      const live = await dbs(ctx.tx).properties(database.id);
+      for (const [role, id] of Object.entries(input.owner.roles)) {
+        if (!live.some((p) => p.id === id)) {
+          throw new LydieError(
+            "invalid_input",
+            `The ${role} role names a property this database does not have`,
+          );
+        }
+      }
+    }
+    const config: DatabaseConfig = { ...database.config };
+    if (input.owner) config.owner = input.owner;
+    else delete config.owner;
+    if (JSON.stringify(config) === JSON.stringify(database.config)) return database;
+    await dbs(ctx.tx).update(database.id, { config, ...stamp(ctx) });
+    ctx.inverse("database.setOwner", { id: database.id, owner: database.config.owner ?? null });
+    changed(ctx, database.workspaceId, database.id, "database");
+    return { ...database, config, ...stamp(ctx) };
+  },
+
+  // Composite: its steps are logged and replayed on their own, with the ids derived here.
+  async "database.ensureOwned"(ctx, input) {
+    const store = dbs(ctx.tx);
+    const { workspaceId: ws, owner: key, plan } = input;
+    const person = personBehind(ctx.actor);
+    if (!person) throw new LydieError("forbidden", "A plugin's database belongs to a person");
+    const idOf = (part: string) => ownedId(ws, person, key, part);
+    const derived = idOf("database");
+    const all = (await store.list(ws)).filter((d) => !d.deletedAt);
+    const candidates = all.filter((d) => d.id === derived || sameOwner(d.config.owner, key));
+    const spaces = await ctx.tx.docs.spaces?.(candidates.map((d) => d.id));
+    const spaceOf = ({ id }: Database) => spaces?.get(id) ?? {};
+    const marked = ownedBy(person, key, candidates, spaceOf);
+    // An app from before owners rewrites the settings without the marker: the derived id still
+    // says whose it is.
+    const unmarked = candidates.find((d) => d.id === derived && !d.config.owner);
+    if (unmarked && isPersonsOwn(person, unmarked, spaceOf(unmarked))) marked.push(unmarked);
+    let found: Database | undefined;
+    let trashed: Database | undefined;
+    for (const database of marked) {
+      const doc = await ctx.tx.docs.get(database.id);
+      if (!doc || doc.workspaceId !== ws) continue;
+      if (!doc.deletedAt) {
+        found = database;
+        break;
+      }
+      trashed ??= database;
+    }
+    if (!found && trashed) {
+      const [properties, views] = await Promise.all([
+        store.properties(trashed.id),
+        store.views(trashed.id),
+      ]);
+      return { state: "trashed" as const, definition: { database: trashed, properties, views } };
+    }
+
+    const id = found?.id ?? ((await ctx.tx.docs.get(derived)) ? ctx.ids.uuid() : derived);
+    if (!found) {
+      const fresh = id === derived;
+      await ctx.exec("database.create", {
+        workspaceId: ws,
+        id,
+        title: plan.title,
+        teamspaceId: null,
+        viewType: plan.viewType,
+        ...(fresh ? { titlePropertyId: idOf("title"), viewId: idOf("view") } : {}),
+      });
+    }
+
+    const roles: DatabaseOwner["roles"] = { ...found?.config.owner?.roles };
+    const live = await store.properties(id);
+    for (const planned of plan.properties) {
+      const bound = roles[planned.role];
+      if (bound && live.some((p) => p.id === bound)) continue;
+      const wanted = idOf(`role:${planned.role}`);
+      const earlier = await store.property(wanted);
+      if (earlier?.databaseId === id && earlier.type === planned.type) {
+        const keyFree = !live.some((p) => p.id !== earlier.id && p.key === earlier.key);
+        if (!earlier.deletedAt || keyFree) {
+          if (earlier.deletedAt) await ctx.exec("database.restoreProperty", { id: wanted });
+          roles[planned.role] = wanted;
+          continue;
+        }
+      }
+      const propertyId = earlier ? ctx.ids.uuid() : wanted;
+      const keyTaken = planned.key !== undefined && live.some((p) => p.key === planned.key);
+      const added = (await ctx.exec("database.addProperty", {
+        databaseId: id,
+        id: propertyId,
+        name: planned.name,
+        type: planned.type,
+        ...(planned.key !== undefined && !keyTaken ? { key: planned.key } : {}),
+        ...(planned.config ? { config: planned.config } : {}),
+      })) as DatabaseProperty;
+      live.push(added);
+      roles[planned.role] = propertyId;
+    }
+
+    const owner: DatabaseOwner = {
+      ...key,
+      roles,
+      hidden: found?.config.owner?.hidden ?? true,
+    };
+    if (JSON.stringify(owner) !== JSON.stringify(found?.config.owner)) {
+      await ctx.exec("database.setOwner", { id, owner });
+    }
+    return {
+      state: found ? ("found" as const) : ("created" as const),
+      definition: await definitionOf(ctx.tx, id),
+    };
   },
 
   async "database.setDefinition"(ctx, input) {
@@ -1441,6 +1633,11 @@ export const databaseHandlers: Handlers<Operations> = {
     for (const { id } of input.definition.views)
       if (!views.some((x) => x.id === id) && (await store.view(id)))
         throw new LydieError("invalid_input", `${id} belongs to another database`);
+    for (const p of before.properties) {
+      const next = input.definition.properties.find((x) => x.id === p.id);
+      if (!next) refuseBound(ctx, database, p, "be deleted");
+      else if (next.type !== p.type) refuseBound(ctx, database, p, "change type");
+    }
 
     // Properties: update, restore or create in the given order; delete the rest.
     const relink = await watchRelations(ctx, [database.id]);
@@ -1566,13 +1763,9 @@ export const databaseHandlers: Handlers<Operations> = {
     const patch = resolveViewConfig(input.view?.config, def.properties);
     const config = ViewConfig.parse({ ...saved?.config, ...patch });
     const window = resolveWindow(input.window, def.properties);
-    const result = await queryView(
-      ctx,
-      def,
-      config,
-      window,
-      input.today ?? localDay(ctx.now ? new Date(ctx.now) : new Date()),
-    );
+    const timeZone = input.timeZone ?? ctx.timeZone;
+    const day = input.today ?? today(ctx.now ? new Date(ctx.now) : new Date(), timeZone);
+    const result = await queryView(ctx, def, config, window, day, timeZone);
     return { ...result, hasMore: hasMore(result, window) };
   },
 
@@ -1834,6 +2027,8 @@ export const databaseHandlers: Handlers<Operations> = {
   async "database.changePropertyType"(ctx, input) {
     const p = await requireProperty(ctx.tx, input.id);
     if (p.type === input.type && !input.config) return { property: p, converted: 0 };
+    if (p.type !== input.type)
+      refuseBound(ctx, await dbs(ctx.tx).get(p.databaseId), p, "change type");
     // Reads every row (options built from their values) and converts them: one rewrite.
     const info: SchemaRewrite = { databaseId: p.databaseId, propertyId: p.id, reason: "type" };
     return rewriting(ctx, info, () => changePropertyType(ctx, p, input));
@@ -1856,6 +2051,7 @@ export const databaseHandlers: Handlers<Operations> = {
     if (p.deletedAt) return p;
     if (p.type === "title")
       throw new LydieError("invalid_input", "The title property cannot be deleted");
+    refuseBound(ctx, await dbs(ctx.tx).get(p.databaseId), p, "be deleted");
     const relink = await watchRelations(ctx, [p.type === "relation" ? p.databaseId : undefined]);
     await dbs(ctx.tx).updateProperty(p.id, { deletedAt: ctx.now, ...stamp(ctx) });
     await relink();
@@ -1918,16 +2114,7 @@ export const databaseHandlers: Handlers<Operations> = {
     if (JSON.stringify(updated) === JSON.stringify(option)) return { property: p, rewritten: 0 };
     let rewritten = 0;
     if (name !== option.name) {
-      rewritten = await rewriteRows(ctx, p, "option", (value) => {
-        if (value === option.name) return { value: name };
-        if (Array.isArray(value) && value.includes(option.name)) {
-          return { value: [...new Set(value.map((v) => (v === option.name ? name : v)))] };
-        }
-        return null;
-      });
-      await renameLayoutMatch(ctx, p, option.name, name);
-      await renameAutomationValues(ctx, p, option.name, name);
-      await renameFilterValues(ctx, p, option.name, name);
+      rewritten = await replaceOption(ctx, p, option.name, name);
     }
     await setOptions(
       ctx,
@@ -1960,14 +2147,7 @@ export const databaseHandlers: Handlers<Operations> = {
     const options = p.config.options ?? [];
     const option = options.find((o) => o.id === input.optionId);
     if (!option) throw new LydieError("not_found", `Option ${input.optionId} not found`);
-    const rewritten = await rewriteRows(ctx, p, "option", (value) => {
-      if (value === option.name) return { value: null };
-      if (Array.isArray(value) && value.includes(option.name)) {
-        const rest = value.filter((v) => v !== option.name);
-        return { value: rest.length > 0 ? rest : null };
-      }
-      return null;
-    });
+    const rewritten = await replaceOption(ctx, p, option.name, null);
     const next = options.filter((o) => o.id !== option.id);
     await setOptions(ctx, p, next);
     return { property: { ...p, config: { ...p.config, options: next } }, rewritten };
@@ -2119,10 +2299,12 @@ export const databaseHandlers: Handlers<Operations> = {
       markdown = (await ctx.tx.bodies.get(template.id))?.markdown;
     }
     const values: Record<string, PropertyValue> = {};
-    impliedValues(database.config.filter, properties, userOf(ctx), values);
+    const now = new Date(ctx.now);
+    const clock = { me: userOf(ctx), now: now.getTime(), today: today(now, ctx.timeZone) };
+    impliedValues(database.config.filter, properties, clock, values);
     const view = input.viewId ? await requireView(ctx.tx, input.viewId) : null;
     if (view) {
-      impliedValues(view.config.filter, properties, userOf(ctx), values);
+      impliedValues(view.config.filter, properties, clock, values);
       groupedValues(
         properties,
         [
@@ -2205,37 +2387,17 @@ export const databaseHandlers: Handlers<Operations> = {
     if (input.viewId && (input.group !== undefined || input.subGroup !== undefined)) {
       const view = await requireView(ctx.tx, input.viewId);
       const properties = await dbs(ctx.tx).properties(database.id);
-      const set: Record<string, PropertyValue> = {};
-      const unset: string[] = [];
-      for (const [g, key, from] of [
-        [view.config.groupBy, input.group, input.fromGroup],
-        [view.config.subGroupBy, input.subGroup, input.fromSubGroup],
-      ] as const) {
-        if (!g || key === undefined) continue;
-        const p = properties.find((x) => x.id === g.propertyId);
-        if (!p || !isStoredType(p.type)) {
-          throw new LydieError(
-            "invalid_input",
-            "Rows cannot be moved between groups of a computed property",
-          );
-        }
-        if (p.type === "multiSelect" || p.type === "person" || p.type === "relation") {
-          const current = listOf(ownValue(row.properties, p.key)).filter((x) => x !== from);
-          const next =
-            key === null
-              ? from === undefined
-                ? []
-                : current
-              : [...current.filter((x) => x !== key), key];
-          if (next.length > 0) set[p.id] = next;
-          else unset.push(p.id);
-        } else {
-          const v = groupValue(p, key, g.dateBucket);
-          if (v === undefined) continue;
-          if (v === null) unset.push(p.id);
-          else set[p.id] = v;
-        }
+      const moved = groupMoveValues(properties, row.properties, [
+        { groupBy: view.config.groupBy, key: input.group, from: input.fromGroup },
+        { groupBy: view.config.subGroupBy, key: input.subGroup, from: input.fromSubGroup },
+      ]);
+      if (!moved) {
+        throw new LydieError(
+          "invalid_input",
+          "Rows cannot be moved between groups of a computed property",
+        );
       }
+      const { set, unset } = moved;
       if (Object.keys(set).length > 0 || unset.length > 0) {
         await ctx.exec("database.setValues", {
           databaseId: database.id,
@@ -2504,25 +2666,61 @@ async function optionProperty(ctx: MutationContext, id: string): Promise<Databas
   return p;
 }
 
-// Page layouts name the options of the property picking them: a renamed option keeps its pages'
-// layout.
-async function renameLayoutMatch(
+// What a value naming an option is once that is called `to`, or is gone (null); null when nothing of
+// it is left, the same value when it does not name the option.
+function withoutOption<T>(value: T, from: string, to: string | null): T | string | string[] | null {
+  if (value === from) return to;
+  if (!Array.isArray(value) || !value.includes(from)) return value;
+  const next = new Set((value as string[]).flatMap((v) => (v === from ? (to ?? []) : v)));
+  return next.size > 0 ? [...next] : null;
+}
+
+// An option was renamed, or deleted (`to` is null): so it is in the rows and in every setting of the
+// collection that names it. Returns how many rows changed.
+async function replaceOption(
   ctx: MutationContext,
   p: DatabaseProperty,
   from: string,
-  to: string,
+  to: string | null,
+): Promise<number> {
+  const rewritten = await rewriteRows(ctx, p, "option", (value) => {
+    const next = withoutOption(value, from, to);
+    return next === value ? null : { value: next as PropertyValue };
+  });
+  const filter = (node: FilterNode | null) =>
+    to === null ? removeOptionInFilter(node, p, from) : renameOptionInFilter(node, p.id, from, to);
+  await replaceInLayouts(ctx, p, from, to);
+  await replaceInRules(ctx, p, from, to, filter);
+  await rewriteViewSettings(ctx, p, {
+    filter,
+    view: (config) =>
+      to === null
+        ? removeOptionInView(config, p, from)
+        : renameOptionInView(config, p.id, from, to),
+  });
+  return rewritten;
+}
+
+// Page layouts name the options of the property picking them: a renamed option keeps its pages'
+// layout. A layout keeps the last option it names, also a deleted one: with none it would become the
+// layout of every page that no other matches.
+async function replaceInLayouts(
+  ctx: MutationContext,
+  p: DatabaseProperty,
+  from: string,
+  to: string | null,
 ) {
   const database = await dbs(ctx.tx).get(p.databaseId);
   const layouts = database?.config.pageLayouts;
   if (!database || layouts?.by !== p.id) return;
-  if (!layouts.layouts.some((l) => l.match.includes(from))) return;
   const pageLayouts = {
     ...layouts,
     layouts: layouts.layouts.map((l) => ({
       ...l,
-      match: [...new Set(l.match.map((m) => (m === from ? to : m)))],
+      match: (withoutOption(l.match, from, to) as string[] | null) ?? l.match,
     })),
   };
+  if (JSON.stringify(pageLayouts) === JSON.stringify(layouts)) return;
   await dbs(ctx.tx).update(database.id, {
     config: { ...database.config, pageLayouts },
     ...stamp(ctx),
@@ -2531,36 +2729,107 @@ async function renameLayoutMatch(
   changed(ctx, database.workspaceId, database.id, "database");
 }
 
-// Automations name options too ("when Status changes to Done", "set Status to Done"): a renamed
-// option keeps them working. The collection's own automations: triggers on the property, and
-// values its actions set on its pages.
-async function renameAutomationValues(
+// A trigger on a property, with what it waits for rewritten as a filter would be; null when nothing
+// of that is left.
+function rewriteTrigger(
+  trigger: AutomationTrigger,
+  p: DatabaseProperty,
+  filter: (node: FilterNode | null) => FilterNode | null,
+): AutomationTrigger | null {
+  if (trigger.type !== "valueChanged" || trigger.propertyId !== p.id || !trigger.to) return trigger;
+  const condition: FilterNode = { type: "condition", propertyId: p.id, ...trigger.to };
+  const next = filter(condition);
+  if (next === condition) return trigger;
+  return next?.type === "condition" ? { ...trigger, to: { op: next.op, value: next.value } } : null;
+}
+
+// An action after a property's option was renamed or deleted; none when it has nothing left to do.
+function replaceInAction(
+  action: AutomationAction,
+  p: DatabaseProperty,
+  from: string,
+  to: string | null,
+): AutomationAction | [] {
+  const { [p.id]: value, ...others } = action.values ?? {};
+  if (value === undefined) return action;
+  const next = withoutOption(value, from, to);
+  if (next === value) return action;
+  if (next !== null) return { ...action, values: { ...action.values, [p.id]: next } };
+  return action.type === "addPage" || Object.keys(others).length > 0
+    ? { ...action, values: others }
+    : [];
+}
+
+// Automations and buttons name options too ("when Status changes to Done", "set Status to Done"), also
+// those of other collections, whose actions reach these pages. A trigger that waits for a deleted
+// option stays as it is, as without its value it would run on every change. Setting one would make
+// the option again: that is taken out, and an automation left with nothing to do is off.
+async function replaceInRules(
   ctx: MutationContext,
   p: DatabaseProperty,
   from: string,
-  to: string,
+  to: string | null,
+  filter: (node: FilterNode | null) => FilterNode | null,
 ) {
-  const database = await dbs(ctx.tx).get(p.databaseId);
+  const store = dbs(ctx.tx);
+  const rewrite = (actions: readonly AutomationAction[]) =>
+    actions.flatMap((action) => replaceInAction(action, p, from, to));
+  const all = await store.list(p.workspaceId);
+  const editable = await ctx.tx.docs.editable?.(all.map((d) => d.id));
+  for (const database of all) {
+    if (editable && !editable.has(database.id)) continue;
+    await whereAllowed(ctx, () =>
+      rewriteAutomations(ctx, database, (a) => {
+        const trigger = rewriteTrigger(a.trigger, p, filter) ?? a.trigger;
+        const actions = rewrite(a.actions);
+        return actions.length > 0 ? { ...a, trigger, actions } : { ...a, trigger, enabled: false };
+      }),
+    );
+    for (const other of await store.properties(database.id)) {
+      const { button, relation } = other.config;
+      const actions = button && rewrite(button.actions);
+      // Without a deleted option a relation's limited choices would let more pages in.
+      const limit = relation?.filter ?? null;
+      const kept = to !== null && relation?.databaseId === p.databaseId ? filter(limit) : limit;
+      // By the button's own list: an action with nothing left to do is gone from the new one.
+      const changes = button?.actions.some((action, i) => action !== actions?.[i]) ?? false;
+      if (kept === limit && !changes) continue;
+      await whereAllowed(ctx, async () => {
+        const config = {
+          ...other.config,
+          ...(button && actions ? { button: { ...button, actions } } : {}),
+          ...(relation && kept !== limit ? { relation: { ...relation, filter: kept } } : {}),
+        };
+        await store.updateProperty(other.id, { config, ...stamp(ctx) });
+        ctx.inverse("database.updateProperty", {
+          id: other.id,
+          config: other.config,
+          exact: true,
+        });
+        changed(ctx, other.workspaceId, other.databaseId, "properties");
+      });
+    }
+  }
+}
+
+// Whoever changes an option may not be allowed to change another collection that names it: that one
+// keeps the old name, and the change is made.
+async function whereAllowed(ctx: MutationContext, write: () => Promise<void>) {
+  try {
+    await (ctx.tx.savepoint ? ctx.tx.savepoint(write) : write());
+  } catch (error) {
+    if (!(error instanceof LydieError) || error.code !== "forbidden") throw error;
+  }
+}
+
+async function rewriteAutomations(
+  ctx: MutationContext,
+  database: Database | null,
+  rewrite: (automation: Automation) => Automation,
+) {
   const automations = database?.config.automations;
   if (!database || !automations?.length) return;
-  const rename = <T>(value: T): T =>
-    (value === from
-      ? to
-      : Array.isArray(value)
-        ? [...new Set(value.map((v: unknown) => (v === from ? to : v)))]
-        : value) as T;
-  const next = automations.map((a) => ({
-    ...a,
-    trigger:
-      a.trigger.type === "valueChanged" && a.trigger.propertyId === p.id && a.trigger.to
-        ? { ...a.trigger, to: { ...a.trigger.to, value: rename(a.trigger.to.value) } }
-        : a.trigger,
-    actions: a.actions.map((action) =>
-      action.type === "setValues" && (!action.on || action.on === "page") && p.id in action.values
-        ? { ...action, values: { ...action.values, [p.id]: rename(action.values[p.id]!) } }
-        : action,
-    ),
-  }));
+  const next = automations.map(rewrite);
   if (JSON.stringify(next) === JSON.stringify(automations)) return;
   await dbs(ctx.tx).update(database.id, {
     config: { ...database.config, automations: next },
@@ -2570,18 +2839,19 @@ async function renameAutomationValues(
   changed(ctx, database.workspaceId, database.id, "database");
 }
 
-// Filters and groups name options as well: the collection's filter and its views keep showing the
-// same pages. Filters of relations in other collections are left alone: changing those needs edit
-// access there, which whoever renames an option here may not have.
-async function renameFilterValues(
+// The collection's filter and its views, after a change to a property or its options. In other
+// collections only the limited choices of a relation follow a renamed option (`replaceInRules`).
+async function rewriteViewSettings(
   ctx: MutationContext,
   p: DatabaseProperty,
-  from: string,
-  to: string,
+  rewrite: {
+    filter: (filter: FilterNode | null) => FilterNode | null;
+    view: (config: ViewConfig) => ViewConfig;
+  },
 ) {
   const store = dbs(ctx.tx);
   const database = await store.get(p.databaseId);
-  const filter = renameOptionInFilter(database?.config.filter ?? null, p.id, from, to);
+  const filter = rewrite.filter(database?.config.filter ?? null);
   if (database && filter !== (database.config.filter ?? null)) {
     await store.update(database.id, { config: { ...database.config, filter }, ...stamp(ctx) });
     ctx.inverse("database.update", {
@@ -2593,7 +2863,7 @@ async function renameFilterValues(
   }
   let views = false;
   for (const v of await store.views(p.databaseId)) {
-    const config = renameOptionInView(v.config, p.id, from, to);
+    const config = rewrite.view(v.config);
     if (config === v.config) continue;
     await store.updateView(v.id, { config, ...stamp(ctx) });
     ctx.inverse("database.updateView", { id: v.id, config: differing(v.config, config) });
@@ -2609,25 +2879,38 @@ async function setOptions(ctx: MutationContext, p: DatabaseProperty, options: Se
   changed(ctx, p.workspaceId, p.databaseId, "options");
 }
 
+const today = (now: Date, timeZone: string | undefined) =>
+  timeZone ? localTime(now.toISOString(), timeZone).slice(0, 10) : localDay(now);
+
 export async function queryView(
   ctx: QueryContext,
   def: DatabaseDefinition,
   config: ViewConfig,
   window: Parameters<typeof runView>[2],
   today: string,
+  timeZone?: string,
 ) {
   const { database } = def;
   const now = ctx.now ? Date.parse(ctx.now) : Date.now();
   const port = dbs(ctx.tx);
   const query = await viewQueryOf(
     def,
-    { config, window, me: userOf(ctx), now: new Date(now).toISOString(), today, aggregates: true },
+    {
+      config,
+      window,
+      me: userOf(ctx),
+      now: new Date(now).toISOString(),
+      today,
+      ...(timeZone ? { timeZone } : {}),
+      aggregates: true,
+    },
     {
       byId: async (ids) =>
         (await Promise.all(ids.map((id) => port.property(id)))).filter(
           (p): p is DatabaseProperty => p !== null && !p.deletedAt,
         ),
       ofDatabases: async (ids) => (await Promise.all(ids.map((id) => port.properties(id)))).flat(),
+      ...(port.people ? { people: (id: string) => port.people!(id) } : {}),
     },
   );
   if (port.query) return port.query(query);

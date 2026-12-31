@@ -9,10 +9,13 @@
 // one operation or one transaction: one undo step.
 import { Portal, useApp, useBackend, useOps, useTab } from "@lydie/plugin-api";
 import {
+  activeSorts,
   allColumns,
+  allPagesView,
   dataWindow,
   EditorPopover,
   FIRST_WINDOW,
+  groupsSpanYears,
   isEditableType,
   isEmptyValue,
   movedColumns,
@@ -44,6 +47,7 @@ import {
   createGeometry,
   createGridStore,
   hitTest,
+  isEditing,
   isRange,
   keyCommand,
   nearestRow,
@@ -61,11 +65,15 @@ import {
 } from "@lydie/plugin-api/grid";
 import type {
   Cell,
+  Edge,
   Geometry,
+  GridMode,
   GridSelection,
+  GridState,
   GridStore,
   Matrix,
   Rect,
+  RowOrder,
   Scroll,
 } from "@lydie/plugin-api/grid";
 import { DotsVerticalRegular, ErrorState } from "@lydie/plugin-api/ui";
@@ -130,7 +138,16 @@ function grabCursor(): () => void {
   };
 }
 
-type PendingEdit = { id: string; selection: GridSelection | null; until: number };
+type DragEnd = {
+  drop: (drag: Extract<GridMode, { kind: "rowDragging" }>, dragged: ViewRow) => void;
+  fill: (source: Rect, target: Rect) => void;
+};
+
+type PendingEdit = { id: string; active: string | null; until: number };
+
+// The active cell by its page, so it is the same one after the rows reorder.
+const activeCell = ({ selection, ends }: GridState): string | null =>
+  selection && JSON.stringify([ends.focus?.id, ends.focus?.group, selection.focus.col]);
 
 const NEW_ROW_WAIT_MS = 3000;
 
@@ -175,6 +192,8 @@ export function TableView({ flow = false }: { flow?: boolean }) {
   const ghostAt = useRef({ x: 0, y: 0 });
   const content = useRef<HTMLDivElement>(null);
   const editorAnchor = useRef<HTMLDivElement>(null);
+  // How a drag ends, over the rows shown then rather than those of the render it started in.
+  const atDragEnd = useRef<DragEnd | null>(null);
   const viewportSize = useRef({ width: 1000, height: 600 });
   // Until when keys that reach the page body are the grid's (see `rescueKey`).
   const rescueUntil = useRef(0);
@@ -193,9 +212,11 @@ export function TableView({ flow = false }: { flow?: boolean }) {
   const [columns, setColumns] = useState(shown);
   if (shown !== columns && !sameColumns(shown, columns)) setColumns(shown);
 
+  const columnIds = columns.map((c) => c.property.id);
+
   const grouped = view.config.groupBy !== null;
   const groupProperty = definition.properties.find((p) => p.id === view.config.groupBy?.propertyId);
-  const manual = view.config.sorts.length === 0;
+  const manual = activeSorts(view.config, definition.properties).length === 0;
 
   // The shape (total and groups) drives the items; it changes only when they do.
   // Until the first result (`pending`) the table draws placeholder rows.
@@ -203,6 +224,10 @@ export function TableView({ flow = false }: { flow?: boolean }) {
   const items = shape.pending
     ? placeholderItems(PLACEHOLDERS)
     : tableItems(shape.total, shape.groups, grouped, view.config.groupBy?.collapsed ?? []);
+  const spansYears = groupsSpanYears(
+    groupProperty,
+    shape.groups.map((g) => g.key),
+  );
   const rowItems: RowItem[] = [];
   items.forEach((item, itemIndex) => {
     if (item.kind === "row")
@@ -248,6 +273,11 @@ export function TableView({ flow = false }: { flow?: boolean }) {
   const rowAtPosition = (position: number): ViewRow | undefined =>
     result.rows[position - result.offset];
   const rowAt = (row: number): ViewRow | undefined => rowAtPosition(rowItems[row]?.position ?? -1);
+  const rowById = (id: string): ViewRow | undefined => result.rows.find((row) => row.id === id);
+  const order: RowOrder = rowItems.map(({ position, group }) => {
+    const row = rowAtPosition(position);
+    return row && { id: row.id, group };
+  });
   // The rows of the page open in the panel (more than one when it shows in several groups).
   const peekedRows: number[] = [];
   if (peekedId !== null) {
@@ -282,10 +312,25 @@ export function TableView({ flow = false }: { flow?: boolean }) {
     return new DOMRect(box.left, top, el.clientWidth, box.top + el.clientHeight - top);
   };
 
+  function refocusGrid() {
+    rescueUntil.current = performance.now() + 250;
+    // Back to the grid, also after the popover's own focus restore (it has no focusable trigger).
+    const refocus = () => grid.current?.focus({ preventScroll: true });
+    refocus();
+    const check = () => {
+      const active = document.activeElement;
+      if (!active || active === document.body) refocus();
+    };
+    requestAnimationFrame(() => requestAnimationFrame(check));
+    setTimeout(check, 60);
+  }
+
   useLayoutEffect(() => {
-    store.setGeometry(geometry, readScroll());
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- readScroll reads refs only
-  }, [store, geometry]);
+    const wasEditing = isEditing(store.getState());
+    store.setLayout(geometry, order, columnIds, readScroll());
+    if (wasEditing && !isEditing(store.getState())) refocusGrid();
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- these read refs only
+  }, [store, geometry, order, columnIds]);
 
   // At most one window update per frame, in the frame's animation callbacks (rendering inside
   // every scroll event measured slower: p95 frame 21 ms against 17 ms).
@@ -460,7 +505,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
       for (let offset = 0; offset < 20_000; offset += 1000) {
         const page = await backend.query("database.view", {
           databaseId: target,
-          view: { config: { filter: null, groupBy: null, subGroupBy: null } },
+          view: allPagesView(),
           window: { offset, limit: 1000 },
         });
         const rows = page.filter((i) => i.kind === "row");
@@ -529,7 +574,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
   // cell selected) or it has not shown in time (hidden by the search or a filter).
   useEffect(() => {
     if (!pendingEdit) return;
-    const moved = !sameSelection(store.getState().selection, pendingEdit.selection);
+    const moved = activeCell(store.getState()) !== pendingEdit.active;
     if (moved || performance.now() > pendingEdit.until) {
       setPendingEdit(null);
       return;
@@ -548,7 +593,8 @@ export function TableView({ flow = false }: { flow?: boolean }) {
   useEffect(() => () => cancelAnimationFrame(editFrame.current), []);
 
   // Delete/Backspace: the range's editable cells (or the active column of every picked page).
-  async function clearRange(selection: GridSelection) {
+  // `read`: the range's rows, when a cut has them: read again, other pages could stand there.
+  async function clearRange(selection: GridSelection, read?: readonly (ViewRow | undefined)[]) {
     const rect = rectOf(selection);
     const unset = columns
       .slice(rect.left, rect.right + 1)
@@ -565,7 +611,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
       );
       return;
     }
-    const rows = await rowsBetween(rect.top, rect.bottom);
+    const rows = read ?? (await rowsBetween(rect.top, rect.bottom));
     const updates = rows.flatMap((row) => (row ? [{ rowId: row.id, unset }] : []));
     if (updates.length)
       await ops.database.setValues({ databaseId, updates }, { label: "Clear cells" });
@@ -639,7 +685,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
     if (definition.properties.some((p) => p.type !== "title")) return false;
     const any = await backend.query("database.view", {
       databaseId,
-      view: { config: { filter: null, groupBy: null, subGroupBy: null } },
+      view: allPagesView(),
       window: { offset: 0, limit: 1 },
     });
     if (any.some((item) => item.kind === "row")) return false;
@@ -731,8 +777,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
   }
 
   async function pickRows(row: number, extend: boolean) {
-    const s = store.getState();
-    const anchor = s.rows.anchor;
+    const anchor = store.getState().rows.anchor?.row ?? null;
     let ids: string[];
     if (extend && anchor !== null) {
       const rows = await rowsBetween(Math.min(anchor, row), Math.max(anchor, row));
@@ -742,13 +787,12 @@ export function TableView({ flow = false }: { flow?: boolean }) {
       ids = r ? [r.id] : [];
     }
     if (ids.length === 0) return;
-    const next = toggledRows(
-      store.getState().rows,
-      ids,
-      extend && anchor !== null ? anchor : row,
-      extend,
-    );
-    store.dispatch({ type: "setRows", ids: next.ids, anchor: next.anchor });
+    store.dispatch({
+      type: "setRows",
+      ids: toggledRows(store.getState().rows.ids, ids, extend),
+      // Extending keeps the anchor, wherever it is by now.
+      ...(extend && anchor !== null ? {} : { anchor: row }),
+    });
   }
 
   const pickAll = async (all: boolean) =>
@@ -793,16 +837,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
   const closeEditor = (reason: EditorCloseReason) => {
     const mode = store.getState().mode;
     store.dispatch({ type: "endEdit" });
-    rescueUntil.current = performance.now() + 250;
-    // Back to the grid, also after the popover's own focus restore (it has no focusable trigger).
-    const refocus = () => grid.current?.focus({ preventScroll: true });
-    refocus();
-    const check = () => {
-      const active = document.activeElement;
-      if (!active || active === document.body) refocus();
-    };
-    requestAnimationFrame(() => requestAnimationFrame(check));
-    setTimeout(check, 60);
+    refocusGrid();
     if (mode.kind === "editing" && (reason === "tab" || reason === "shiftTab"))
       select(tabSelection(single(mode.cell), store.getState().size, reason === "shiftTab"));
   };
@@ -913,25 +948,26 @@ export function TableView({ flow = false }: { flow?: boolean }) {
     const rect = rectOf(selection);
     const loaded: (ViewRow | undefined)[] = [];
     for (let r = rect.top; r <= rect.bottom; r++) loaded.push(rowAt(r));
-    const clear = () => (cut ? clearRange(selection) : undefined);
+    const clear = (rows: readonly (ViewRow | undefined)[]) =>
+      cut ? clearRange(selection, rows) : undefined;
     if (loaded.every(Boolean)) {
       const matrix = matrixOf(rect, loaded);
       event.clipboardData.setData("text/plain", toTsv(matrix));
       event.clipboardData.setData("text/html", toHtmlTable(matrix));
-      void clear()?.catch(failed);
+      void clear(loaded)?.catch(failed);
     } else {
       void rowsBetween(rect.top, rect.bottom)
-        .then((rows) => {
+        .then(async (rows) => {
           const matrix = matrixOf(rect, rows);
-          return navigator.clipboard.write([
+          await navigator.clipboard.write([
             new ClipboardItem({
               "text/plain": new Blob([toTsv(matrix)], { type: "text/plain" }),
               "text/html": new Blob([toHtmlTable(matrix)], { type: "text/html" }),
             }),
           ]);
+          // Not before: the browser can refuse the clipboard, and the cells would be nowhere.
+          return clear(rows);
         })
-        // Not before: the browser can refuse the clipboard, and the cells would be nowhere.
-        .then(clear)
         .catch(failed);
     }
   };
@@ -955,9 +991,11 @@ export function TableView({ flow = false }: { flow?: boolean }) {
   // Embedded in a page (`flow`) the grid's box is the whole table and moves with the page: read
   // where it is now, and nothing of it is scrolled away inside it.
   const hitAt = (clientX: number, clientY: number, box: DOMRect) => {
-    if (!flow) return hitTest(geometry, clientX - box.left, clientY - box.top, readScroll());
+    // The store's: a drag's handlers are from the render it started in.
+    const shown = store.getState().geometry ?? geometry;
+    if (!flow) return hitTest(shown, clientX - box.left, clientY - box.top, readScroll());
     const at = grid.current?.getBoundingClientRect() ?? box;
-    return hitTest(geometry, clientX - at.left, clientY - at.top, { ...readScroll(), top: 0 });
+    return hitTest(shown, clientX - at.left, clientY - at.top, { ...readScroll(), top: 0 });
   };
 
   // Window listeners for one drag; scrolls when the pointer leaves the body.
@@ -1003,7 +1041,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
           ? size.rows - 1
           : hit.item === -1
             ? 0
-            : nearestRow(geometry, hit.item);
+            : nearestRow(store.getState().geometry ?? geometry, hit.item);
     const col = hit.col === -1 ? 0 : hit.col === -2 ? size.cols - 1 : hit.col;
     return { row, col };
   };
@@ -1054,6 +1092,8 @@ export function TableView({ flow = false }: { flow?: boolean }) {
   };
 
   function startRowDrag(row: number) {
+    const dragged = rowAt(row);
+    if (!dragged) return;
     store.dispatch({ type: "startRowDrag", row });
     if (store.getState().mode.kind !== "rowDragging") return;
     const restoreCursor = grabCursor();
@@ -1069,17 +1109,18 @@ export function TableView({ flow = false }: { flow?: boolean }) {
         restoreCursor();
         const mode = store.getState().mode;
         store.dispatch({ type: "endDrag" });
-        if (mode.kind === "rowDragging" && mode.over)
-          void dropRow(mode.row, mode.over.item, mode.over.edge);
+        if (mode.kind === "rowDragging") atDragEnd.current?.drop(mode, dragged);
       },
     );
   }
 
-  async function dropRow(from: number, itemIndex: number, edge: "before" | "after") {
-    const row = rowAt(from);
-    const fromGroup = rowItems[from]?.group ?? null;
-    const over = items[itemIndex];
-    if (!row || !over) return;
+  async function dropRow(
+    row: ViewRow,
+    fromGroup: GroupKey,
+    { item, edge }: { item: number; edge: Edge },
+  ) {
+    const over = items[item];
+    if (!over) return;
     let input: Parameters<typeof ctx.moveRow>[0];
     if (over.kind === "row") {
       const overRow = rowAtPosition(over.position);
@@ -1204,10 +1245,20 @@ export function TableView({ flow = false }: { flow?: boolean }) {
         const mode = store.getState().mode;
         store.dispatch({ type: "endFill" });
         if (mode.kind === "filling" && mode.target)
-          void fill(mode.source, mode.target).catch(failed);
+          atDragEnd.current?.fill(mode.source, mode.target);
       },
     );
   };
+
+  useLayoutEffect(() => {
+    atDragEnd.current = {
+      drop: ({ ref, over }, dragged) => {
+        // Scrolled far, the page is no longer loaded.
+        if (over) void dropRow(rowById(ref.id) ?? dragged, ref.group, over);
+      },
+      fill: (source, target) => void fill(source, target).catch(failed),
+    };
+  });
 
   const onClick = (event: MouseEvent<HTMLDivElement>) => {
     const el = event.target as HTMLElement;
@@ -1263,7 +1314,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
         style={{ width: "var(--table-inset, 0px)" }}
       />
       <PickedBar store={store} onSelectAll={() => void pickAll(true)} />
-      <RowGhost store={store} rowAt={rowAt} at={ghostAt} ghost={ghost} />
+      <RowGhost store={store} rowById={rowById} at={ghostAt} ghost={ghost} />
       {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a grid takes focus to navigate its cells */}
       <div
         ref={grid}
@@ -1325,11 +1376,12 @@ export function TableView({ flow = false }: { flow?: boolean }) {
             manual={manual || grouped}
             peekedId={peekedId}
             groupProperty={groupProperty}
+            spansYears={spansYears}
             onAdd={async (group) => {
               const id = await ctx.createRow(group === undefined ? {} : { group });
               setPendingEdit({
                 id,
-                selection: store.getState().selection,
+                active: activeCell(store.getState()),
                 until: performance.now() + NEW_ROW_WAIT_MS,
               });
             }}
@@ -1358,7 +1410,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
         anchor={editorAnchor}
         height={rowHeight}
         columns={columns}
-        rowAt={rowAt}
+        rowById={rowById}
         onChange={writeValue}
         onClose={closeEditor}
       />
@@ -1377,18 +1429,18 @@ const ghostTransform = (at: { x: number; y: number }) =>
 // scrolled table would clip it. Positioned by the drag itself (`ghost.style.transform`).
 function RowGhost({
   store,
-  rowAt,
+  rowById,
   at,
   ghost,
 }: {
   store: GridStore;
-  rowAt: (row: number) => ViewRow | undefined;
+  rowById: (id: string) => ViewRow | undefined;
   at: RefObject<{ x: number; y: number }>;
   ghost: RefObject<HTMLDivElement | null>;
 }) {
-  const row = useStoreSelector(store, (s) => (s.mode.kind === "rowDragging" ? s.mode.row : -1));
-  if (row < 0) return null;
-  const title = rowAt(row)?.title;
+  const id = useStoreSelector(store, (s) => (s.mode.kind === "rowDragging" ? s.mode.ref.id : null));
+  if (id === null) return null;
+  const title = rowById(id)?.title;
   return (
     <Portal container={document.body}>
       <div
@@ -1450,6 +1502,7 @@ type BodyProps = {
   manual: boolean;
   peekedId: string | null;
   groupProperty: DatabaseProperty | undefined;
+  spansYears: boolean;
   onAdd: (group: GroupKey | undefined) => void;
 };
 
@@ -1468,6 +1521,7 @@ function Body({
   manual,
   peekedId,
   groupProperty,
+  spansYears,
   onAdd,
 }: BodyProps) {
   const viewport = useStoreSelector(store, (s) => s.viewport);
@@ -1489,6 +1543,7 @@ function Body({
           top={top}
           height={geometry.rowHeight}
           groupProperty={groupProperty}
+          spansYears={spansYears}
           onAdd={onAdd}
         />,
       );
@@ -1521,13 +1576,15 @@ function Body({
   return out;
 }
 
+const NOWHERE = { row: null, col: null };
+
 // The one editor, over the active cell while editing (the shared PropertyEditor).
 function CellEditor({
   store,
   anchor,
   height,
   columns,
-  rowAt,
+  rowById,
   onChange,
   onClose,
 }: {
@@ -1535,14 +1592,19 @@ function CellEditor({
   anchor: RefObject<HTMLDivElement | null>;
   height: number;
   columns: readonly Column[];
-  rowAt: (row: number) => ViewRow | undefined;
+  rowById: (id: string) => ViewRow | undefined;
   onChange: (row: ViewRow, property: DatabaseProperty, value: PropertyValue) => void;
   onClose: (reason: EditorCloseReason) => void;
 }) {
   const mode = useStoreSelector(store, (s) => s.mode);
+  const { row: atRow, col: atCol } = mode.kind === "editing" ? mode.cell : NOWHERE;
+  // A popover follows its anchor on a window resize only, not when the anchor's cell moves.
+  useLayoutEffect(() => {
+    if (atRow !== null) window.dispatchEvent(new Event("resize"));
+  }, [atRow, atCol]);
   if (mode.kind !== "editing") return null;
-  const column = columns[mode.cell.col];
-  const row = rowAt(mode.cell.row);
+  const column = columns.find((c) => c.property.id === mode.column);
+  const row = rowById(mode.ref.id);
   if (!column || !row) return null;
   return (
     // Opens over the cell at once and does not lock the page: the view behind still scrolls and
@@ -1556,6 +1618,8 @@ function CellEditor({
       nonModal
     >
       <PropertyEditor
+        // A draft is one page's value of one property.
+        key={`${row.id}:${column.property.id}`}
         property={column.property}
         value={rowValue(column.property, row)}
         related={relatedRows(column.property, row)}

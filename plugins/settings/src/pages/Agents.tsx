@@ -92,12 +92,13 @@ function LocalMcp({ mcp }: { mcp: NonNullable<VaultApi["mcp"]> }) {
 
 const EXPIRY = { never: null, d30: 30, d90: 90, d365: 365 } as const;
 
-// What a token may do. "inbox": only add to the inbox (inbox.capture), for a web clipper or an
-// automation: it cannot read or change anything else.
+// What a token may do. "inbox": only add to the inbox and to collections set to take clips
+// (inbox.capture), for a web clipper or an automation. It reads those collections' names and
+// nothing else.
 const ACCESS = {
   write: { scopes: ["docs:read", "docs:write"], label: "Read and write" },
   read: { scopes: ["docs:read"], label: "Read only" },
-  inbox: { scopes: ["inbox:write"], label: "Add to the inbox only" },
+  inbox: { scopes: ["inbox:write"], label: "Add to the inbox and clip collections" },
 } as const;
 
 function accessLabel(scopes: readonly string[]): string {
@@ -109,7 +110,7 @@ function accessLabel(scopes: readonly string[]): string {
 function lostAccess(scopes: readonly string[]): string {
   if (scopes.includes("docs:write")) return "It can no longer read or change your pages.";
   if (scopes.includes("docs:read")) return "It can no longer read your pages.";
-  return "It can no longer add to your inbox.";
+  return "It can no longer add to your inbox or to collections that take clips.";
 }
 
 // Personal API tokens for the open hosted workspace: the secret is shown once, at creation.

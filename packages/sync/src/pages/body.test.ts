@@ -205,3 +205,42 @@ test("a view whose engine changed the page by reading it is never written from, 
     expect(kept.getXmlFragment("other").toString()).toBe("");
   }
 });
+
+test("a page made here with text takes no view until the server has given that text, and then all of it", async () => {
+  const server = await startTestCollabServer();
+  cleanups.push(() => server.stop());
+  const { store } = await openTestStore();
+  cleanups.push(() => closeTestStores());
+  const id = crypto.randomUUID();
+  await store.db.execute(
+    "INSERT INTO documents (id, workspace_id, title) VALUES (?, 'w1', 'Imported')",
+    [id],
+  );
+  await store.ports.db.write((tx) =>
+    tx.bodies.put(id, "w1", { markdown: "Buy seeds", version: "v1" }, "2026-12-30T12:00:00.000Z"),
+  );
+  let connect = () => {};
+  const gate = new Promise<void>((resolve) => (connect = resolve));
+  const collab = createCollab({
+    persistence: store.yjs,
+    token: () => tokenFor(server.url),
+    gate: () => gate,
+  });
+  cleanups.push(() => collab.close());
+  const user = { name: "Maya", color: "#0090ff" };
+  const body = openHostedBody({ documentId: id, collab, store, user });
+  cleanups.push(() => body.close());
+  await waitFor(() => body.status.get().kind === "unsent", { what: "what is up with it" });
+  expect(() => body.attach(eagerReplica().replica)).toThrow("cannot be opened now (unsent)");
+  expect(await store.yjs.dirty()).toEqual([]);
+
+  const written = new Y.Doc();
+  written.getXmlFragment("default").insert(0, [paragraph("Buy seeds")]);
+  server.stored.set(id, Y.encodeStateAsUpdate(written));
+  connect();
+  await waitFor(() => body.status.get().kind === "ready", { what: "the text" });
+  const { replica, opened } = eagerReplica();
+  body.attach(replica);
+  await waitFor(() => opened.length > 0, { what: "the view" });
+  expect(opened).toEqual([["Buy seeds"]]);
+});

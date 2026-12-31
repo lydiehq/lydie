@@ -30,14 +30,12 @@ protocol ScreenSource: AnyObject {
     func shown(page: String?)
     // A page's text, for as long as it is held; none in a recording.
     func openText(_ page: String) -> PageText.Open?
-    func image(page: String, src: String) async -> ImageAddress
 }
 extension ScreenSource {
     var isRecording: Bool { false }
     func opened(_: String, settle _: @escaping () async -> Void) {}
     func shown(page _: String?) {}
     func openText(_: String) -> PageText.Open? { nil }
-    func image(page _: String, src _: String) async -> ImageAddress { .later }
 }
 struct Connection {
     let send: @Sendable (String) -> Void

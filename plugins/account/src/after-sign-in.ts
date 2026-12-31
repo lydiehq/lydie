@@ -78,6 +78,8 @@ function defaultCloud(
 
 export type ContinueOptions = {
   then: "handoff" | null;
+  // The page the person was at, or came for: opened in the workspace the window goes to.
+  at?: string | null;
   how: "sign-in" | "sign-up" | "start";
   // How long a question the device asks itself (pages changed here, the dry run) may take before
   // it is answered "unknown". Tests shorten it.
@@ -205,14 +207,16 @@ async function decideAndDo(
       move: next.into
         ? { workspaceId: next.into.id, workspaceName: next.into.name }
         : { workspaceId: null, workspaceName: here?.name || local?.name || DEFAULT_NAME },
+      ...(options.at ? { at: options.at } : {}),
     } satisfies HandoffProps);
   } else if (options.how === "start") {
     // Nothing to carry out: the window stays as it opened.
   } else if (next.kind === "open") {
-    await api.openScope({ kind: "hosted", workspaceId: next.workspaceId });
+    await api.openScope({ kind: "hosted", workspaceId: next.workspaceId }, options.at);
   } else if (next.kind === "ask") {
     app.overlays.open("account.handoff", {
       ask: { workspaceId: next.cloud.id, workspaceName: next.cloud.name, count: next.count },
+      ...(options.at ? { at: options.at } : {}),
     } satisfies HandoffProps);
   } else if (next.kind === "handoff") {
     app.overlays.open("account.handoff");

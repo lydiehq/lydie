@@ -187,7 +187,7 @@ belowBase(base, pathname)
   Typing: up to 4 commands whose title contains the query lead without a heading (group as a
   breadcrumb), then full-text document hits (`doc.search`, 8), then the other matches by group. A
   document opens like the quick switcher (Mod+Enter: new tab). A command with `choices` ("Set
-  page icon", "Set page cover") opens a page of them in the same dialog, the command as its pill
+  page icon") opens a page of them in the same dialog, the command as its pill
   in place of the document's; Escape, Backspace in the empty search or the pill's button go back,
   and the chosen id runs the command as `args` (`useChoices`, `nestedId` in `CommandPalette`).
   A command's `keywords` find it as its title does, ranked a little lower (`keywordScore`).
@@ -281,20 +281,13 @@ belowBase(base, pathname)
   `apps/web/public/favicon.svg`: change both.
 
 - **Shell layout** (as in v1): the sidebar flush on the window background; per tab group a row of
-  tabs on the background over a card (`tab-group-card`); the right panel as a card of its own
-  with its panel tabs in the same row. As in Dia, the active tab is cut from its card
+  tabs on the background over a card (`tab-group-card`); the right panel flush on the
+  background like the sidebar, its panel tabs in the same row and every panel's text on one edge,
+  12 px in, under the tab labels (rows run the panel's width). As in Dia, the active tab is cut from its card
   (`ActiveTabShape`: the card's colour and hairline run up around it, and its feet curve out into
   the card's top edge; the tab list runs 2px into the card to cover its hairline and, in dark
   mode, the inset highlight under it; its top edge catches the light, `--depth-shine`, fading
-  into the hairline down its sides, in dark mode only); a view can tint it (`useSetTabTint`, kept in
-  `host.tabTints`, not saved): the shape takes the colour in place of the card's and the tab's ink
-  turns white or black by the tint's tone (`TINT_INK`); a gradient (`fill`) covers the whole
-  shape, feet included (`TabGradient`: one element masked to the tab's outline), as the view's
-  top mirrored in the tab's bottom edge, so the two meet on the same row, laid out against the
-  card (measured again when the card resizes or the row moves); as it leaves the view's top its
-  end comes down through the tab, and the tint's ink goes once that passes the label's middle
-  (`TAB_LABEL_RISE`); a tint without either (an image
-  cover, which its feet would lie over) has it stop on the card's edge, without feet; a first tab on
+  into the hairline down its sides, in dark mode only); a first tab on
   the card's left edge (a group other than the top-left one) has no left foot and squares the
   card's corner instead. Split gutters are `ResizeHandle`s between cards. Cards (and
   the status banner under them) are `surface-depth` from `@lydie/ui`. The sidebar's toggle
@@ -307,7 +300,8 @@ belowBase(base, pathname)
   holds the window buttons above the workspace row; otherwise (web, native frame, full screen) the workspace
   row is level with the tab row. Search (the command palette) and New document are rows in the
   sidebar (`ActionRow` in `Sidebar.tsx`) with their shortcuts at the end, grouped under a leading
-  section that is itself a row (Home). While any command has `newMenu`, hovering "New document"
+  section that is itself a row (Home) and the plugins' `navigation` entries (`NavigationRow`, by
+  `order`, between Home and Search). While any command has `newMenu`, hovering "New document"
   shows a menu button in the shortcut's place (`NewRow`; always there on touch): Document, then
   those commands by their `newMenu` name (Collection).
   With the sidebar
@@ -330,7 +324,7 @@ belowBase(base, pathname)
   sits in a bottom corner takes the radius concentric with the window's (`--window-corner`, the
   window's less the 6 px gap, set on the shell): the layout's bottom-left and bottom-right cards
   (`corners()`; `--corner-bl` while the sidebar is closed, `--corner-br` while the right panel
-  is), the right panel's card, or the banner when one shows under them. Unset elsewhere, so
+  is), or the banner when one shows under them. Unset elsewhere, so
   every corner falls back to `rounded-lg`.
 - **What follows the sidebar's edge** (`followSidebar` in `LydieApp.tsx`, `useElasticPanel`'s
   `onWidth`): closed, the sidebar leaves a 6 px gap left of the content and, with a drawn title
@@ -413,8 +407,8 @@ belowBase(base, pathname)
   place of the app. Test: `file-drop-guard.test.ts`.
 - **Workspace menu**: the sidebar's workspace button opens a popover of `workspaceMenu`
   contributions (`shell/WorkspaceMenu.tsx`); without any it runs `core.openSettings`, which opens
-  the settings plugin's overlay. Under the workspace's name the button says where the notes are
-  kept (`shell/workspace-place.ts`: "Lydie Cloud", "On this Mac" / "On this computer" for a
+  the settings plugin's overlay. The button is one line, the picture at 20 px and the name; its
+  tooltip and accessible name say where the notes are kept (`shell/workspace-place.ts`: "Lydie Cloud", "On this Mac" / "On this computer" for a
   folder, "In this browser"). Nothing is said in a window that keeps nothing (the try-out, no OPFS).
 
 ## Tests

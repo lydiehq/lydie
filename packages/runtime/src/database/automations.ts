@@ -33,8 +33,8 @@ import type {
 
 import type { DbRead } from "../ports.ts";
 import { resolver } from "./refs.ts";
-import { matchCondition } from "./view.ts";
-import type { ViewContext } from "./view.ts";
+import { cellValue, matchCondition } from "./view.ts";
+import type { RowDoc, ViewContext } from "./view.ts";
 
 // How many automations deep a chain may go: a change an automation makes may set off others, and
 // theirs others, up to this; past it the chain stops (recorded on the operation, not thrown).
@@ -215,10 +215,15 @@ export async function resolveActions(
   return out;
 }
 
-function resolveTrigger(trigger: AutomationTrigger, properties: readonly Prop[]) {
+function resolveTrigger(
+  { trigger, enabled }: AutomationInput,
+  properties: readonly Prop[],
+): AutomationTrigger {
   if (trigger.type === "pageAdded") return trigger;
   const p = propertyFinder(properties)(trigger.propertyId);
   if (typeof p === "string") return { ...trigger, propertyId: p };
+  // One that is off may wait for what its property can no longer be (its type changed).
+  if (enabled === false) return { ...trigger, propertyId: p.id };
   if (!isStoredType(p.type))
     fail(`${p.name} (${p.type}) is computed: it does not change by itself`);
   if (trigger.to && !operatorsFor(p.type).includes(trigger.to.op)) {
@@ -244,7 +249,7 @@ export async function resolveAutomations(
         id: a.id,
         name: a.name,
         enabled: a.enabled ?? true,
-        trigger: resolveTrigger(a.trigger, properties),
+        trigger: resolveTrigger(a, properties),
         actions: await resolveActions(a.actions, properties, load),
       });
     } catch (error) {
@@ -275,7 +280,7 @@ export function triggers(
     return false;
   }
   if (!trigger.to) return true;
-  const row = {
+  const row: RowDoc = {
     id: change.rowId,
     title: "",
     sortKey: "",
@@ -283,10 +288,12 @@ export function triggers(
     createdAt: "",
     updatedAt: "",
   };
+  // Every linked page counts as live here: a change is matched by what it stored.
+  const links = p.type === "relation" ? cellValue(row, p) : null;
   return matchCondition(row, p, trigger.to.op, trigger.to.value, {
     ...ctx,
     properties,
-    related: new Map(),
+    related: new Map(Array.isArray(links) ? links.map((id: string) => [id, row]) : []),
     targets: new Map(),
   });
 }

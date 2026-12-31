@@ -3,6 +3,9 @@
 import { ownValue, refOf } from "@lydie/contract";
 import type { Expr, PropertyRef } from "@lydie/contract";
 
+import { compareKeys } from "./order.ts";
+import type { Key } from "./order.ts";
+
 export class DateValue {
   constructor(
     readonly ms: number,
@@ -165,13 +168,18 @@ export function equals(a: Value, b: Value): boolean {
   return a === b;
 }
 
-export function compare(a: Value, b: Value): number {
-  if (a instanceof DateValue && b instanceof DateValue) return a.ms - b.ms;
-  if (typeof a === "number" && typeof b === "number") return a - b;
-  const x = toText(a);
-  const y = toText(b);
-  return x < y ? -1 : x > y ? 1 : 0;
+// What a value is ordered by: a boolean as 1 or 0, a list by its items, a page by its title, a date
+// among text as it is written.
+export function keyOf(v: Value): Key {
+  if (typeof v === "number" && !Number.isNaN(v)) return v;
+  if (typeof v === "boolean") return v ? 1 : 0;
+  if (Array.isArray(v)) return v.map(keyOf);
+  // The same moment has one key, with or without a time of day.
+  if (v instanceof DateValue) return new DateValue(v.ms, v.ms % 86_400_000 !== 0).toString();
+  return Number.isNaN(v) ? "" : toText(v);
 }
+
+export const compare = (a: Value, b: Value): number => compareKeys(keyOf(a), keyOf(b));
 
 export function toText(v: Value): string {
   if (v === null) return "";
@@ -593,7 +601,10 @@ function method(t: Value, name: string, a: Value[], scope: Scope): Value {
           a[1] === undefined ? undefined : asNumber(a[1]),
         );
       case "sort":
-        return [...t].sort(compare);
+        return t
+          .map((v) => ({ v, key: keyOf(v) }))
+          .sort((x, y) => compareKeys(x.key, y.key))
+          .map((x) => x.v);
       case "unique":
         return t.filter((x, i) => t.findIndex((y) => equals(x, y)) === i);
       case "flat":

@@ -1,6 +1,7 @@
 // Walks a vault folder (or part of it) and lists its documents: Markdown files and folders.
 import type { VaultFiles, VaultStat } from "./files.ts";
 import { baseName, filePath, isHiddenName, joinKey, MD, TEMP_MARKER } from "./paths.ts";
+import { mapLimit } from "./queue.ts";
 
 export type DiskEntry = {
   key: string;
@@ -19,6 +20,8 @@ export type ScanOptions = {
   cleanTemp?: boolean;
   // Receives the names of the `.base` files at the top of the vault, which no folder carries.
   rootBases?: string[];
+  // Receives the folders listed, with their mtime before that (see `unchanged`).
+  dirs?: Map<string, number>;
 };
 
 // Lists the documents at and under `start` ("" for the whole vault). `start` itself is included
@@ -40,6 +43,7 @@ export async function scan(
   };
 
   async function walk(dirKey: string): Promise<void> {
+    if (options.dirs) options.dirs.set(dirKey, (await files.stat(dirKey))?.mtime ?? -1);
     const dirents = await files.list(dirKey);
     if (!dirents) return;
     // Leftovers of interrupted atomic writes (not recursive: the walk visits every folder).
@@ -91,6 +95,18 @@ export async function scan(
     }
   }
   return out;
+}
+
+// Whether nothing was added to, moved between or taken from the folders of a scan since it listed
+// them. Always true where folders have no mtime.
+export async function unchanged(
+  files: VaultFiles,
+  dirs: ReadonlyMap<string, number>,
+): Promise<boolean> {
+  const same = await mapLimit([...dirs], 32, async ([dir, mtime]) => {
+    return ((await files.stat(dir))?.mtime ?? -1) === mtime;
+  });
+  return !same.includes(false);
 }
 
 function fileOf(info: VaultStat): NonNullable<DiskEntry["file"]> {

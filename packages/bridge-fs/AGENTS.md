@@ -185,6 +185,14 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
   to the attachments folder (`workspace.json` `attachmentsFolder`, else Obsidian's
   `attachmentFolderPath`, else `attachments/`) under the file name. Bytes with the same SHA-256 are
   stored once. `.lydie/attachments.json` holds the rows. Purge deletes the file when no row uses it.
+- **The vault's own files** (`vault-files.ts`): every image, PDF, recording and document of a known type
+  outside hidden folders and `exclude` has an attachment row too (a derived id, no page, up to
+  512 MB). `.lydie/attachments.json` gets no record until someone changes one, so opening a vault
+  writes nothing. They are found after the index (awaited unless `indexInBackground`) and after
+  watcher batches that name anything but notes; an unchanged file (size, mtime) is not read
+  again. A row is called by its path where another file has its name. Exports leave them where they
+  are (`Blob.folder`). A relation or files property that links one keeps the link as text: its id
+  follows its path. Tests: `vault-files.test.ts`.
 - **`.lydie/`**: `workspace.json` (version, workspaceId; written on first open), `ids.json`,
   `order.json`, `trash.json`, `attachments.json`, `staging/`. All small and vault-relative.
 - **Writes** are atomic (hidden temp file + fsync + rename); leftovers of a crash are deleted on open.
@@ -313,8 +321,8 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
   One half of a move can be reported long before the other, and a scan lists folders one after
   another, so a file moved meanwhile can be found nowhere or twice. A document is purged, or a file
   that matches one becomes a new document, only after a scan of the whole folder that began when the
-  old place was already empty (`mayHaveMoved`; the index does the same). An ordinary delete takes
-  that one scan. A note edited and moved before the bridge saw either, with no `id:` in its file,
+  old place was already empty (`mayHaveMoved`; the index does the same), and during which no folder
+  changed (its mtime): else it scans again, ten times at most. An ordinary delete takes one scan. A note edited and moved before the bridge saw either, with no `id:` in its file,
   is recognised by its file id (`VaultStat.id`, kept in `file_index.hash` after the content hash)
   where the port has one and the file was edited in place; otherwise it is a new document.
 - **Operations → files**: the runtime's events port. For each touched document the bridge makes the
@@ -340,7 +348,12 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
   so the folder wins. A document whose file could not be written (the write failed) stays
   pending (`unwritten`) and is written again with the next write batch. A `.base` file that did
   not change since it was last read or written never replaces a definition that did
-  (`agreedBases`).
+  (`agreedBases`). When both changed, they are merged three ways from what they last agreed
+  (`merge-definition.ts`): by property and view id, the file's value where both changed one
+  setting. A .base file that is not valid YAML changes nothing.
+- **Writes no operation asked for** (rows after a two-way relation or a move, `Placed.tidies`) never
+  make a file that is gone: another program deleted or moved it since the batch read it. They wait
+  for the flush after the rescan that sees it (`missing`).
 - **Own writes** are recognised by hash (the index is updated before the watcher reports them).
 - **Writing over an external change** the bridge has not processed yet: three-way merge with the last
   agreed text (`merge3`); a true conflict keeps the disk version in the file, writes the other one to
@@ -462,7 +475,7 @@ watcher) and checks that every edit is on disk and that database and folder agre
 ## Known limits
 
 - Frontmatter links and relation values are indexed as links with `sourceProperty` (LYD-201;
-  `INDEX_VERSION` "b3"). A relation keeps its target while that document is in the trash.
+  `INDEX_VERSION` "b4"). A relation keeps its target while that document is in the trash.
 - Rows in the trash are not relinked when their targets move; restoring one writes its values
   again. A rebuild (database deleted) can only read relation paths as the files have them.
 - A trashed database comes back from a rebuild as a database (`indexTrashedDatabases`, LYD-214).

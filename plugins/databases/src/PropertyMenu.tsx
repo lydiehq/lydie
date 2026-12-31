@@ -13,16 +13,16 @@ import {
   ADDABLE_TYPES,
   addCondition,
   allColumns,
+  canGroupBy,
   countConditions,
-  defaultCondition,
   formatsNumbers,
   fromRoot,
-  groupable,
   isStoredType,
   numberConfig,
   OptionList,
   parseExpression,
   ROLLUP_FUNCTIONS,
+  sortable,
   toRoot,
   TYPE_LABELS,
   TypeIcon,
@@ -50,7 +50,7 @@ import {
 import { useRef, useState } from "react";
 
 import { useViewContext } from "./context.tsx";
-import { FilterEditor } from "./FilterBuilder.tsx";
+import { conditionOn, FilterEditor } from "./FilterBuilder.tsx";
 import {
   insertItem,
   referenceItems,
@@ -181,38 +181,42 @@ export function PropertyMenu({
         </PanelSection>
       )}
       <PanelSection>
-        <MenuButtonItem
-          onPress={() => {
-            close();
-            updateView(
-              {
-                sorts: [
-                  { propertyId: property.id, direction: "asc" },
-                  ...view.config.sorts.filter((s) => s.propertyId !== property.id),
-                ],
-              },
-              { label: "Sort" },
-            );
-          }}
-        >
-          ↑ Sort ascending
-        </MenuButtonItem>
-        <MenuButtonItem
-          onPress={() => {
-            close();
-            updateView(
-              {
-                sorts: [
-                  { propertyId: property.id, direction: "desc" },
-                  ...view.config.sorts.filter((s) => s.propertyId !== property.id),
-                ],
-              },
-              { label: "Sort" },
-            );
-          }}
-        >
-          ↓ Sort descending
-        </MenuButtonItem>
+        {sortable(property.type) && (
+          <>
+            <MenuButtonItem
+              onPress={() => {
+                close();
+                updateView(
+                  {
+                    sorts: [
+                      { propertyId: property.id, direction: "asc" },
+                      ...view.config.sorts.filter((s) => s.propertyId !== property.id),
+                    ],
+                  },
+                  { label: "Sort" },
+                );
+              }}
+            >
+              ↑ Sort ascending
+            </MenuButtonItem>
+            <MenuButtonItem
+              onPress={() => {
+                close();
+                updateView(
+                  {
+                    sorts: [
+                      { propertyId: property.id, direction: "desc" },
+                      ...view.config.sorts.filter((s) => s.propertyId !== property.id),
+                    ],
+                  },
+                  { label: "Sort" },
+                );
+              }}
+            >
+              ↓ Sort descending
+            </MenuButtonItem>
+          </>
+        )}
         {view.config.sorts.some((s) => s.propertyId === property.id) && (
           <MenuButtonItem
             onPress={() => {
@@ -232,7 +236,11 @@ export function PropertyMenu({
             updateView(
               {
                 filter: fromRoot(
-                  addCondition(toRoot(view.config.filter), [], defaultCondition(property)),
+                  addCondition(
+                    toRoot(view.config.filter),
+                    [],
+                    conditionOn(property, definition.properties),
+                  ),
                 ),
               },
               { label: "Add filter" },
@@ -254,7 +262,7 @@ export function PropertyMenu({
             Add automation when this changes
           </MenuButtonItem>
         )}
-        {!isTitle && groupable(property.type) && (
+        {canGroupBy(property) && (
           <MenuButtonItem
             onPress={() => {
               close();
@@ -615,7 +623,6 @@ function ChoiceFilter({
                 properties={target.properties}
                 filter={filter}
                 onChange={onChange}
-                className="w-[640px] max-w-[90vw] p-3"
                 empty="No rules yet: every page is offered."
               />
             </div>

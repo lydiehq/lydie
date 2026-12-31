@@ -1,13 +1,15 @@
 // Plume's JavaScript engine as a copy of its own, on the edited copies of ProseMirror `modules.ts`
 // makes: with a clock of the case's own and, for planted bugs, edits to its source.
 import { cpSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 import { edited } from "./edits";
 import { copyModules } from "./modules";
 import type { Edit } from "./modules";
+import { packageDir } from "./package-dir";
 import { copyShared } from "./shared-modules";
 import type { SharedEdits, SharedModules } from "./shared-modules";
+import { remove } from "./temporary";
 
 export const packages = join(import.meta.dir, "../..");
 
@@ -25,11 +27,8 @@ export type Plume = {
   shared?: SharedModules;
 };
 
-const root = (specifier: string) => {
-  let dir = dirname(Bun.fileURLToPath(import.meta.resolve(specifier)));
-  while (!dir.endsWith(`node_modules/${specifier}`)) dir = dirname(dir);
-  return dir;
-};
+const root = (specifier: string) =>
+  packageDir(Bun.fileURLToPath(import.meta.resolve(specifier)), specifier);
 
 let taken: string | undefined;
 
@@ -66,7 +65,8 @@ export async function loadPlume(
       `export * from ${JSON.stringify(join(dir, `${name}.mjs`))};`,
     );
   }
-  symlinkSync(root("zod"), join(modules, "zod"));
+  // On Windows anyone may make a junction; a link takes rights.
+  symlinkSync(root("zod"), join(modules, "zod"), "junction");
   const source = join(dir, "src");
   cpSync(ownSource(), source, { recursive: true });
   for (const edit of edits) {
@@ -74,7 +74,7 @@ export async function loadPlume(
     writeFileSync(path, edited(readFileSync(path, "utf8"), edit, edit.file));
   }
   const load = async (path: string): Promise<unknown> => await import(join(dir, path));
-  return {
+  const loaded: Plume = {
     engine: (await load("src/index.ts")) as Plume["engine"],
     definition: (await load("src/definition/schema.ts")) as Plume["definition"],
     build: (await load("src/definition/build.ts")) as Plume["build"],
@@ -84,6 +84,9 @@ export async function loadPlume(
     state: (await load("state.mjs")) as Plume["state"],
     ...(sharing ? { shared: await copyShared(dir, sharing) } : {}),
   };
+  // As in `loadModules`.
+  remove(dir);
+  return loaded;
 }
 
 const { PLUME_SOURCE } = process.env;

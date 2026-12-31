@@ -727,6 +727,28 @@ export function regressions(s: SeedIds): Regression[] {
       ],
     },
     {
+      name: "undo: settings with an automation whose action no longer fits",
+      about:
+        "An automation sets a date on a property that has become a number. Taking the automations " +
+        "away can still be undone: they come back as they were, without being checked again.",
+      steps: [
+        run("database.update", {
+          id: s.db,
+          automations: [
+            {
+              id: NEW(1),
+              name: "Rule",
+              trigger: { type: "pageAdded" },
+              actions: [{ type: "setValues", values: { [s.due]: "2027-03-01" } }],
+            },
+          ],
+        }),
+        run("database.changePropertyType", { id: s.due, type: "number" }),
+        run("database.update", { id: s.db, automations: null }),
+        undo({ like: 1 }),
+      ],
+    },
+    {
       name: "undo: a type change that gave the property another key",
       about: "Undoing it brings the type and the key back together.",
       steps: [
@@ -1104,6 +1126,19 @@ export function regressions(s: SeedIds): Regression[] {
             view: { config: { groupBy: { propertyId: s.active } } },
           },
           { output: { groups: [{ key: null, count: 2 }] } },
+        ),
+        run("database.changePropertyType", { id: s.labels, type: "date", convert: false }),
+        run("doc.setProperties", { id: s.plain, set: { Labels: "2027-02-31" } }),
+        ...["day", "week", "month", "year"].map((dateBucket) =>
+          run(
+            "database.query",
+            {
+              databaseId: s.db,
+              today: "2027-01-05",
+              view: { config: { groupBy: { propertyId: s.labels, dateBucket } } },
+            },
+            { output: { groups: [{ key: null }] } },
+          ),
         ),
       ],
     },

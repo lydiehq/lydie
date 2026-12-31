@@ -77,7 +77,12 @@ function useTreeModel(props: DocumentTreeProps): TreeModel {
       // its pages show. Before sync brings it, the id just watches an empty level.
       app.storage.get<string[]>(key) ?? [gettingStartedId(workspaceId)],
       (ids) => app.storage.set(key, ids),
-      { ...(props.space ? { space: props.space } : {}), rootFilter: props.filterRoot ?? null },
+      {
+        ...(props.space ? { space: props.space } : {}),
+        rootFilter: props.filterRoot ?? null,
+        pluginOn: (id) =>
+          app.plugins?.list().some((p) => p.id === id && p.enabled && !p.error) ?? false,
+      },
     ),
   );
   useLayoutEffect(() => model.setRootFilter(props.filterRoot ?? null), [model, props.filterRoot]);

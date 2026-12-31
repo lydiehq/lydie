@@ -4,25 +4,19 @@
 // would close Settings.
 import { plural, useApp } from "@lydie/plugin-api";
 import type { ImporterDef } from "@lydie/plugin-api";
-import { runImport, skipUnattachable } from "@lydie/plugin-api/import";
-import type {
-  ImportPlan,
-  ImportProgress,
-  ImportResult,
-  ImportRunProgress,
-  ImportWarning,
-} from "@lydie/plugin-api/import";
+import { skipUnattachable } from "@lydie/plugin-api/import";
+import type { ImportPlan, ImportProgress, ImportWarning } from "@lydie/plugin-api/import";
 import { Button, Dialog, DropZone, Heading, Modal, ProgressBar } from "@lydie/plugin-api/ui";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
+import { importRuns } from "./import-run.ts";
+import type { ImportRun } from "./import-run.ts";
 import { describePlan, phaseLabel } from "./import-summary.ts";
 
 type Step =
   | { kind: "pick" }
   | { kind: "reading"; progress: ImportProgress | null }
-  | { kind: "review"; plan: ImportPlan }
-  | { kind: "running"; plan: ImportPlan; progress: ImportRunProgress | null }
-  | { kind: "done"; result: ImportResult };
+  | { kind: "review"; plan: ImportPlan };
 
 function pickFiles(accept: readonly string[]): Promise<File[]> {
   return new Promise((resolve) => {
@@ -66,12 +60,18 @@ function Warnings({ warnings }: { warnings: readonly ImportWarning[] }) {
 
 export function ImportDialog({ importer, close }: { importer: ImporterDef; close: () => void }) {
   const app = useApp();
-  const [step, setStep] = useState<Step>({ kind: "pick" });
+  const [picked, setStep] = useState<Step>({ kind: "pick" });
+  // One that was left running, or ended while this was closed, comes first, from any source.
+  const run = useSyncExternalStore(importRuns.subscribe, importRuns.get);
+  const step: Step | Extract<ImportRun, { kind: "running" | "done" }> =
+    run.kind === "none" ? picked : run.kind === "failed" ? { kind: "review", plan: run.plan } : run;
   const [error, setError] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
-  // Nothing keeps writing once the dialog is gone.
+  // Reading ends with the dialog; an import that writes goes on (`importRuns`).
   useEffect(() => () => abort.current?.abort(), []);
-  const busy = step.kind === "reading" || step.kind === "running";
+  const busy = step.kind === "reading";
+  const from = run.kind === "none" ? importer.name : run.from;
+  const shownError = run.kind === "failed" ? `The import stopped: ${run.message}` : error;
   const synced = app.workspace.mode === "synced";
 
   const read = async (files: readonly File[]) => {
@@ -106,32 +106,18 @@ export function ImportDialog({ importer, close }: { importer: ImporterDef; close
     }
   };
 
-  const run = async (plan: ImportPlan) => {
+  const start = (plan: ImportPlan) => {
     setError(null);
-    const controller = new AbortController();
-    abort.current = controller;
-    setStep({ kind: "running", plan, progress: null });
-    try {
-      const result = await runImport(app, plan, {
-        signal: controller.signal,
-        onProgress: (progress) =>
-          setStep((current) =>
-            current.kind === "running" && current.plan === plan && !controller.signal.aborted
-              ? { kind: "running", plan, progress }
-              : current,
-          ),
-      });
-      setStep({ kind: "done", result });
-    } catch (e) {
-      setStep({ kind: "review", plan });
-      setError(
-        `The import stopped: ${e instanceof Error ? e.message : String(e)}. What was imported so far is in the sidebar.`,
-      );
-    }
+    setStep({ kind: "review", plan });
+    void importRuns.start(app, from, plan);
+  };
+  const leave = () => {
+    importRuns.clear();
+    close();
   };
 
   const open = (id: string) => {
-    close();
+    leave();
     app.overlays.close("settings");
     app.openDoc(id);
   };
@@ -141,12 +127,12 @@ export function ImportDialog({ importer, close }: { importer: ImporterDef; close
       isOpen
       isDismissable={!busy}
       isKeyboardDismissDisabled={busy}
-      onOpenChange={(isOpen) => !isOpen && !busy && close()}
+      onOpenChange={(isOpen) => !isOpen && !busy && leave()}
       size="md"
     >
-      <Dialog aria-label={`Import from ${importer.name}`} className="flex flex-col gap-3 p-5">
+      <Dialog aria-label={`Import from ${from}`} className="flex flex-col gap-3 p-5">
         <Heading slot="title" className="text-base font-medium text-gray-900">
-          Import from {importer.name}
+          Import from {from}
         </Heading>
 
         {step.kind === "pick" && (
@@ -203,7 +189,9 @@ export function ImportDialog({ importer, close }: { importer: ImporterDef; close
               value={step.progress?.done ?? 0}
               maxValue={Math.max(1, step.progress?.total ?? 1)}
             />
-            <p className="text-xs text-gray-500">Keep this window open until it is done.</p>
+            <p className="text-xs text-gray-500">
+              You can close this and keep working. Keep Lydie open until it is done.
+            </p>
           </div>
         )}
 
@@ -226,9 +214,9 @@ export function ImportDialog({ importer, close }: { importer: ImporterDef; close
           </div>
         )}
 
-        {error && (
+        {shownError && (
           <p role="alert" className="text-sm text-red-600">
-            {error}
+            {shownError}
           </p>
         )}
 
@@ -237,9 +225,18 @@ export function ImportDialog({ importer, close }: { importer: ImporterDef; close
             <Button variant="secondary" size="sm" onPress={() => abort.current?.abort()}>
               Stop
             </Button>
+          ) : step.kind === "running" ? (
+            <>
+              <Button variant="secondary" size="sm" onPress={importRuns.stop}>
+                Stop
+              </Button>
+              <Button size="sm" onPress={leave}>
+                Continue in the background
+              </Button>
+            </>
           ) : step.kind === "done" ? (
             <>
-              <Button variant="secondary" size="sm" onPress={close}>
+              <Button variant="secondary" size="sm" onPress={leave}>
                 Close
               </Button>
               <Button size="sm" onPress={() => open(step.result.rootId)}>
@@ -248,15 +245,22 @@ export function ImportDialog({ importer, close }: { importer: ImporterDef; close
             </>
           ) : (
             <>
-              <Button variant="secondary" size="sm" onPress={close}>
+              <Button variant="secondary" size="sm" onPress={leave}>
                 Cancel
               </Button>
               {step.kind === "review" && (
                 <>
-                  <Button variant="secondary" size="sm" onPress={() => setStep({ kind: "pick" })}>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onPress={() => {
+                      importRuns.clear();
+                      setStep({ kind: "pick" });
+                    }}
+                  >
                     Choose another file
                   </Button>
-                  <Button size="sm" onPress={() => void run(step.plan)}>
+                  <Button size="sm" onPress={() => start(step.plan)}>
                     Import
                   </Button>
                 </>

@@ -1,10 +1,9 @@
 /* oxlint-disable jsx-a11y/prefer-tag-over-role -- a group header is a row of the ARIA grid */
 // Body items that are not pages: a group's header (collapsible) and a "+ New" row per group.
 import type { DatabaseProperty, GroupKey, TableItem } from "@lydie/plugin-api/databases";
-import { groupLabel } from "@lydie/plugin-api/databases";
-import { AddRegular, Button, CollapseArrow } from "@lydie/plugin-api/ui";
+import { AddRegular, Button } from "@lydie/plugin-api/ui";
 
-import { useViewContext } from "../context.tsx";
+import { GroupToggle } from "../GroupToggle.tsx";
 import { LEADING } from "./TableRow.tsx";
 
 export function ExtraItem({
@@ -13,6 +12,7 @@ export function ExtraItem({
   top,
   height,
   groupProperty,
+  spansYears,
   onAdd,
 }: {
   item: Exclude<TableItem, { kind: "row" }>;
@@ -20,9 +20,9 @@ export function ExtraItem({
   top: number;
   height: number;
   groupProperty: DatabaseProperty | undefined;
+  spansYears: boolean;
   onAdd: (group: GroupKey | undefined) => void;
 }) {
-  const { view, updateView } = useViewContext();
   if (item.kind === "add") {
     return (
       <div
@@ -44,7 +44,6 @@ export function ExtraItem({
       </div>
     );
   }
-  const groupBy = view.config.groupBy;
   const key = item.group.key;
   return (
     <div
@@ -57,34 +56,7 @@ export function ExtraItem({
       <div aria-hidden className="shrink-0" style={{ width: "var(--inset)" }} />
       <div className="flex grow items-end border-b border-gray-100">
         <div role="gridcell" aria-colindex={1} className="sticky left-0 z-[12] shrink-0">
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-expanded={!item.collapsed}
-            onPress={() => {
-              if (!groupBy) return;
-              const collapsed = groupBy.collapsed ?? [];
-              updateView(
-                {
-                  groupBy: {
-                    ...groupBy,
-                    collapsed: item.collapsed
-                      ? collapsed.filter((k) => k !== key)
-                      : [...collapsed, key],
-                  },
-                },
-                { label: item.collapsed ? "Expand group" : "Collapse group" },
-              );
-            }}
-            className="mb-1 ml-1.5 gap-2 px-1.5 text-sm text-gray-800"
-          >
-            <CollapseArrow
-              aria-hidden
-              className={`size-2.5 text-gray-500 transition-transform ${item.collapsed ? "" : "rotate-90"}`}
-            />
-            {groupLabel(key, groupProperty)}
-            <span className="text-xs font-normal text-gray-500">{item.group.count}</span>
-          </Button>
+          <GroupToggle item={item} property={groupProperty} spansYears={spansYears} />
         </div>
       </div>
     </div>

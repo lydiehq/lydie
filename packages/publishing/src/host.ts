@@ -121,6 +121,8 @@ export type PublishingHost = {
     // `userId` can read, by depth and then (sortKey, id). Readability is checked per document, so
     // a readable one under an unreadable one is included. Not filtered by publication.filter.
     scope(publication: Publication, userId: string): Promise<ScopeDoc[]>;
+    // Which of these are in the trash or purged, whoever asks.
+    trashed(ids: readonly string[]): Promise<ReadonlySet<string>>;
     // Current bodies, not taken as merge bases. Missing ids are left out.
     bodies(ids: readonly string[]): Promise<Map<string, string>>;
     // Titles of the live children of a document.

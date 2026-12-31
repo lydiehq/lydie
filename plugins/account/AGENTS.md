@@ -123,7 +123,8 @@ had; pages another workspace has are copied again as separate pages, after the r
 for the notes. Anything short of that leaves it, with the local notice.
 
 After signing in (`after-sign-in.ts`, `afterSignIn` unit-tested; also after a provider sign-in
-comes back): a local window with no page changed (`handoff.changedSince(since)`, since a cloud
+comes back; `at` is the page asked for before it, opened in the workspace the window goes to): a
+local window with no page changed (`handoff.changedSince(since)`, since a cloud
 workspace was last open on this device) reopens on the cloud workspace used last, else one of the
 person's own. With pages changed the hand-off dialog opens on a question (`HandoffProps.ask`):
 "You edited 2 documents in this browser while signed out. Move…?", with Move (plans and runs

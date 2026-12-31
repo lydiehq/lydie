@@ -1,13 +1,12 @@
-// The card that previews a document: cover, emoji, title, the opening lines and a line of facts.
+// The card that previews a document: emoji, title, the opening lines and a line of facts.
 // Tree rows show it on hover, and links (in the editor and in lists) show it with their actions
 // below, so a document looks the same wherever it is previewed.
 import type { JSONContent } from "@lydie/editor";
 import { CheckboxMark } from "@lydie/ui";
-import { useState } from "react";
 
 import { editedAgo, summarizeDoc, wordsLabel } from "./doc-summary.ts";
 import type { ExcerptLine, Span } from "./doc-summary.ts";
-import { coverFillOf, pageCoverOf, PageIcon, pageIconOf, useCoverUrl } from "./page-icon.tsx";
+import { PageIcon, pageIconOf } from "./page-icon.tsx";
 import { useApp, useQuery } from "./react.tsx";
 
 // On top of the floating card's or hover card's own styles, which already draw the edge
@@ -61,7 +60,6 @@ export function DocCard({ id, entry: known, section }: Props) {
       )
     : null;
   const words = content ? (section ? summarizeDoc(content, "").words : summary!.words) : 0;
-  const cover = pageCoverOf(entry?.properties);
   const icon = pageIconOf(entry?.properties);
   const childCount = entry?.childCount ?? 0;
   const facts = entry
@@ -75,13 +73,12 @@ export function DocCard({ id, entry: known, section }: Props) {
 
   return (
     <div className="flex min-h-0 flex-col" data-testid="doc-card" data-doc-id={id}>
-      {cover && <Cover docId={id} cover={cover.cover} position={cover.position} />}
       <div className="flex min-h-0 flex-col gap-1.5 px-3.5 pt-3 pb-3">
         {/* An emoji earns the space; the plain page icon would only repeat the row. */}
         {icon && (
           <span
             data-page-icon={icon}
-            className={`relative flex size-9 items-center justify-center text-[28px] leading-none ${cover ? "-mt-8 rounded-lg bg-elevated shadow-document-icon" : ""}`}
+            className="flex size-9 items-center justify-center text-[28px] leading-none"
           >
             <PageIcon icon={icon} />
           </span>
@@ -111,29 +108,6 @@ export function DocCard({ id, entry: known, section }: Props) {
             </span>
           ))}
         </div>
-      )}
-    </div>
-  );
-}
-
-function Cover({ docId, cover, position }: { docId: string; cover: string; position: number }) {
-  const url = useCoverUrl(cover, docId);
-  const fill = coverFillOf(cover);
-  const [loaded, setLoaded] = useState<string | null>(null);
-  return (
-    <div
-      className={`h-[72px] shrink-0 overflow-hidden ${fill ? fill.className : "bg-gray-950/5"}`}
-      style={fill?.style}
-    >
-      {url && (
-        <img
-          src={url}
-          alt=""
-          draggable={false}
-          onLoad={() => setLoaded(url)}
-          className={`size-full object-cover transition-opacity duration-300 ${loaded === url ? "opacity-100" : "opacity-0"}`}
-          style={{ objectPosition: `50% ${position}%` }}
-        />
       )}
     </div>
   );

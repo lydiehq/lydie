@@ -12,7 +12,7 @@ Books you want to read, are reading and have read, in one place.
 - Each book is a page. Open one to keep notes, quotes and what you thought of it.
 - **Status** says where a book is: To read, Reading or Read. On the **Shelf**, drag a book to another column to move it.
 - When you finish a book, set **Finished** and give it a **Rating**. The **Read** view lists them, newest first.
-- [[Books]] is connected to Open Library. Choose **Open Library → Add from Open Library** on it to search for a book: its cover, author, year and genres are filled in.
+- [[Books]] is connected to Open Library. Choose **Open Library → Add from Open Library** on it to search for a book: its author, year and genres are filled in.
 
 ## Make it yours
 

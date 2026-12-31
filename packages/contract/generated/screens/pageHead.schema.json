@@ -71,17 +71,6 @@
             "null"
           ]
         },
-        "cover": {
-          "default": null,
-          "anyOf": [
-            {
-              "$ref": "#/$defs/PageHeadCover"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "properties": {
           "type": "array",
           "items": {
@@ -108,7 +97,6 @@
         "titleText",
         "placeholder",
         "icon",
-        "cover",
         "properties",
         "more"
       ],
@@ -128,51 +116,6 @@
       "enum": [
         "text",
         "collection"
-      ]
-    },
-    "PageHeadCover": {
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "type": "string",
-              "const": "fill"
-            },
-            "fill": {
-              "type": "string",
-              "description": "The name of a colour, `gradient:` and one's name, or #rrggbb."
-            }
-          },
-          "required": [
-            "kind",
-            "fill"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "type": "string",
-              "const": "image"
-            },
-            "image": {
-              "type": "string",
-              "description": "An attachment's id or an address."
-            },
-            "position": {
-              "type": "number",
-              "description": "Which part of a tall image shows, from 0 (its top) to 100."
-            }
-          },
-          "required": [
-            "kind",
-            "image",
-            "position"
-          ],
-          "additionalProperties": false
-        }
       ]
     },
     "PropertyLine": {

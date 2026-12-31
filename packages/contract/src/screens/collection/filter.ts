@@ -1,16 +1,25 @@
 import {
+  activeSorts,
   chipOpLabel,
+  conditionValues,
   countConditions,
+  filterKind,
+  filterOps,
+  filterType,
   formatDate,
+  hasValue,
+  isComplete,
   isMultiValueType,
   needsValue,
   relativeLabel,
+  toggledValue,
   valueLabel,
   withValues,
 } from "../../collection/index.ts";
+import type { FilterKind } from "../../collection/index.ts";
 // The filter of a view as someone edits it on the phone: a list of conditions that all hold. What
 // the desktop's builder nests (or-groups, expressions) stays as it is, as one entry of the list.
-import { FilterNode, operatorsFor } from "../../database/index.ts";
+import { FilterNode } from "../../database/index.ts";
 import type {
   DatabaseProperty,
   DatabaseView,
@@ -18,47 +27,15 @@ import type {
   FilterGroup,
   FilterOp,
   FilterScalar,
-  PropertyType,
+  FilterType,
   Sort,
 } from "../../database/index.ts";
 import { personName } from "./values.ts";
 import type { Names } from "./values.ts";
 
-// How a condition's value is picked; "presence": only whether there is one.
-export type FilterKind =
-  "options" | "people" | "checkbox" | "date" | "text" | "number" | "presence";
+export { conditionValues, filterKind, filterType, hasValue, toggledValue };
 
-export function filterKind(type: PropertyType): FilterKind {
-  switch (type) {
-    case "select":
-    case "status":
-    case "multiSelect":
-      return "options";
-    case "person":
-    case "createdBy":
-    case "updatedBy":
-      return "people";
-    case "checkbox":
-      return "checkbox";
-    case "date":
-    case "createdTime":
-    case "updatedTime":
-      return "date";
-    case "title":
-    case "text":
-    case "url":
-    case "email":
-    case "phone":
-      return "text";
-    case "number":
-    case "uniqueId":
-      return "number";
-    default:
-      return "presence";
-  }
-}
-
-export const canFilter = ({ type }: DatabaseProperty) => operatorsFor(type).length > 0;
+export const canFilter = ({ type }: DatabaseProperty) => filterOps(type).length > 0;
 
 const NO_VALUE: readonly FilterOp[] = ["isEmpty", "isNotEmpty"];
 
@@ -68,52 +45,43 @@ const OFFERED: Record<FilterKind, readonly FilterOp[]> = {
   checkbox: ["eq"],
   date: ["eq", "lt", "gt", "lte", "gte", ...NO_VALUE],
   text: ["contains", "notContains", "eq", ...NO_VALUE],
+  pages: NO_VALUE,
   number: ["eq", "neq", "gt", "lt", "gte", "lte", ...NO_VALUE],
   presence: NO_VALUE,
 };
 
-export function offeredOps(type: PropertyType): FilterOp[] {
-  const known = operatorsFor(type);
+export function offeredOps(type: FilterType): FilterOp[] {
+  const known = filterOps(type);
   return OFFERED[filterKind(type)].filter((op) => known.includes(op));
 }
 
-export function conditionValues({ value }: FilterCondition): FilterScalar[] {
-  const values =
-    value === undefined || value === null ? [] : Array.isArray(value) ? value : [value];
-  return values.filter((each) => each !== "");
-}
-
 // The operator with one value: "is any of" is picked as "is".
-export const singleOp = (condition: FilterCondition, type: PropertyType): FilterOp =>
+export const singleOp = (condition: FilterCondition, type: FilterType): FilterOp =>
   withValues(condition, type, conditionValues(condition).slice(0, 1)).op;
 
 // Null while it has no value to compare with: such a condition would hide every page.
 export function conditionOf(
-  { id: propertyId, type }: Pick<DatabaseProperty, "id" | "type">,
+  { id: propertyId, type }: { id: string; type: FilterType },
   op: FilterOp,
   values: readonly FilterScalar[],
 ): FilterCondition | null {
-  const condition: FilterCondition = { type: "condition", propertyId, op };
-  if (!needsValue(op)) return condition;
-  const [first] = values;
-  if (first === undefined) return null;
-  return isMultiValueType(type)
-    ? withValues(condition, type, values)
-    : { ...condition, value: first };
+  const empty: FilterCondition = { type: "condition", propertyId, op };
+  if (!needsValue(op)) return empty;
+  const condition = isMultiValueType(type)
+    ? withValues(empty, type, values)
+    : { ...empty, value: op === "between" ? values.slice(0, 2) : values[0] };
+  return isComplete(condition) ? condition : null;
 }
 
-const sameValue = (a: FilterScalar, b: FilterScalar) => JSON.stringify(a) === JSON.stringify(b);
-
-export const hasValue = (values: readonly FilterScalar[], value: FilterScalar) =>
-  values.some((each) => sameValue(each, value));
-
-export const toggledValue = (values: readonly FilterScalar[], value: FilterScalar) =>
-  hasValue(values, value) ? values.filter((each) => !sameValue(each, value)) : [...values, value];
-
-function valueText(property: DatabaseProperty, value: FilterScalar, names: Names): string {
+function valueText(
+  property: DatabaseProperty,
+  type: FilterType,
+  value: FilterScalar,
+  names: Names,
+): string {
   if (typeof value === "boolean") return value ? "checked" : "not checked";
   if (typeof value === "object") return "me" in value ? "Me" : relativeLabel(value).toLowerCase();
-  const kind = filterKind(property.type);
+  const kind = filterKind(type);
   if (kind === "people") return personName(names, String(value)) ?? "someone";
   if (kind === "date") return formatDate(String(value));
   return kind === "number" ? valueLabel(value, property) : String(value);
@@ -127,14 +95,15 @@ export function conditionText(
 ): string {
   const property = properties.find((p) => p.id === condition.propertyId);
   if (!property) return "A property that is gone";
-  const { type, name } = property;
+  const { name } = property;
+  const type = filterType(property, { properties });
   const said = `${name} ${chipOpLabel(condition, type)}`;
   if (!needsValue(condition.op)) return said;
   const values = conditionValues(condition);
-  if (type === "relation")
+  if (filterKind(type) === "pages")
     return `${said} ${values.length === 1 ? "1 page" : `${values.length} pages`}`;
   const between = condition.op === "between" ? " and " : ", ";
-  return `${said} ${values.map((value) => valueText(property, value, names)).join(between) || "…"}`;
+  return `${said} ${values.map((value) => valueText(property, type, value, names)).join(between) || "…"}`;
 }
 
 function toList(filter: FilterNode | null): FilterGroup {
@@ -172,13 +141,13 @@ export function takesEntry(filter: FilterNode | null, propertyId: string): boole
 
 // A view's sorts and filters, one by one in words.
 export function narrowing(
-  { config: { filter, sorts } }: Pick<DatabaseView, "config">,
+  { config }: Pick<DatabaseView, "config">,
   properties: readonly DatabaseProperty[],
   names: Names,
 ): string[] {
   return [
-    ...sorts.map((sort) => sortText(sort, properties)),
-    ...filterEntries(filter).map((entry) => entryText(entry, properties, names)),
+    ...activeSorts(config, properties).map((sort) => sortText(sort, properties)),
+    ...filterEntries(config.filter).map((entry) => entryText(entry, properties, names)),
   ];
 }
 

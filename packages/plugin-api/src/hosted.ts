@@ -200,13 +200,17 @@ export type AccountApi = {
   // Signs in with an identity provider in the browser. The web app leaves the page and comes back
   // signed in (see `takeProviderReturn`); the desktop app opens the system browser and resolves
   // once signed in. A new email gets an account.
-  signInWith(provider: AuthProvider, options?: { then?: SignInFollowUp }): Promise<AccountUser>;
+  // `at`: as `openScope`'s, for when it comes back.
+  signInWith(
+    provider: AuthProvider,
+    options?: { then?: SignInFollowUp; at?: string | null },
+  ): Promise<AccountUser>;
   // Stops waiting for a provider sign-in started from this window (desktop, and a framed web app
   // whose sign-in went on in a new tab; a no-op elsewhere).
   cancelSignInWith(): void;
-  // After coming back from a provider sign-in: its follow-up and error (a code, e.g.
+  // After coming back from a provider sign-in: its follow-up, page and error (a code, e.g.
   // "access_denied"), once. Null otherwise.
-  takeProviderReturn(): { then: SignInFollowUp; error: string | null } | null;
+  takeProviderReturn(): { then: SignInFollowUp; at: string | null; error: string | null } | null;
   // In a hosted window this reopens the window in local scope.
   signOut(): Promise<void>;
   // Deletes the signed-in account (`account.delete`), then signs out as `signOut` does and
@@ -233,8 +237,10 @@ export type AccountApi = {
   // Picks a folder of Markdown files and shows it in place of this window; null where folders cannot
   // be opened (the browser).
   readonly openFolder: (() => Promise<void>) | null;
-  // Reopens the window in `scope` (remembers it as the startup choice, then reloads).
-  openScope(scope: WorkspaceScope): Promise<void>;
+  // Reopens the window in `scope` (remembers it as the startup choice, then reloads). `at` (web
+  // only): the page of the app to open there, "/settings/account"; one that only another workspace
+  // has opens the home.
+  openScope(scope: WorkspaceScope, at?: string | null): Promise<void>;
   // Hosted operations (team, sharing, publishing). Rejects with a `HostedApiError`.
   call<K extends HostedOperationId>(id: K, input: HostedInput<K>): Promise<HostedOutput<K>>;
   // A contract operation run on the hosted API rather than this window's replica, for what only
@@ -283,6 +289,12 @@ export type CollabSession = {
   readonly state: Observable<CollabDocState>;
   // Resolves once the locally stored state is loaded (the editor can mount then).
   readonly loaded: Promise<void>;
+  // Whether the body is here: a copy on this device, or the server's has arrived. Until then `ydoc`
+  // is empty although the page may not be. `body` resolves when it is, or will not come.
+  hasBody(): boolean;
+  readonly body: Promise<void>;
+  // Whether the page says anything (words, an image, an embed), as it is written.
+  readonly hasText: Observable<boolean>;
   release(): void;
 };
 

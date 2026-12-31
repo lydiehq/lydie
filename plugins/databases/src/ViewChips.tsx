@@ -8,9 +8,10 @@ import {
   addChip,
   chipOperatorOf,
   chipOperators,
-  defaultCondition,
+  conditionValues,
   defaultValue,
   filterChips,
+  filterKind,
   isMultiValueType,
   needsValue,
   optionsOf,
@@ -18,11 +19,17 @@ import {
   replaceChip,
   toRoot,
   TypeIcon,
+  usePeopleNames,
   valuesOf,
   withChipOperator,
   withValues,
 } from "@lydie/plugin-api/databases";
-import type { DatabaseProperty, FilterChip, FilterCondition } from "@lydie/plugin-api/databases";
+import type {
+  DatabaseProperty,
+  FilterChip,
+  FilterCondition,
+  FilterType,
+} from "@lydie/plugin-api/databases";
 import {
   AddRegular,
   Button,
@@ -38,7 +45,8 @@ import type { ReactNode } from "react";
 import { useViewContext } from "./context.tsx";
 import { samePopover, useFilterUi } from "./filter-ui.tsx";
 import type { FilterPopover } from "./filter-ui.tsx";
-import { FilterBuilder, ValueInput } from "./FilterBuilder.tsx";
+import { conditionOn, FilterBuilder, ValueInput } from "./FilterBuilder.tsx";
+import { PersonPicker } from "./PersonFilterValue.tsx";
 import { relationLabel, RelationPicker, usePageTitles } from "./RelationFilterValue.tsx";
 import { MenuButtonItem, PanelSection, PopoverButton } from "./ui.tsx";
 
@@ -56,7 +64,7 @@ const cross = <CloseRegular aria-hidden className="size-3" />;
 
 export function ViewChips() {
   const { definition, view, updateView, edited } = useViewContext();
-  const filters = filterChips(view.config.filter, definition.properties);
+  const filters = filterChips(view.config.filter, definition.properties, usePeopleNames());
   if (filters.kind === "none" && !edited) return null;
   return (
     // Not a list element: inside a document (an embed) the editor's list styles would reach it.
@@ -135,7 +143,7 @@ function ViewStateControls() {
 function FilterChipItem({ chip: c }: { chip: FilterChip }) {
   const { definition, view, updateView } = useViewContext();
   const ui = useFilterUi();
-  const property = c.property;
+  const { property, type } = c;
   const set = (condition: FilterCondition) =>
     updateView(
       { filter: replaceChip(view.config.filter, c.index, condition) },
@@ -175,14 +183,14 @@ function FilterChipItem({ chip: c }: { chip: FilterChip }) {
             selected={property?.id ?? null}
             onPick={(p) => {
               close();
-              const next = defaultCondition(p);
+              const next = conditionOn(p, definition.properties);
               set(next);
               if (needsValue(next.op)) ui.show({ kind: "chip", part: "value", index: c.index });
             }}
           />
         )}
       </PopoverButton>
-      {property && (
+      {type && (
         <PopoverButton
           label={`Filter condition: ${c.opLabel}`}
           button={c.opLabel}
@@ -191,17 +199,13 @@ function FilterChipItem({ chip: c }: { chip: FilterChip }) {
         >
           {(close) => (
             <PanelSection>
-              {chipOperators(property.type).map((op) => (
+              {chipOperators(type).map((op) => (
                 <MenuButtonItem
                   key={op.id}
-                  selected={chipOperatorOf(c.condition, property.type) === op.id}
+                  selected={chipOperatorOf(c.condition, type) === op.id}
                   onPress={() => {
                     close();
-                    set(
-                      withChipOperator(c.condition, property.type, op.id, (o) =>
-                        defaultValue(property.type, o),
-                      ),
-                    );
+                    set(withChipOperator(c.condition, type, op.id, (o) => defaultValue(type, o)));
                   }}
                 >
                   {op.label}
@@ -211,7 +215,7 @@ function FilterChipItem({ chip: c }: { chip: FilterChip }) {
           )}
         </PopoverButton>
       )}
-      {property && valueText !== null && (
+      {property && type && valueText !== null && (
         <PopoverButton
           label={`Filter value: ${valueText}`}
           button={<span className="max-w-60 truncate">{valueText}</span>}
@@ -231,7 +235,7 @@ function FilterChipItem({ chip: c }: { chip: FilterChip }) {
               </div>
             ) : (
               <div className="flex max-w-[480px] flex-col gap-2 p-2" data-testid="filter-value">
-                <ChipValue property={property} condition={c.condition} onChange={set} />
+                <ChipValue property={property} type={type} condition={c.condition} onChange={set} />
               </div>
             )
           }
@@ -258,15 +262,26 @@ function FilterChipItem({ chip: c }: { chip: FilterChip }) {
 // for everything else.
 function ChipValue({
   property,
+  type,
   condition,
   onChange,
 }: {
   property: DatabaseProperty;
+  type: FilterType;
   condition: FilterCondition;
   onChange: (condition: FilterCondition) => void;
 }) {
   const options = optionsOf(property);
-  if (isMultiValueType(property.type) && options.length > 0) {
+  if (filterKind(type) === "people") {
+    return (
+      <PersonPicker
+        values={conditionValues(condition)}
+        multiple
+        onChange={(people) => onChange(withValues(condition, type, people))}
+      />
+    );
+  }
+  if (isMultiValueType(type) && options.length > 0) {
     const selected = valuesOf(condition);
     return (
       <ul aria-label="Values" className="flex max-h-72 flex-col overflow-auto">
@@ -295,6 +310,7 @@ function ChipValue({
   return (
     <ValueInput
       property={property}
+      type={type}
       condition={condition}
       onChange={(value) => onChange({ ...condition, value })}
     />
@@ -362,8 +378,8 @@ export function FilterMenu({ close }: { close: () => void }) {
         </>
       ),
       run: () => {
-        const condition = defaultCondition(p);
-        add(condition, needsValue(condition.op) && p.type !== "checkbox");
+        const condition = conditionOn(p, definition.properties);
+        add(condition, needsValue(condition.op) && condition.value !== true);
       },
     })),
     ...values.slice(0, 8).map(({ property, option }) => ({

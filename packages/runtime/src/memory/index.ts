@@ -1,6 +1,6 @@
 // In-memory implementations of every port, for tests and for code that needs a runtime without a
 // database. Not optimised; fine for a few thousand documents.
-import { actorRef, ownValue, splitUniqueId } from "@lydie/contract";
+import { actorRef, linkKey, ownValue, splitUniqueId } from "@lydie/contract";
 import type {
   Activity,
   AppliedOperation,
@@ -14,6 +14,7 @@ import type {
   DocumentBody,
   Favorite,
   LydieEvent,
+  PageStanding,
   SearchHit,
   TreeEntry,
   UnlinkedMention,
@@ -27,18 +28,20 @@ import type {
   Events,
   HistoryRow,
   LinkRow,
+  PersonName,
   Search,
   ThreadRow,
   Versions,
   WorkspaceRecord,
 } from "../ports.ts";
-import { linkKey } from "../text.ts";
 import { isShortSearch, queryTrigrams, SIMILAR_TITLE, titleSimilarity } from "../trigrams.ts";
 import { createSnapshotVersions } from "../versions.ts";
 import type { VersionRecord, VersionStore } from "../versions.ts";
 
 export type MemoryState = {
   docs: Map<string, Document>;
+  // Where the server says hosted pages stand; nothing writes it here.
+  spaces: Map<string, PageStanding>;
   bodies: Map<string, DocumentBody & { workspaceId: string; updatedAt: string }>;
   links: Map<string, LinkRow>;
   blocks: Map<string, Block[]>;
@@ -50,6 +53,8 @@ export type MemoryState = {
   databases: Map<string, Database>;
   properties: Map<string, DatabaseProperty>;
   views: Map<string, DatabaseView>;
+  // Names of the workspaces' people, by workspace id.
+  people: Map<string, PersonName[]>;
   oplog: AppliedOperation[];
   history: HistoryRow[];
   activity: Activity[];
@@ -86,6 +91,7 @@ const newestActivity = (a: Activity, b: Activity) =>
 function emptyState(): MemoryState {
   return {
     docs: new Map(),
+    spaces: new Map(),
     bodies: new Map(),
     links: new Map(),
     blocks: new Map(),
@@ -96,6 +102,7 @@ function emptyState(): MemoryState {
     databases: new Map(),
     properties: new Map(),
     views: new Map(),
+    people: new Map(),
     oplog: [],
     history: [],
     activity: [],
@@ -133,6 +140,9 @@ export function createMemoryPorts(): MemoryPorts {
     docs: {
       async get(id) {
         return clone(state.docs.get(id) ?? null);
+      },
+      async spaces(ids) {
+        return new Map(ids.map((id) => [id, clone(state.spaces.get(id) ?? {})]));
       },
       async children(workspaceId, parentId, options) {
         return [...state.docs.values()]
@@ -550,6 +560,9 @@ export function createMemoryPorts(): MemoryPorts {
       },
       async view(id) {
         return clone(state.views.get(id) ?? null);
+      },
+      async people(workspaceId) {
+        return clone(state.people.get(workspaceId) ?? []);
       },
       async insert(database) {
         add(state.databases, database);

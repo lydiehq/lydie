@@ -250,6 +250,96 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+  # Budgets a laptop holds, with an allowance for the runner: only what became many times slower fails.
+  # Each run starts from an empty profile, so it also fills and indexes a folder of 21,000 pages.
+  speed-web:
+    name: Speed of the web app
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
+      - run: bun install --frozen-lockfile
+
+      - name: Install Chromium
+        run: bunx playwright install --with-deps chromium
+
+      - name: Measure against the budgets
+        working-directory: apps/web
+        env:
+          LYDIE_PERF_ALLOWANCE: "8"
+        run: bun run test:perf
+
+      - name: Keep the numbers
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: speed-web
+          path: /tmp/lydie-web-perf.json
+          if-no-files-found: ignore
+          retention-days: 30
+
+  speed-desktop:
+    name: Speed of the desktop app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
+      - run: bun install --frozen-lockfile
+
+      # As in ci.yml's desktop suite.
+      - name: Display and sandbox
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb libnss3 libgbm1 libasound2t64 libgtk-3-0t64 libxss1
+
+      - name: Package the app
+        working-directory: apps/desktop
+        run: |
+          bun run build
+          bunx electron-builder --config electron-builder.config.ts --linux dir --x64 --publish never
+
+      - name: Measure against the budgets
+        working-directory: apps/desktop
+        run: |
+          set -o pipefail
+          xvfb-run -a bun run measure dist/linux-unpacked/lydie --check 2>&1 | tee measure.log
+
+      - name: Keep the numbers
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: speed-desktop
+          path: apps/desktop/measure.log
+          if-no-files-found: ignore
+          retention-days: 30
+
   mutants-rust:
     name: Mutants (Rust, ${{ matrix.shard }})
     strategy:

@@ -90,7 +90,8 @@ Headless:
   highlighted again when they arrive; `code-highlight.ts` rather than TipTap's lowlight extension: only the code blocks a transaction
   touches are highlighted again, results are cached by language and text, and an unlabelled
   block's language is guessed (highlightAuto) when it is first seen and again `GUESS_DELAY` after
-  typing in it pauses, never per key; `code-highlight.test.ts` checks it against a full rebuild),
+  typing in it pauses, never per key; one of `LONG_BLOCK` characters or more is highlighted `LATE_DELAY` after a pause, and its
+  colors move with the text until then; `code-highlight.test.ts` checks it against a full rebuild),
   KeyboardShortcuts, NotionShortcuts, SlashCommands,
   DragFeedback (`drag-feedback.ts`, in place of StarterKit's dropcursor: the drop line,
   `.lydie-drop-indicator` with `data-kind="block" | "inline"`, spans the block's content box,
@@ -204,6 +205,8 @@ stacked)`, `STACK_BELOW_REM` (40).
   CellSelection), `tableSize`, `columnAlign`. A column inserted into a table with widths takes its
   neighbour's (`setTableColumnWidths(tr, tablePos, widths)`, internal, sets every cell's
   `colwidth`).
+- A key reads where the browser has the caret before it acts (`caret-in-step.ts`): the browser tells of a move only
+  with its next frame.
 - Cells selected with the mouse stay selected after the release (`cell-drag.ts`): WebKit tells of its own selection
   late when the page is busy.
 - Table column widths (`table-resize.ts`, the `TableResize` extension; Notion's): hovering a column

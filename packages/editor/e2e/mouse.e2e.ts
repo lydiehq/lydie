@@ -151,6 +151,24 @@ test("cells stay selected when the page was busy during the drag", async () => {
   expect(await selected()).toBe("");
 });
 
+test("a key right after an arrow key does not replace what was selected on a busy page", async () => {
+  await click(await at("First", 0));
+  await page.keyboard.press("Shift+ArrowDown");
+  await page.waitForFunction(() => mouse.selected().length > 10);
+  const before = await blocks();
+  await page.evaluate(() => {
+    const frame = () => {
+      const end = performance.now() + 90;
+      while (performance.now() < end);
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+  await Promise.all([page.keyboard.press("ArrowLeft"), page.keyboard.press("Enter")]);
+  await page.waitForFunction((count) => mouse.blocks().length > count, before.length);
+  expect(await blocks()).toEqual(["", ...before]);
+});
+
 test("someone else's change in the middle of a drag moves the selection with its words", async () => {
   await move(await at("line", 0));
   await page.mouse.down();

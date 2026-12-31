@@ -367,17 +367,6 @@
               "maximum": 9007199254740991,
               "description": "Properties a card can show, for a placeholder's height."
             },
-            "cover": {
-              "default": null,
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/CollectionCover"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
             "columns": {
               "type": "array",
               "items": {
@@ -393,7 +382,6 @@
             "ordered",
             "groupName",
             "lineCount",
-            "cover",
             "columns"
           ],
           "additionalProperties": false
@@ -900,28 +888,6 @@
       ],
       "additionalProperties": false
     },
-    "CollectionCover": {
-      "type": "object",
-      "properties": {
-        "fromText": {
-          "type": "boolean",
-          "description": "The first image in the page's text, which the shell finds; else `image`."
-        },
-        "whole": {
-          "type": "boolean",
-          "description": "Shown whole; else it fills its place."
-        },
-        "height": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "fromText",
-        "whole",
-        "height"
-      ],
-      "additionalProperties": false
-    },
     "CollectionBoardColumn": {
       "type": "object",
       "properties": {
@@ -1018,14 +984,6 @@
           "items": {
             "$ref": "#/$defs/CollectionLine"
           }
-        },
-        "image": {
-          "default": null,
-          "description": "An attachment's id or an address, from a property.",
-          "type": [
-            "string",
-            "null"
-          ]
         }
       },
       "required": [
@@ -1033,8 +991,7 @@
         "title",
         "icon",
         "menu",
-        "lines",
-        "image"
+        "lines"
       ],
       "additionalProperties": false
     },

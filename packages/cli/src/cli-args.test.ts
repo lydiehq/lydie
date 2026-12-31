@@ -126,8 +126,9 @@ describe("help", () => {
     const mcp = await run(["mcp", "--help"]);
     expect(mcp.code).toBe(0);
     expect(mcp.out).toStartWith("Usage: lydie mcp");
-    const version = await run(["--version"]);
-    expect(version).toEqual({ code: 0, out: "lydie 0.0.0", err: "" });
+    const app = join(import.meta.dir, "../../../apps/desktop/package.json");
+    const { version } = JSON.parse(readFileSync(app, "utf8")) as { version: string };
+    expect(await run(["--version"])).toEqual({ code: 0, out: `lydie ${version}`, err: "" });
   });
 
   test("help needs no vault", async () => {

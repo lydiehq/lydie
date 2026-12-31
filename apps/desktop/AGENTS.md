@@ -38,6 +38,7 @@ src/main/export-dialog.ts     where workspace.export saves a folder's zip
 src/main/diagnostics-service.ts  the stand-in "diagnostics" service
 src/main/windows.ts           WindowManager: one window per scope, bounds, title bar, state events
 src/main/downloads.ts         Electron-free: which `will-download` items are the windows' own `downloads:save`
+src/main/csp.ts               Electron-free: the pages' Content-Security-Policy, with what they may connect to
 src/main/{security,protocol,asset-path,menus,secrets,state-store,measure}.ts
 src/main/updater.ts           electron-updater behind the platform Updater; background checks, install on quit
                               (unsigned macOS builds and .debs only check: `updateMethod`)
@@ -303,7 +304,8 @@ releases feed, default `GITHUB_REPOSITORY`, then lydiehq/lydie; `none` for no fe
 
 - `main/shortcuts.ts` (`ShortcutRegistry`, no Electron import) holds the one system-wide
   shortcut, quick capture. Its accelerator
-  is stored in `state.json` (`quickCapture`, null = off) and registered at startup. Pressing it
+  is stored in `state.json` (`quickCapture`, null = off) and registered at startup; a new profile on
+  Wayland starts with it off, since GNOME asks about it there. Pressing it
   (or File → Quick Capture, or the tray's item) does nothing in a packaged app unless a Lydie
   admin is signed in (quick capture is an `adminOnly` plugin). For an admin it shows the capture panel (below) when the app
   window focused last has a workspace open. Otherwise (no window, the start screen, a locked
@@ -323,6 +325,10 @@ releases feed, default `GITHUB_REPOSITORY`, then lydiehq/lydie; `none` for no fe
     (`window:close` hides a panel). The page stays loaded, so the next press is instant.
   - "Send and open" is `panel:open-in-app`: the app window on that scope comes forward and
     gets the menu action `openAction(path)`.
+  - Each time it is asked for, main reads the clipboard's text: what differs from the last
+    reading is that panel's `copied` (`panel:copied`), which the box offers once. Nothing is
+    read at other times. `LYDIE_CLIPBOARD` (unpackaged only) names a file that stands in for
+    the clipboard, so tests leave the real one alone.
   - It never saves bounds, is never the "last focused" window, and is destroyed with the last
     app window on its scope (it would otherwise keep the vault open).
   - Not checked by a test: focus and blur. The e2e launches show windows inactive
@@ -468,8 +474,9 @@ there is nothing to hide there.
 main process for feeds that send no CORS headers (the connectors plugin's Letterboxd and RSS). It
 refuses anything but https, local names, and addresses on this computer or the local network: the
 URL, every address the name resolves to, and every redirect (followed by hand, at most 5). 15 s
-timeout, 5 MB cap while reading, no cookies (`credentials: "omit"`). The renderer's CSP already
-allows https for its own fetches.
+timeout, 5 MB cap while reading, no cookies (`credentials: "omit"`). The page's own
+connections are few and listed in `main/csp.ts` (`connect-src`): the API (attachment links), collab and the lookup
+connectors' APIs; anything else goes through the main process.
 
 ## Reopening the last workspace
 

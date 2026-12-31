@@ -2,10 +2,8 @@
 // resolution; a link typed since the last save falls back to the same rule (Obsidian's): a title or
 // a path of titles, case-insensitive; among several, the one in the source's folder, then the
 // shortest path. Read through `backend.query` only when a link is hovered, followed or edited.
-import { normalizeId } from "@lydie/plugin-api";
+import { linkKey, normalizeId, targetKey } from "@lydie/plugin-api";
 import type { Backend, LiveRow } from "@lydie/plugin-api";
-
-import { linkKey } from "./targets.ts";
 
 const TTL = 3000;
 const cache = new Map<string, { at: number; id: string | null }>();
@@ -95,7 +93,7 @@ async function resolveUncached(
     .filter((s) => s && s !== ".");
   const name = parts.pop();
   if (!name) return null;
-  const key = linkKey(name);
+  const key = targetKey(name);
   const hits = await backend.query("doc.search", {
     workspaceId: backend.info.workspaceId,
     text: name.replace(/\.(md|base)$/i, ""),

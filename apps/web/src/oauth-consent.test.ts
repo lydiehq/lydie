@@ -78,6 +78,12 @@ describe("OAuth consent", () => {
     expect(await decide(api, "req1", { approve: false })).toContain("error=access_denied");
   });
 
+  test("an app that only adds says where it can add and what it can see", () => {
+    expect(describeScope("inbox:write")).toBe(
+      "Add to your inbox and to collections set to take clips, and see those collections' names",
+    );
+  });
+
   test("an unknown scope reads as written; logos only over http(s)", () => {
     expect(describeScope("custom:thing")).toBe("custom:thing");
     expect(safeLogo("https://x.test/l.png")).toBe("https://x.test/l.png");

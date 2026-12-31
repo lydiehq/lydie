@@ -1,13 +1,23 @@
 import { isStoredType } from "../database/index.ts";
-import type { DatabaseProperty, FilterNode, GroupBy, GroupKey } from "../database/index.ts";
+import type {
+  DatabaseProperty,
+  FilterNode,
+  FilterOp,
+  GroupBy,
+  GroupKey,
+} from "../database/index.ts";
 import type { PropertyValue } from "../entities.ts";
 // What a new page or a group move must set to show up in a view. `database.createRow` and
 // `database.moveRow` use it for the saved view; an app, for a view with personal changes on top.
 import { ownValue } from "../own-value.ts";
+import { addDays, daysBetween, moveDate, shiftAnchor, span, weekStart } from "./calendar-model.ts";
+import { conditionValues, isComplete, isRelativeDate } from "./filter-model.ts";
+import { resolveScalar } from "./relative-date.ts";
+import type { FilterClock } from "./relative-date.ts";
 
 const LISTED = new Set(["multiSelect", "person", "relation"]);
 
-// The value that puts a page in a group.
+// The value that puts a page without one in a group.
 export function groupValue(
   p: DatabaseProperty,
   key: GroupKey,
@@ -37,43 +47,84 @@ export function groupValue(
   }
 }
 
-// Values a filter implies: only conditions joined by "and" that pin one value. `me` is the user
-// id for "me" conditions (skipped when unknown).
+const listOf = (v: unknown): string[] =>
+  Array.isArray(v) ? v.map(String) : typeof v === "string" ? [v] : [];
+
+type DateBucket = NonNullable<GroupBy["dateBucket"]>;
+
+// The day of another period that is as far into it, or its last one (Jan 31 → Feb 28).
+function dayInPeriod(day: string, key: string, bucket: DateBucket): string {
+  if (bucket === "day") return key;
+  if (bucket === "week") return addDays(key, daysBetween(weekStart(day), day));
+  const first = `${key}${bucket === "year" ? day.slice(4, 7) : ""}-01`;
+  const last = addDays(shiftAnchor(first, "month", 1), -1);
+  const same = `${first.slice(0, 8)}${day.slice(8, 10)}`;
+  return same < last ? same : last;
+}
+
+// `current` with as little changed as puts it in the group: a list keeps its other values, a date
+// its time, length and place in the period.
+function valueInGroup(
+  p: DatabaseProperty,
+  { dateBucket = "month" }: GroupBy,
+  key: GroupKey,
+  current: unknown,
+  from?: GroupKey,
+): PropertyValue | undefined {
+  if (LISTED.has(p.type)) {
+    if (key === null && from === undefined) return null;
+    const rest = listOf(current).filter((x) => x !== from && x !== key);
+    const next = key === null ? rest : [...rest, key];
+    return next.length > 0 ? next : null;
+  }
+  const days = p.type === "date" && key !== null ? span(current) : null;
+  return days && key !== null
+    ? moveDate(current, "move", days.start, dayInPeriod(days.start, key, dateBucket))
+    : groupValue(p, key, dateBucket);
+}
+
+const BOUNDS = new Set<FilterOp>(["gte", "lte", "between"]);
+
+// Values a filter implies, from the conditions that all have to hold. "Me" is skipped when nobody is
+// signed in, and "now": a date property holds a day or a time without a zone, not an instant.
 export function impliedValues(
   node: FilterNode | null,
   properties: readonly DatabaseProperty[],
-  me: string | null,
+  clock: FilterClock,
   out: Record<string, PropertyValue> = {},
 ): Record<string, PropertyValue> {
   if (!node) return out;
   if (node.type === "group") {
-    if (node.combinator === "and")
-      for (const c of node.children) impliedValues(c, properties, me, out);
+    if (node.combinator === "and" || (node.combinator === "or" && node.children.length === 1))
+      for (const c of node.children) impliedValues(c, properties, clock, out);
     return out;
   }
-  if (node.type !== "condition") return out;
+  if (node.type !== "condition" || !isComplete(node)) return out;
   const p = properties.find((x) => x.id === node.propertyId);
   // Unique ids are assigned by createRow, never implied.
   if (!p || !isStoredType(p.type) || p.type === "uniqueId") return out;
-  const values =
-    node.value === undefined || node.value === null
-      ? []
-      : Array.isArray(node.value)
-        ? node.value
-        : [node.value];
-  const first: unknown = values[0];
-  const v =
-    typeof first === "object" && first !== null ? ("me" in first ? me : null) : (first ?? null);
-  if (v === null) return out;
-  const list = LISTED.has(p.type) || p.type === "files";
-  if ((node.op === "eq" || (node.op === "in" && values.length === 1)) && !list)
-    out[p.id] = v as PropertyValue;
-  else if ((node.op === "contains" || (node.op === "in" && values.length === 1)) && list)
-    out[p.id] = [String(v as string | number | boolean)];
+  const values = conditionValues(node).flatMap((v) =>
+    isRelativeDate(v) && v.relative === "now" ? [] : (resolveScalar(v, clock) ?? []),
+  );
+  const [first] = values;
+  if (first === undefined) return out;
+  const current = out[p.id];
+  if (LISTED.has(p.type) || p.type === "files") {
+    const items = listOf(current);
+    const wanted = node.op === "contains" ? [first] : node.op === "in" ? values : [];
+    if (wanted.length > 0 && !wanted.some((v) => items.includes(String(v))))
+      out[p.id] = [...items, String(first)];
+  } else if (
+    node.op === "eq" ||
+    (node.op === "in" && !values.some((v) => v === current)) ||
+    (p.type === "date" && BOUNDS.has(node.op) && current === undefined)
+  )
+    out[p.id] = first;
   return out;
 }
 
-// The values of a new page in a group (and sub-group) of the effective view.
+// The values of a new page in a group (and sub-group) of the effective view, over those its filter
+// implies (`out`).
 export function groupedValues(
   properties: readonly DatabaseProperty[],
   pairs: readonly (readonly [GroupBy | null, GroupKey | undefined])[],
@@ -82,14 +133,11 @@ export function groupedValues(
   for (const [g, key] of pairs) {
     if (!g || key === undefined) continue;
     const p = properties.find((x) => x.id === g.propertyId);
-    const v = p && isStoredType(p.type) ? groupValue(p, key, g.dateBucket) : undefined;
+    const v = p && isStoredType(p.type) ? valueInGroup(p, g, key, out[p.id]) : undefined;
     if (p && v !== undefined) out[p.id] = v;
   }
   return out;
 }
-
-const listOf = (v: unknown): string[] =>
-  Array.isArray(v) ? v.map(String) : typeof v === "string" ? [v] : [];
 
 export type GroupMove = {
   groupBy: GroupBy | null;
@@ -110,22 +158,10 @@ export function groupMoveValues(
     if (!g || key === undefined) continue;
     const p = properties.find((x) => x.id === g.propertyId);
     if (!p || !isStoredType(p.type)) return null;
-    if (LISTED.has(p.type)) {
-      const current = listOf(ownValue(rowProperties, p.key)).filter((x) => x !== from);
-      const next =
-        key === null
-          ? from === undefined
-            ? []
-            : current
-          : [...current.filter((x) => x !== key), key];
-      if (next.length > 0) set[p.id] = next;
-      else unset.push(p.id);
-    } else {
-      const v = groupValue(p, key, g.dateBucket);
-      if (v === undefined) continue;
-      if (v === null) unset.push(p.id);
-      else set[p.id] = v;
-    }
+    const v = valueInGroup(p, g, key, ownValue(rowProperties, p.key), from);
+    if (v === undefined) continue;
+    if (v === null) unset.push(p.id);
+    else set[p.id] = v;
   }
   return { set, unset };
 }

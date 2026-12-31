@@ -2,11 +2,12 @@
 // bundle size, time from spawn to first contentful paint, to the workspace being ready and to the
 // first row of the sidebar, and idle memory per process type. Each run opens a
 // new folder with a few notes (`--start-screen`: no folder, the start screen).
-//   bun scripts/measure.ts [path/to/Lydie.app] [--runs=5] [--idle=5000] [--start-screen]
+//   bun scripts/measure.ts [path/to/Lydie.app] [--runs=5] [--idle=5000] [--start-screen] [--check]
+// Elsewhere than on macOS the path is the packaged executable's. --check: fails over BUDGETS.
 import { spawn, spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 const args = process.argv.slice(2);
 const option = (name: string, fallback: number) =>
@@ -88,7 +89,8 @@ const median = (values: number[]) => {
   return sorted[Math.floor(sorted.length / 2)] ?? Number.NaN;
 };
 
-const size = spawnSync("du", ["-sk", appPath], { encoding: "utf8" }).stdout.split("\t")[0];
+const appFolder = process.platform === "darwin" ? appPath : dirname(appPath);
+const size = spawnSync("du", ["-sk", appFolder], { encoding: "utf8" }).stdout.split("\t")[0];
 console.log(`App: ${appPath}`);
 console.log(`Unpacked size: ${(Number(size) / 1024).toFixed(1)} MB`);
 
@@ -114,10 +116,29 @@ for (let i = 0; i < runs; i++) {
   results.push(row);
 }
 console.table(results);
+const medians = {
+  firstPaintMs: median(results.map((r) => r.toFirstPaintMs)),
+  readyMs: median(results.flatMap((r) => r.toReadyMs ?? [])),
+  firstRowMs: median(results.flatMap((r) => r.toFirstRowMs ?? [])),
+  workingSetMB: median(results.map((r) => r.workingSetMB)),
+  footprintMB: median(results.map((r) => r.footprintMB ?? Number.NaN)),
+};
 console.log(
-  `Median: first paint ${median(results.map((r) => r.toFirstPaintMs))} ms, ` +
-    `workspace ready ${median(results.flatMap((r) => r.toReadyMs ?? []))} ms, ` +
-    `first sidebar row ${median(results.flatMap((r) => r.toFirstRowMs ?? []))} ms, ` +
-    `idle working set ${median(results.map((r) => r.workingSetMB))} MB, ` +
-    `idle footprint ${median(results.map((r) => r.footprintMB ?? Number.NaN))} MB (after ${idleMs} ms)`,
+  `Median: first paint ${medians.firstPaintMs} ms, workspace ready ${medians.readyMs} ms, ` +
+    `first sidebar row ${medians.firstRowMs} ms, idle working set ${medians.workingSetMB} MB, ` +
+    `idle footprint ${medians.footprintMB} MB (after ${idleMs} ms)`,
 );
+
+// Far above what a laptop takes (0.6 s to the first paint, 262 MB unpacked), so that a slow shared
+// runner passes and only something that became many times worse fails.
+const BUDGETS = { sizeMB: 500, firstPaintMs: 10_000, readyMs: 15_000, workingSetMB: 2_000 };
+
+if (args.includes("--check")) {
+  const measured = { ...medians, sizeMB: Number(size) / 1024 };
+  const over = (Object.keys(BUDGETS) as (keyof typeof BUDGETS)[]).filter(
+    // What was not measured (NaN) is over.
+    (name) => !(measured[name] <= BUDGETS[name]),
+  );
+  for (const name of over) console.error(`${name}: ${measured[name]}, over ${BUDGETS[name]}`);
+  if (over.length) process.exit(1);
+}

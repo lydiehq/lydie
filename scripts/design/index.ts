@@ -1,5 +1,5 @@
 // What the native apps draw with, from the web's own: the theme in Swift, Kotlin and the design tokens format,
-// the icon font and the covers' colours.
+// and the icon font.
 //
 //   bun run design           writes them
 //   bun run design:check     fails when one is out of date

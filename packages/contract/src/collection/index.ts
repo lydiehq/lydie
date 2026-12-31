@@ -4,13 +4,16 @@ export * from "./calendar-model.ts";
 export * from "./chart-model.ts";
 export * from "./chips-model.ts";
 export * from "./filter-model.ts";
+export * from "./filter-type.ts";
 export * from "./group-order.ts";
 export * from "./implied.ts";
 export * from "./page-layout.ts";
 export * from "./parse.ts";
+export * from "./relative-date.ts";
 export * from "./search.ts";
 export * from "./templates-model.ts";
 export * from "./values.ts";
+export * from "./view-config.ts";
 export * from "./view-model.ts";
 export {
   indexAt,

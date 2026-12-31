@@ -6,6 +6,7 @@ import {
   httpError,
   type PublishResult,
   toHtml,
+  withoutAppLinks,
 } from "@lydie/connectors-sdk";
 import { z } from "zod";
 
@@ -13,8 +14,9 @@ import { z } from "zod";
 // endpoint. Events follow the Standard Webhooks spec (https://www.standardwebhooks.com):
 // `webhook-id`, `webhook-timestamp` and `webhook-signature: v1,<base64 HMAC-SHA256 of
 // "id.timestamp.body">` with a `whsec_` secret, so existing verifier libraries work. The id is
-// derived from the document and the content hash, so a retried delivery carries the same id and
-// receivers can drop duplicates (delivery is at least once).
+// derived from the run, the document and the content hash, so a retried delivery carries the same id
+// and receivers can drop duplicates (delivery is at least once), and the same change made again
+// later carries another.
 
 const Settings = z.object({
   url: z.url().describe("Where events are POSTed."),
@@ -123,7 +125,7 @@ export const webhookConnector: Connector<Settings, Config> = {
         updatedAt: doc.updatedAt,
       },
     };
-    if (config.include.includes("markdown")) payload.markdown = doc.markdown;
+    if (config.include.includes("markdown")) payload.markdown = withoutAppLinks(doc.markdown);
     if (config.include.includes("html")) payload.html = toHtml(doc.markdown, helpers);
     const content = stableJson(payload);
     return { key: doc.id, title: doc.title, payload, content, rewrites: [] };
@@ -131,7 +133,9 @@ export const webhookConnector: Connector<Settings, Config> = {
 
   hash: (rendered) => sha256(rendered.content),
 
-  async open(ctx) {
+  async open(ctx, _config, run) {
+    const deliveryId = (documentId: string, what: string) =>
+      `msg_${sha256(`${run?.id ?? ""}:${documentId}:${what}`).slice(0, 32)}`;
     return {
       async publish(items) {
         const results: PublishResult[] = [];
@@ -142,7 +146,7 @@ export const webhookConnector: Connector<Settings, Config> = {
             timestamp: new Date().toISOString(),
             data: { ...(item.rendered.payload as Record<string, unknown>), contentHash: hash },
           };
-          await deliver(ctx, `msg_${sha256(`${item.documentId}:${hash}`).slice(0, 32)}`, event);
+          await deliver(ctx, deliveryId(item.documentId, hash), event);
           results.push({
             documentId: item.documentId,
             externalId: item.documentId,
@@ -154,7 +158,7 @@ export const webhookConnector: Connector<Settings, Config> = {
       },
       async unpublish(items) {
         for (const item of items) {
-          await deliver(ctx, `msg_${sha256(`${item.documentId}:unpublished`).slice(0, 32)}`, {
+          await deliver(ctx, deliveryId(item.documentId, "unpublished"), {
             type: "publication.unpublished",
             timestamp: new Date().toISOString(),
             data: { document: { id: item.documentId } },

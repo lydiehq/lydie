@@ -2,7 +2,6 @@ export * from "./calendar.ts";
 export * from "./chart.ts";
 export * from "./choices.ts";
 export * from "./contract.ts";
-export * from "./cover.ts";
 export * from "./drag.ts";
 export * from "./filter.ts";
 export * from "./items.ts";

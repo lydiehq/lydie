@@ -74,6 +74,13 @@ describe("filter chips", () => {
     ]);
   });
 
+  test("people go by their names", () => {
+    const owner = prop("P6", "Owner", "person");
+    const names = new Map([["u1", "Ada"]]);
+    const chips = filterChips(cond("P6", "in", [{ me: true }, "u1", "gone"]), [owner], names);
+    expect(chips.kind === "simple" && chips.chips[0]?.valueLabel).toBe("Me, Ada, gone");
+  });
+
   test("a single condition (not a group) is one chip", () => {
     const chips = filterChips(cond("P1", "eq", "Todo"), properties);
     expect(chips.kind === "simple" && chips.chips[0]?.valueLabel).toBe("Todo");

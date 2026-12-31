@@ -3,13 +3,13 @@
 import { ViewConfig } from "@lydie/contract";
 import type { DatabaseProperty, DatabaseView, OperationId } from "@lydie/contract";
 
-import type { Call } from "./recording.ts";
-import { OTHER_WS, WS } from "./seeds.ts";
+import type { As, Call } from "./recording.ts";
+import { AGENT, OTHER_WS, WS } from "./seeds.ts";
 import type { WorkspaceSeed } from "./seeds.ts";
 
 export type Tried = {
   // Run before the first input.
-  before?: Call[];
+  before?: (Call & { as?: As })[];
   takes: unknown[];
   // Refused for what the workspace holds.
   refuses?: unknown[];
@@ -175,7 +175,10 @@ export function operationTrials({
         { workspaceId: WS, includeDeleted: true },
         { workspaceId: WS, rootId: s.projects },
         { workspaceId: "nobody" },
+        { workspaceId: WS, limit: 2 },
+        { workspaceId: WS, limit: 2, cursor: "o2" },
       ],
+      refuses: [{ workspaceId: WS, cursor: "not one" }],
     },
     "doc.listChildren": {
       takes: [
@@ -191,7 +194,9 @@ export function operationTrials({
         { workspaceId: WS, query: "TSK-1", limit: 1 },
         { workspaceId: WS, query: "Jurnal" },
         { workspaceId: WS, query: "nothing like it" },
+        { workspaceId: WS, query: "atlas", cursor: "o1" },
       ],
+      refuses: [{ workspaceId: WS, query: "atlas", cursor: "not one" }],
     },
     "doc.backlinks": { takes: [{ id: s.atlas }, { id: s.acme }, { id: s.twinA }] },
     "doc.blockBacklinks": {
@@ -308,7 +313,17 @@ export function operationTrials({
     "favorite.list": { takes: [{ workspaceId: WS }, { workspaceId: OTHER_WS }] },
     "history.listSessions": { takes: [{}, { workspaceId: OTHER_WS, limit: 1 }] },
     "history.listBySession": { takes: [{ sessionId: "none" }] },
-    "history.undoSession": { takes: [{ sessionId: "none" }] },
+    "history.undoSession": {
+      before: [
+        {
+          operation: "doc.rename",
+          input: { id: s.roadmap, title: "Road" },
+          as: { actor: AGENT, session: "mcp-1", stack: "agent" },
+        },
+      ],
+      takes: [{ sessionId: "mcp-1" }],
+      refuses: [{ sessionId: "none" }],
+    },
     "activity.list": {
       before: [
         { operation: "doc.rename", input: { id: s.roadmap, title: "Road" } },
@@ -416,6 +431,28 @@ export function operationTrials({
     "database.restore": {
       takes: [{ id: s.wasDb }, { id: s.db }],
       refuses: [{ id: s.atlas }],
+    },
+    "database.setOwner": {
+      takes: [
+        { id: s.db, owner: { plugin: "tasks", key: "tasks", roles: { status: s.status } } },
+        { id: s.db, owner: null },
+      ],
+      refuses: [{ id: s.db, owner: { plugin: "tasks", key: "tasks", roles: { due: UNKNOWN } } }],
+    },
+    "database.ensureOwned": {
+      takes: [
+        {
+          workspaceId: WS,
+          owner: { plugin: "tasks", key: "tasks" },
+          plan: {
+            title: "Tasks",
+            properties: [
+              { role: "status", name: "Status", type: "status" },
+              { role: "due", name: "Due", type: "date" },
+            ],
+          },
+        },
+      ],
     },
     "database.setDefinition": {
       takes: [

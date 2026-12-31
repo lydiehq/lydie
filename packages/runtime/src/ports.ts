@@ -19,6 +19,7 @@ import type {
   Link,
   LydieEvent,
   OutgoingLink,
+  PageStanding,
   SchemaRewrite,
   SearchHit,
   ThreadRow,
@@ -98,6 +99,10 @@ export type DocsRead = {
   // Live documents whose `properties[key]` is `value` or a list holding it. May include more
   // (the caller checks); order is unspecified.
   withPropertyValue?(workspaceId: string, key: string, value: string): Promise<Document[]>;
+  // Where these documents stand, by id. Absent where pages have no space (a folder).
+  spaces?(ids: readonly string[]): Promise<ReadonlyMap<string, PageStanding>>;
+  // Which of these documents the caller may edit. Absent where everything readable is editable.
+  editable?(ids: readonly string[]): Promise<ReadonlySet<string>>;
 };
 
 export type DocsWrite = {
@@ -346,6 +351,8 @@ export type ViewPatch = Partial<
   >
 >;
 
+export type PersonName = { id: string; name: string };
+
 // What `database.query` asks a backend that can run views natively (SQL). Everything the query
 // needs is resolved up front: the live schema, rollup targets, the user and the clock.
 export type ViewQuery = {
@@ -357,6 +364,9 @@ export type ViewQuery = {
   // Every property of the other collections whose formulas or rollups a rollup reads, at any hop
   // (`resolveSchemas`): those targets are evaluated in their own collection. Absent: none.
   schemas?: readonly DatabaseProperty[];
+  // The workspace's people, each once, when the view sorts or groups by a property that holds them
+  // (`DatabasesRead.people`). Absent: people go by their id.
+  people?: readonly PersonName[];
   databaseFilter: Database["config"]["filter"];
   // Row templates (the database's `templateIds`): never part of a view. Absent: none.
   templateIds?: readonly string[];
@@ -367,6 +377,8 @@ export type ViewQuery = {
   me: string | null;
   now: string;
   today: string;
+  // The IANA time zone whose days created and updated times fall on (`dateText`). Absent: UTC.
+  timeZone?: string;
   // Also compute the view's summaries (ViewResult.summaries, ViewGroup.summaries). A backend
   // may leave them out: readers then compute them from the rows.
   aggregates?: boolean;
@@ -392,6 +404,8 @@ export type DatabasesRead = {
     key: string,
     limit?: number,
   ): Promise<{ id: string; value: string }[]>;
+  // The names of a workspace's people by user id, those known, each once.
+  people?(workspaceId: string): Promise<PersonName[]>;
   // Runs a view natively. Without it, the runtime evaluates views in JavaScript over the rows.
   query?(query: ViewQuery): Promise<ViewResult>;
 };
@@ -485,6 +499,8 @@ export type Blob = {
   // the store keeps elsewhere until released, when they were released). Without it nothing is
   // collected.
   list?(): Promise<BlobEntry[]>;
+  // A workspace that is a folder: its attachments folder, and where an attachment's file is.
+  folder?: { attachmentsFolder(): string; pathOf(attachmentId: string): string | null };
 };
 
 export type BlobEntry = { key: string; modifiedAt: number };

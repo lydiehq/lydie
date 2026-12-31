@@ -41,7 +41,8 @@ export type WindowContext = {
   listening: boolean;
   // A panel ("capture"). `wanted`: it should be on screen. `sized`: its page has said how tall
   // its content is, so there is something to show; false again once the page closes it.
-  panel?: { wanted: boolean; sized: boolean };
+  // `copied`: text copied since a panel was last asked for, which the page offers to capture.
+  panel?: { wanted: boolean; sized: boolean; copied: string | null };
 };
 
 export type OpenOptions = {
@@ -62,6 +63,8 @@ export type WindowEnvironment = {
   updateState(): UpdateState;
   // Windows appear without taking focus and keep rendering while covered (LYDIE_BACKGROUND, e2e).
   background?: boolean;
+  // The clipboard's text, for the panel's offer of what was just copied.
+  readClipboard?(): string | Promise<string>;
   onFocus(context: WindowContext): void;
   // Trackpad scroll phases for two-finger swipes (macOS, when the addon loaded).
   trackpad?: TrackpadAddon | null;
@@ -73,6 +76,7 @@ export type WindowEnvironment = {
 const isMac = process.platform === "darwin";
 const DEFAULT_SIZE = { width: 1200, height: 800 };
 const PANEL_SIZE = { width: 560, height: 180 };
+const MAX_COPIED = 100_000;
 
 // Where a panel appears: centred on the display the pointer is on, a quarter of the way down.
 function panelPosition(): { x: number; y: number } {
@@ -166,7 +170,12 @@ export class WindowManager {
   private readonly byContents = new Map<number, WindowContext>();
   private lastFocusedId: string | null = null;
 
+  // What the clipboard held when a panel was last asked for: only what is copied after that is
+  // offered, and only once.
+  private clipboardSeen = "";
+
   constructor(private readonly env: WindowEnvironment) {
+    void this.clipboardText().then((text) => (this.clipboardSeen = text));
     // The window buttons' colours follow the theme, when the app or the system changes it.
     if (overlay) nativeTheme.on("updated", () => this.restyleOverlays());
   }
@@ -236,9 +245,22 @@ export class WindowManager {
     const panel = context.panel;
     if (!panel || context.win.isDestroyed()) return context;
     panel.wanted = true;
+    const text = await this.clipboardText();
+    panel.copied =
+      text.trim() && text !== this.clipboardSeen && text.length <= MAX_COPIED ? text : null;
+    this.clipboardSeen = text;
+    if (context.win.isDestroyed()) return context;
     this.deliverAction(context, action);
     if (panel.sized) this.revealPanel(context);
     return context;
+  }
+
+  private async clipboardText(): Promise<string> {
+    try {
+      return (await this.env.readClipboard?.()) ?? "";
+    } catch {
+      return "";
+    }
   }
 
   // Off screen; the window and its page stay for the next time.
@@ -402,7 +424,7 @@ export class WindowManager {
       documentCleanups: new Set(),
       pendingActions: [],
       listening: false,
-      ...(isPanel ? { panel: { wanted: false, sized: false } } : {}),
+      ...(isPanel ? { panel: { wanted: false, sized: false, copied: null } } : {}),
     };
     const contentsId = win.webContents.id;
     this.byContents.set(contentsId, context);

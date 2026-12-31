@@ -57,6 +57,8 @@ mcpToolOf(op): McpToolSpec | null         // the operation's tool, or null
 createRegistry(...ops): RegistryOf<T>     // rejects duplicate ids, routes, MCP names, CLI commands
 operations                                // every operation (typed by id)
 type OperationId, Operations, Registry, AnyOperation, InputOf<O>, ParsedInputOf<O>, OutputOf<O>, UndoSpec
+foldText(text), FOLDED_LETTERS            // text as collection views order and match it, in every engine:
+                                          // Latin letters lower-case and without marks, from one table
 SCOPES, type Scope, hasScope(granted, scope) // "docs:read" | "docs:write" | "inbox:write";
                                           // docs:write covers inbox:write
 CAPTURE_TYPES, CaptureType                // inbox.capture's `type`: article | selection |
@@ -83,6 +85,8 @@ NativeRequest, NativeCapture, FolderDestination, RELAY_LAUNCH, type NativeRespon
                                           // upload (a file's bytes, base64, ≤ CLIPPER_NATIVE_MAX_FILE),
                                           // capture (inbox.capture's input without workspaceId),
                                           // show. A shape change raises CLIPPER_NATIVE_PROTOCOL.
+type UploadResult, UploadConflict, DocConflict // what the core answers to uploaded operations, and
+                                          // a body conflict as the app keeps it (src/upload.ts)
 ```
 
 Operations (mutations marked M; `undo` none marked ✗):
@@ -136,7 +140,7 @@ InverseStep { op, input }, HistoryEntry, HistorySession, Warning, BodyEdit
 // Filters ⇄ Bases statements: toBaseFilter(Root), fromBaseFilter, conditionExpr, exprCondition,
 //   propertyRef, propertyRefString, ME_TOKEN ("@me"), rollupFormula
 // Values: checkValue, convertValue (type changes), toFileValue / fromFileValue (ids ⇄ links),
-//   operatorsFor(type), groupable(type), sortable(type), formatsNumbers(type)
+//   operatorsFor(type), sortable(type), formatsNumbers(type)
 // Team rows synced from the core (empty locally): WorkspaceMemberRow, TeamspaceRow, TeamspaceMemberRow,
 //   DocumentGrantRow, DocumentAccess, AccessLevelValue, ACCESS_LEVELS
 
@@ -266,6 +270,20 @@ collection's pages are synced from (plugins/connectors: "letterboxd", "rss", "op
 contract only stores it: what a connector does is client code, and settings are not secret
 (they sync and sit in the folder).
 
+`config.owner` (`DatabaseOwner { plugin, key, roles, hidden }`, absent by default) marks the
+collection a plugin shows through a page of its own (Tasks, Clips; LYD-712). The plugin finds it
+by this, never by its title, and reads properties through `roles` (role → property id), so
+everything can be renamed. `database.ensureOwned({ workspaceId, owner, plan })` finds it or makes
+it from an `OwnedPlan` (`database/owned.ts`) with ids derived from the workspace and the person (`ownedId`), adds
+back a planned property a role has lost, and returns one in the trash as `trashed` without making
+a second. `database.setOwner` binds, rebinds or releases. While owned, a property a role names
+cannot be deleted or change type and the collection cannot be turned back into a page
+(`forbidden`); rows, other properties and views stay free. The guard is against accidents, not a
+boundary, and does not apply to `system` actors: the file bridge writes what the folder says and
+the next `ensureOwned` repairs it. Written to the `.base` file as `lydie.owner`; one that does not
+parse reads back as an ordinary collection, and a role whose property is not in the file is
+dropped.
+
 `key` is the frontmatter key (default: the name as typed); renaming a property changes only its display
 name (`displayName` in the .base file). Rows store option _names_ (readable files); renaming an option
 rewrites the rows that use it in one undoable step. Deleting a property keeps the values in the rows.
@@ -377,7 +395,7 @@ The published spec is developers.lydie.co/folder-format, checked against the exa
 
 The one writer of the local folder layout, shared by the file bridge and every export
 (`planFolder` and `frontmatterBlock` are in `@lydie/contract/files`; the rest in the main entry):
-`planFolder({ workspaceId, documents, databases, attachments, attachmentsFolder? })` → `{ entries,
+`planFolder({ workspaceId, documents, databases, attachments, attachmentsFolder?, attachmentPath? })` → `{ entries,
 keyOf(id), attachmentLink(documentId, link), databaseLink(link), meta(written?) }`. Entries are notes (`<key>.md`, `head` = frontmatter with `id:`; a
 database's own note is `optional`), `.base` files, attachments (once per SHA-256) and empty database
 folders; `meta()` gives `.lydie/workspace.json`, `ids.json`, `order.json` and `attachments.json`.
@@ -435,7 +453,9 @@ docUrl? }`). Don't copy this logic into a server.
 - `attachmentForPage(candidates, documentId)` (`src/attachment-names.ts`): which of the
   attachments of one file name `![[name]]` on a page means: the page's own, else a workspace file,
   else another page's, in `candidates` order within each. File names are not unique, so every
-  by-name lookup (embeds, covers, publishing, exports) goes through it.
+  by-name lookup (embeds, publishing, exports) goes through it. `attachmentAt(candidates,
+target, documentId)` first takes the one at the path the target names (keyed by
+  `attachmentNameKey`); `relativeFileOf(href)` is the file a Markdown link or image names, or null.
 - `webDocUrl(webUrl, workspace, { id, title })` (`src/web-url.ts`): a hosted document's link,
   `<webUrl>/w/<slug or id>/d/<title>-<id as 32 hex digits>`; `docUrlSegment(id, title)` is the
   `d/…` part, which @lydie/app's `appUrl` uses too. Build document links with these, never by hand.

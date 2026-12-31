@@ -1,6 +1,9 @@
 // A live query of a view, as both apps ask for it and read it.
+import { ViewConfig } from "../database/index.ts";
 import type {
   DatabaseDefinition,
+  FilterNode,
+  GroupBy,
   ViewConfigInput,
   ViewGroup,
   ViewRow,
@@ -22,6 +25,8 @@ export type ViewParams = {
   me?: string | null;
   // The user's local date (YYYY-MM-DD) for relative date filters; default the device's.
   today?: string;
+  // The IANA time zone whose days created and updated times fall on; default the device's.
+  timeZone?: string;
   // Also compute the view's summaries (`config.summaries`): on the meta item over the whole view,
   // and on each group when the view is grouped but not sub-grouped. A backend may leave some or
   // all out; compute those from the rows.
@@ -62,7 +67,8 @@ export type ViewWindowState = {
   // With `aggregates`: the view's summaries the backend computed (null: none, compute them from
   // the rows); each group carries its own in `summaries` when the view is grouped once.
   summaries: ViewSummaries | null;
-  // The query this result answers: the previous one while a new one loads, null before the first.
+  // The query this result answers: the previous one while a new one of the same groups loads
+  // (`canStandIn`), null before the first.
   answers: ViewParams | null;
   // Nothing to show yet (first load).
   isLoading: boolean;
@@ -111,27 +117,52 @@ export function toWindow(state: ViewItemsState, params: ViewParams | null): View
   };
 }
 
-// The window for a handle's state: the same object while the state is, and while a new query of the same database loads the last result that had data.
+const grouping = (by: Pick<GroupBy, "propertyId" | "dateBucket"> | null | undefined) =>
+  by === undefined ? "as saved" : by && [by.propertyId, by.dateBucket ?? "month"];
+
+const groupsAsked = ({ databaseId, viewId, rowId, view }: ViewParams) =>
+  JSON.stringify([
+    databaseId,
+    viewId,
+    rowId,
+    grouping(view?.config?.groupBy),
+    grouping(view?.config?.subGroupBy),
+  ]);
+
+// Whether the answer to `before` may show while `next` loads: both ask for the same groups of one
+// view (another window, search, sort or fold of them). In other groups a page has other places, and
+// a page in two of them would be listed twice where nothing is grouped.
+export function canStandIn(before: ViewParams | null, next: ViewParams | null): boolean {
+  return before !== null && next !== null && groupsAsked(before) === groupsAsked(next);
+}
+
+// The window for a handle's state: the same object while the state is, and while a new query loads
+// the last result that can stand in for it.
 export function createWindowCache() {
   let key = "";
   let state: ViewItemsState | null = null;
   let result = EMPTY;
-  let ready: { databaseId: string | null; window: ViewWindowState } | null = null;
+  let ready: ViewWindowState | null = null;
   return (handle: ViewHandle, params: ViewParams | null): ViewWindowState => {
-    const databaseId = params?.databaseId ?? null;
     const next = handle.getSnapshot();
     if (key === handle.key && state === next) return result;
     key = handle.key;
     state = next;
-    if (ready && ready.databaseId !== databaseId) ready = null;
+    if (ready && !canStandIn(ready.answers, params)) ready = null;
     if (next.isLoading && ready) {
-      result = ready.window;
+      result = ready;
     } else {
       result = toWindow(next, params);
-      if (!next.isLoading && !next.error) ready = { databaseId, window: result };
+      if (!next.isLoading && !next.error) ready = result;
     }
     return result;
   };
+}
+
+// The view that shows all of a collection's pages, or those `filter` keeps. A query without a
+// `viewId` takes what it leaves out from the collection's first view, so this names every setting.
+export function allPagesView(filter: FilterNode | null = null) {
+  return { type: "table" as const, config: ViewConfig.parse({ filter }) };
 }
 
 // The view a page's own row is read from: its computed values (relation titles, rollups, formulas).

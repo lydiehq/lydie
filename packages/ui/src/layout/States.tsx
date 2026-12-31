@@ -213,28 +213,30 @@ export function SyncIndicator({
     const Icon = state === "local-only" ? ComputerRegular : CloudRegular;
     const quiet = state === "local-only" || (state === "synced" && parts.length === 1);
     return (
-      <WithTooltip label={label} placement="top" offset={8}>
-        <span
-          role="status"
-          tabIndex={0}
-          aria-label={`Sync status: ${label}`}
-          className={clsx(
-            "relative inline-flex size-6 shrink-0 items-center justify-center rounded-md text-gray-500",
-            className,
-          )}
-        >
-          <Icon className="size-4" aria-hidden />
-          {!quiet && (
-            <span
-              aria-hidden
-              className={clsx(
-                "absolute top-0.5 right-0.5 size-1.5 rounded-full ring-2 ring-canvas",
-                DOT[state],
-              )}
-            />
-          )}
-        </span>
-      </WithTooltip>
+      <span role="status" className="inline-flex shrink-0">
+        <WithTooltip label={label} placement="top" offset={8}>
+          <span
+            role="img"
+            tabIndex={0}
+            aria-label={`Sync status: ${label}`}
+            className={clsx(
+              "relative inline-flex size-6 shrink-0 items-center justify-center rounded-md text-gray-500",
+              className,
+            )}
+          >
+            <Icon className="size-4" aria-hidden />
+            {!quiet && (
+              <span
+                aria-hidden
+                className={clsx(
+                  "absolute top-0.5 right-0.5 size-1.5 rounded-full ring-2 ring-canvas",
+                  DOT[state],
+                )}
+              />
+            )}
+          </span>
+        </WithTooltip>
+      </span>
     );
   }
   return (

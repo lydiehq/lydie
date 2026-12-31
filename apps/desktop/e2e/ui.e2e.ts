@@ -179,4 +179,63 @@ describe("desktop UI on a folder", () => {
     expect(text).toMatch(/\[\[(Projects|Archive)\/Plan\]\]/);
     await setSettings({ linkFormat: null, linkPath: null });
   });
+
+  it("tabs close, reopen and switch by keyboard, and a tab goes back and forward", async () => {
+    const run = (command: string) =>
+      page.evaluate((id) => (window as any).__lydie.host.app.runCommand(id), command);
+    const open = (title: string, mode?: "tab") =>
+      page.evaluate(
+        async ({ title, mode }) => {
+          const { host } = (window as any).__lydie;
+          const { workspaceId } = host.backend.info;
+          const pages = await host.backend.query("doc.tree", { workspaceId });
+          const { id } = pages.find((page: { title: string }) => page.title === title);
+          host.app.openDoc(id, mode ? { mode } : undefined);
+        },
+        { title, mode },
+      );
+    const press = async (keys: string) => {
+      // Not into the text of a page.
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await page.keyboard.press(keys);
+    };
+    const shows = (text: string) =>
+      page
+        .locator("[data-testid=tab-view][data-focused] [data-doc-content]")
+        .filter({ hasText: text })
+        .waitFor();
+    const tabs = async (count: number) => {
+      const found = await poll(
+        () => page.getByTestId("tab").count(),
+        (n) => n === count,
+      );
+      expect(found).toBe(count);
+    };
+
+    await run("core.closeAllTabs");
+    await open("Other");
+    await shows("Other note.");
+    await open("Daily log", "tab");
+    await shows("Daily.");
+    await tabs(2);
+
+    await press("ControlOrMeta+1");
+    await shows("Other note.");
+    await press("Control+Tab");
+    await shows("Daily.");
+    await press("ControlOrMeta+w");
+    await shows("Other note.");
+    await tabs(1);
+    await press("ControlOrMeta+Shift+t");
+    await shows("Daily.");
+    await tabs(2);
+
+    // A page no tab has, or its own tab would come to the front.
+    await open("Links");
+    await shows("Links:");
+    await press("ControlOrMeta+BracketLeft");
+    await shows("Daily.");
+    await press("ControlOrMeta+BracketRight");
+    await shows("Links:");
+  });
 });

@@ -82,7 +82,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": true,
         "x-lydie-idempotent": false,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       }
     },
     "/account/sessions": {
@@ -131,7 +132,8 @@
         "x-lydie-kind": "query",
         "x-lydie-scopes": ["docs:read"],
         "x-lydie-destructive": false,
-        "x-lydie-idempotent": true
+        "x-lydie-idempotent": true,
+        "x-lydie-session-only": true
       }
     },
     "/account/sessions/revoke-others": {
@@ -180,7 +182,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": true,
         "x-lydie-idempotent": true,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       }
     },
     "/account/sessions/{sessionId}": {
@@ -238,7 +241,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": true,
         "x-lydie-idempotent": true,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       }
     },
     "/api-tokens/{tokenId}": {
@@ -296,14 +300,15 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": true,
         "x-lydie-idempotent": true,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       }
     },
     "/attachments": {
       "post": {
         "operationId": "attachment.create",
         "summary": "Add an attachment",
-        "description": "Records an attachment whose bytes are already stored under their SHA-256 (the Blob port locally, an upload URL when hosted). Several attachments may share the same bytes. To show it in a document, write `![[<filename>]]` in the body (as the app does), or `![alt](attachment:<id>)` to point at this attachment by id.",
+        "description": "Records a file whose bytes are already stored under their SHA-256 (hosted: at an upload URL). Several may share the same bytes. To show it in a document, write `![[<filename>]]` in the body, or `![alt](attachment:<id>)`.",
         "tags": ["attachment"],
         "parameters": [
           {
@@ -2423,7 +2428,7 @@
                     "maxLength": 255
                   },
                   "teamspaceId": {
-                    "description": "Hosted: the teamspace a new top-level database goes into (null: the creator's private section; absent: the workspace's default teamspace, which every member shares). Ignored with parentId or documentId, and in local mode.",
+                    "description": "Hosted, top-level databases: the teamspace it goes into (null: the creator's private section; absent: the default teamspace, which every member shares).",
                     "anyOf": [
                       {
                         "type": "string",
@@ -4265,7 +4270,7 @@
                     "type": "string"
                   },
                   "teamspaceId": {
-                    "description": "Hosted: the teamspace a top-level page goes into (null: the creator's private section; absent: the workspace's default teamspace, which every member shares). Ignored for child pages, which share their parent's space, and in local mode.",
+                    "description": "Hosted, top-level pages: the teamspace it goes into (null: the creator's private section; absent: the default teamspace, which every member shares).",
                     "anyOf": [
                       {
                         "type": "string",
@@ -4918,6 +4923,10 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "allowCopy": {
+                    "default": true,
+                    "type": "boolean"
                   }
                 }
               }
@@ -5326,7 +5335,7 @@
       "patch": {
         "operationId": "doc.update",
         "summary": "Update a document",
-        "description": "Changes a document's title, properties and body in one step, all or nothing; pass any of them. properties is merged into the document's properties and unset removes keys; on a database row they are its values, keyed by property id, key or name and checked like write_database_rows. markdown replaces the body, or edits are applied in order: replace swaps oldStr for newStr, insertBefore/insertAfter put newStr next to oldStr, prepend/append add newStr as a block at the start/end. oldStr is matched against the Markdown from fetch_doc and must occur exactly once unless replaceAll. expectedVersion (from fetch_doc) makes a stale body write a conflict.",
+        "description": "Changes a document's title, properties and body in one step, all or nothing; pass any. properties is merged into the document's and unset removes keys; on a database row they are its values, as in write_database_rows. markdown replaces the body, or edits run in order: replace swaps oldStr for newStr, insertBefore/insertAfter put newStr next to oldStr, prepend/append add newStr as a block at the start/end. oldStr must occur exactly once in fetch_doc's Markdown unless replaceAll. expectedVersion (from fetch_doc) makes a stale body write a conflict.",
         "tags": ["doc"],
         "parameters": [
           {
@@ -6805,7 +6814,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": false,
         "x-lydie-idempotent": true,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       }
     },
     "/invitations/decline": {
@@ -6870,7 +6880,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": false,
         "x-lydie-idempotent": true,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       }
     },
     "/invitations/lookup": {
@@ -7094,7 +7105,8 @@
         "x-lydie-scopes": [],
         "x-lydie-destructive": false,
         "x-lydie-idempotent": true,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-public": true
       }
     },
     "/oauth-grants/{grantId}": {
@@ -7152,7 +7164,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": true,
         "x-lydie-idempotent": true,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       }
     },
     "/oauth/requests/{id}": {
@@ -7202,7 +7215,8 @@
         "x-lydie-kind": "query",
         "x-lydie-scopes": ["docs:read"],
         "x-lydie-destructive": false,
-        "x-lydie-idempotent": true
+        "x-lydie-idempotent": true,
+        "x-lydie-session-only": true
       }
     },
     "/oauth/requests/{id}/decision": {
@@ -7287,7 +7301,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": false,
         "x-lydie-idempotent": false,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       }
     },
     "/publications/{id}": {
@@ -7831,6 +7846,9 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "allowCopy": {
+                    "type": "boolean"
                   }
                 }
               }
@@ -8974,7 +8992,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": false,
         "x-lydie-idempotent": false,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       },
       "get": {
         "operationId": "workspace.list",
@@ -9098,7 +9117,7 @@
       "post": {
         "operationId": "activity.list",
         "summary": "List workspace activity",
-        "description": "Lists what happened in a workspace, most recent first: documents created, renamed, moved, edited, deleted; files added; database changes; on a hosted workspace also members, teamspaces, sharing, API tokens and publishing. Repeated changes to the same thing by the same actor within a few minutes are one item with a count. Page with `cursor`.",
+        "description": "Lists what happened in a workspace, most recent first: changes to documents, files and databases; when hosted also to members, teamspaces, sharing, API tokens and publishing. Repeated changes to one thing by one actor within a few minutes are one item with a count. Page with `cursor`.",
         "tags": ["activity"],
         "parameters": [
           {
@@ -9297,7 +9316,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": false,
         "x-lydie-idempotent": false,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       },
       "get": {
         "operationId": "apiToken.list",
@@ -9352,7 +9372,8 @@
         "x-lydie-kind": "query",
         "x-lydie-scopes": ["docs:read"],
         "x-lydie-destructive": false,
-        "x-lydie-idempotent": true
+        "x-lydie-idempotent": true,
+        "x-lydie-session-only": true
       }
     },
     "/workspaces/{workspaceId}/attachments": {
@@ -10018,7 +10039,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": true,
         "x-lydie-idempotent": false,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       }
     },
     "/workspaces/{workspaceId}/export": {
@@ -10283,7 +10305,7 @@
       "post": {
         "operationId": "inbox.capture",
         "summary": "Add to the inbox",
-        "description": "Adds to the workspace's inbox, a top-level page named Inbox (made when missing). Without a title the text is appended as a list item, after `time` (e.g. 09:41) when given. With a title it becomes a page in the inbox: the text as its body, `url` as its Link, `type` as its Type, `properties` as its other properties and `attachments` as its files (stored first; hosted: POST /workspaces/{workspaceId}/inbox/uploads); the first one makes the inbox a collection. A typed one goes to the collection that takes that type of web clip, when there is one (its settings; `route: false` keeps it in the inbox), filling the properties its fields match. Needs only inbox:write, so a capture-only token (a web clipper, an automation) can't read or change anything else. Returns ids and where it went.",
+        "description": "Adds to the workspace's inbox, a top-level page named Inbox (made when missing). Without a title the text is appended as a list item, after `time` when given. With a title it becomes a page in the inbox (then a collection), with `url` as its Link, `type` as its Type and `attachments` as its files (stored first; hosted: POST /workspaces/{workspaceId}/inbox/uploads). A typed one goes to the collection set to take that type of web clip, if any. inbox:write alone reaches only the inbox and those. Returns ids and where it went.",
         "tags": ["inbox"],
         "parameters": [
           {
@@ -10359,7 +10381,7 @@
                   },
                   "route": {
                     "default": true,
-                    "description": "false: the inbox, even when a collection takes this type of clip.",
+                    "description": "false: always the inbox.",
                     "type": "boolean"
                   }
                 },
@@ -10778,7 +10800,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": true,
         "x-lydie-idempotent": true,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       }
     },
     "/workspaces/{workspaceId}/members": {
@@ -11028,7 +11051,8 @@
         "x-lydie-kind": "query",
         "x-lydie-scopes": ["docs:read"],
         "x-lydie-destructive": false,
-        "x-lydie-idempotent": true
+        "x-lydie-idempotent": true,
+        "x-lydie-session-only": true
       }
     },
     "/workspaces/{workspaceId}/property-values/delete": {
@@ -11181,7 +11205,7 @@
       "get": {
         "operationId": "doc.search",
         "summary": "Search documents",
-        "description": "Full-text search over titles and bodies. Words are matched as prefixes; all words must match. A title equal to the query comes first. When nothing matches, titles similar to the query (sharing most of its letter trigrams, so typos still find them) are returned instead, without <mark> highlights.",
+        "description": "Full-text search over titles and bodies: every word must match, as a prefix. A title equal to the query comes first. When nothing matches, similar titles (typos) are returned instead, without <mark> highlights. Page with `cursor`.",
         "tags": ["doc"],
         "parameters": [
           {
@@ -11215,6 +11239,16 @@
               "minimum": 1,
               "maximum": 50
             }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "nextCursor of the previous page. Pass the same input otherwise.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         ],
         "responses": {
@@ -11230,6 +11264,10 @@
                       "items": {
                         "$ref": "#/components/schemas/SearchHit"
                       }
+                    },
+                    "nextCursor": {
+                      "description": "There is more: pass as `cursor` for the next page.",
+                      "type": "string"
                     }
                   },
                   "required": ["hits"],
@@ -11593,7 +11631,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": true,
         "x-lydie-idempotent": true,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       }
     },
     "/workspaces/{workspaceId}/trash": {
@@ -11724,7 +11763,7 @@
       "get": {
         "operationId": "doc.listTree",
         "summary": "List the document tree",
-        "description": "Lists documents depth-first in tree order. With rootId, lists that document's descendants only.",
+        "description": "Lists documents depth-first in tree order. With rootId, lists that document's descendants only. With limit, a page of them: go on with `cursor`.",
         "tags": ["doc"],
         "parameters": [
           {
@@ -11754,6 +11793,27 @@
               "default": false,
               "type": "boolean"
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "At most so many documents. Default: all.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "nextCursor of the previous page. Pass the same input otherwise.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         ],
         "responses": {
@@ -11769,6 +11829,10 @@
                       "items": {
                         "$ref": "#/components/schemas/TreeEntry"
                       }
+                    },
+                    "nextCursor": {
+                      "description": "There is more: pass as `cursor` for the next page.",
+                      "type": "string"
                     }
                   },
                   "required": ["entries"],
@@ -15501,6 +15565,18 @@
           "autoPublish": {
             "type": "boolean"
           },
+          "paused": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["creator_left", "creator_lost_access"]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why nothing is published by itself: automatic runs act for whoever made the publication or last published it, and that person left the workspace or can no longer read the page. Publishing it (publication.run) takes it over."
+          },
           "lastRunAt": {
             "anyOf": [
               {
@@ -15541,6 +15617,7 @@
           "filter",
           "config",
           "autoPublish",
+          "paused",
           "lastRunAt",
           "items",
           "createdBy",
@@ -16061,6 +16138,10 @@
           "hasPassword": {
             "type": "boolean"
           },
+          "allowCopy": {
+            "type": "boolean",
+            "description": "Whether readers are offered a copy of the page."
+          },
           "createdBy": {
             "type": ["string", "null"]
           },
@@ -16075,6 +16156,7 @@
           "includeSubpages",
           "expiresAt",
           "hasPassword",
+          "allowCopy",
           "createdBy",
           "createdAt"
         ],
@@ -17117,7 +17199,7 @@
             "maximum": 1000
           },
           "cover": {
-            "description": "board: the card image",
+            "description": "An image for cards: kept, not shown",
             "anyOf": [
               {
                 "anyOf": [
@@ -17154,15 +17236,17 @@
             ]
           },
           "coverFit": {
+            "description": "Kept, not shown",
             "type": "string",
             "enum": ["cover", "contain"]
           },
           "coverStyle": {
-            "description": "board: the card image drawn flat (default), as a book or as a video cassette",
+            "description": "Kept, not shown",
             "type": "string",
             "enum": ["flat", "book", "cassette"]
           },
           "coverAspectRatio": {
+            "description": "Kept, not shown",
             "type": "number",
             "minimum": 0.1,
             "maximum": 10
@@ -17213,7 +17297,7 @@
             "maximum": 1000
           },
           "cover": {
-            "description": "board: the card image",
+            "description": "An image for cards: kept, not shown",
             "anyOf": [
               {
                 "anyOf": [
@@ -17248,15 +17332,17 @@
             ]
           },
           "coverFit": {
+            "description": "Kept, not shown",
             "type": "string",
             "enum": ["cover", "contain"]
           },
           "coverStyle": {
-            "description": "board: the card image drawn flat (default), as a book or as a video cassette",
+            "description": "Kept, not shown",
             "type": "string",
             "enum": ["flat", "book", "cassette"]
           },
           "coverAspectRatio": {
+            "description": "Kept, not shown",
             "type": "number",
             "minimum": 0.1,
             "maximum": 10

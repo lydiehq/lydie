@@ -1,9 +1,10 @@
 // Markdown images (`![alt](src)`) in the editor, shown through `loadImageUrl`: an attachment by id
 // (`attachment:<id>`, or an API attachment URL, as agents and hosted bodies write them) through
-// its file, a remote image through the cloud's image proxy. `![[file.png]]` embeds by name are
+// its file, one by a relative path (`![](../assets/a.png)`) through the workspace's file there, a
+// remote image through the cloud's image proxy. `![[file.png]]` embeds by name are
 // EmbedBlock's.
-import { loadImageUrl } from "@lydie/plugin-api";
-import type { BackendAttachments } from "@lydie/plugin-api";
+import { loadImageUrl, watchImageFile } from "@lydie/plugin-api";
+import type { Backend } from "@lydie/plugin-api";
 import {
   Extension,
   Plugin,
@@ -15,13 +16,11 @@ import type { ProseMirrorNode } from "@lydie/plugin-api/editor";
 
 import { imageResizeGrips } from "./image-resize.ts";
 
-type Images = Pick<BackendAttachments, "url" | "remoteImageUrl">;
-
 // `resize`: what the grip on the image's edge calls with the new width (null: its own size).
 // Without it (a read-only editor) there is no grip.
 export function imageNodeView(
   node: ProseMirrorNode,
-  images: Images,
+  backend: Backend,
   resize?: (width: number | null) => void,
 ) {
   const frame = document.createElement("div");
@@ -46,9 +45,17 @@ export function imageNodeView(
     cancel();
     cancel = () => {};
     img.removeAttribute("src");
-    cancel = loadImageUrl(images, src, (url) => {
-      if (url) img.src = url;
+    let cancelUrl = () => {};
+    const stop = watchImageFile(backend, src, null, (id) => {
+      cancelUrl();
+      cancelUrl = loadImageUrl(backend.attachments, id ? `attachment:${id}` : src, (url) => {
+        if (url) img.src = url;
+      });
     });
+    cancel = () => {
+      stop();
+      cancelUrl();
+    };
   };
   show(node);
   return {
@@ -66,7 +73,7 @@ export function imageNodeView(
   };
 }
 
-export function attachmentImages(images: Images) {
+export function attachmentImages(backend: Backend) {
   return Extension.create({
     name: "attachmentImages",
     addProseMirrorPlugins() {
@@ -78,7 +85,7 @@ export function attachmentImages(images: Images) {
               image: (node, view, getPos) =>
                 imageNodeView(
                   node,
-                  images,
+                  backend,
                   view.editable
                     ? (width) => {
                         const pos = getPos();

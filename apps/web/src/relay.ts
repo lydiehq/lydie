@@ -3,7 +3,7 @@
 import type { CollabApi } from "@lydie/plugin-api/hosted";
 import { createRelayCollab, stayConnected, SyncClient, webSocket } from "@lydie/relay";
 import { indexedDbStorage } from "@lydie/relay/browser";
-import { colourFor } from "@lydie/sync";
+import { colourFor, textIn } from "@lydie/sync";
 
 import { collabApi } from "./hosted.ts";
 
@@ -28,5 +28,9 @@ export async function relayCollab(url: string, tokenUrl: string | null): Promise
     collab.leave();
     void client.save().catch(() => {});
   });
-  return collabApi(collab, user);
+  const open = (id: string) => {
+    const page = collab.open(id);
+    return Object.assign(page, { hasText: textIn(page.ydoc) });
+  };
+  return collabApi({ ...collab, open }, user);
 }

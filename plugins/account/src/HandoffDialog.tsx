@@ -31,6 +31,8 @@ export type HandoffProps = {
   // Move this browser's notes at once, without the steps (a new account's first cloud workspace):
   // into this cloud workspace, or a new one with this name (`workspaceId` null).
   move?: { workspaceId: string | null; workspaceName: string };
+  // The page to open there (`AccountApi.openScope`).
+  at?: string;
 };
 
 // `error`: why the step before it came back here.
@@ -60,6 +62,7 @@ export function HandoffDialog({ close, props }: { close: () => void; props: unkn
   const { api, state } = useAccount();
   const ask = ((props ?? {}) as HandoffProps).ask ?? null;
   const move = ((props ?? {}) as HandoffProps).move ?? null;
+  const at = ((props ?? {}) as HandoffProps).at ?? null;
   const [step, setStep] = useState<Step>({ kind: ask ? "ask" : move ? "moving" : "choose" });
   const started = useRef(false);
   const [neverAsk, setNeverAsk] = useState(false);
@@ -130,7 +133,7 @@ export function HandoffDialog({ close, props }: { close: () => void; props: unkn
   const openTarget = async (planned: HandoffPlanHandle, outcome: HandoffOutcome) => {
     // Forgotten only now, as the window leaves: until then this is still where the notes are.
     if (discard && complete(planned, outcome)) await discard().catch(() => {});
-    await api.openScope({ kind: "hosted", workspaceId: planned.target.workspaceId });
+    await api.openScope({ kind: "hosted", workspaceId: planned.target.workspaceId }, at);
     close();
   };
 
@@ -240,7 +243,7 @@ export function HandoffDialog({ close, props }: { close: () => void; props: unkn
   const notNow = async () => {
     if (!ask) return;
     if (neverAsk) app.storage.set(NEVER_ASK_KEY, true);
-    await api.openScope({ kind: "hosted", workspaceId: ask.workspaceId });
+    await api.openScope({ kind: "hosted", workspaceId: ask.workspaceId }, at);
     close();
   };
 

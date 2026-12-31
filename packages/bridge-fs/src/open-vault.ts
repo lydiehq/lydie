@@ -1,7 +1,7 @@
 // Opens a folder as a Lydie workspace from what the host provides: the folder's files, a database,
 // where snapshots live and, where there is one, git. No Node or browser APIs: `vault.ts` (Node)
 // and `browser.ts` (a folder in the browser) supply them.
-import { actorRef, LydieError, operations } from "@lydie/contract";
+import { actorRef, deviceTimeZone, LydieError, operations } from "@lydie/contract";
 import type { Actor, GettingStartedMode, LydieEvent, Operations } from "@lydie/contract";
 import {
   coreHandlers,
@@ -283,6 +283,7 @@ export async function openVaultWith(setup: VaultSetup): Promise<Vault> {
     blob: bridge.blob,
     ...(setup.exports ? { exports: setup.exports } : {}),
     versions,
+    timeZone: deviceTimeZone,
     extract: extractBody,
     events: {
       async publish(events) {
@@ -343,6 +344,7 @@ export async function openVaultWith(setup: VaultSetup): Promise<Vault> {
   async function finishOpening(): Promise<IndexReport> {
     const done = await bridge.open({
       watch: setup.watch !== false,
+      background: setup.indexInBackground === true && !fresh,
       ...(setup.indexInBackground && setup.indexAfter ? { after: setup.indexAfter } : {}),
     });
     index = done;

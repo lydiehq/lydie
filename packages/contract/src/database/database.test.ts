@@ -240,6 +240,13 @@ describe("filters", () => {
     expect(read).toEqual({ type: "group", combinator: "and", children: [node] });
   });
 
+  it("keeps containsAny of a text as written: it matches parts, not whole values", () => {
+    const statement = 'file.name.containsAny("Plan", "Draft")';
+    const read = fromBaseFilter(statement, mapping)!;
+    expect(read).toEqual({ type: "expression", expression: statement });
+    expect(toBaseFilterRoot(read, mapping)).toEqual({ and: [statement] });
+  });
+
   it("maps relations through links and keeps unknown statements", () => {
     const withLinks: FilterMapping = {
       properties,
@@ -320,7 +327,16 @@ function definition(): BaseDefinition {
       id: id(34),
       name: "List",
       type: "list",
-      config: ViewConfig.parse({ layout: { markers: "number" } }),
+      // Images on cards are no longer drawn, and a save must not lose what a view says of them.
+      config: ViewConfig.parse({
+        layout: {
+          markers: "number",
+          cover: { type: "property", propertyId: P.estimate.id },
+          coverFit: "contain",
+          coverStyle: "book",
+          coverAspectRatio: 0.7,
+        },
+      }),
     },
   ];
   return {
@@ -429,6 +445,30 @@ describe(".base files", () => {
     const read = fromBaseObjectText(yaml);
     expect(read.definition.config.source).toBeNull();
     expect(read.definition.views.length).toBe(def.views.length);
+  });
+
+  it("keeps a collection's owner in the lydie block", () => {
+    const base = definition();
+    const owner = {
+      plugin: "tasks",
+      key: "tasks",
+      roles: { due: P.due.id, status: P.status.id },
+      hidden: true,
+    };
+    const def = { ...base, config: { ...base.config, owner } };
+    const text = toBase(def, { folder: "Tasks" });
+    const yaml = parseYaml(text) as { lydie: Record<string, unknown> };
+    expect(yaml.lydie.owner).toEqual(owner);
+    expect(fromBase(text, { newId }).definition.config.owner).toEqual(owner);
+
+    yaml.lydie.owner = { ...owner, roles: { due: P.due.id, status: id(999) } };
+    expect(fromBaseObjectText(yaml).definition.config.owner?.roles).toEqual({ due: P.due.id });
+
+    yaml.lydie.owner = { plugin: "Not An Id!", key: "tasks" };
+    expect(fromBaseObjectText(yaml).definition.config.owner).toBeUndefined();
+
+    const plain = parseYaml(toBase(base, { folder: "Tasks" })) as typeof yaml;
+    expect(plain.lydie.owner).toBeUndefined();
   });
 
   it("keeps page layouts in the lydie block", () => {

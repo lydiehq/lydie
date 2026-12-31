@@ -17,7 +17,16 @@ export type PeerEdit = "steps" | "type" | "undo" | "redo" | "raw" | "wild" | "ol
 // By someone whose change comes here before the web editor has seen it: that takes out what it has no place for, and
 // the two would come as one.
 type FarEdit =
-  "empty" | "fill" | "move" | "swap" | "stray text" | "stray block" | "odd" | "seam" | "tidy";
+  | "empty"
+  | "fill"
+  | "move"
+  | "swap"
+  | "stray text"
+  | "stray block"
+  | "odd"
+  | "seam"
+  | "join"
+  | "tidy";
 const FAR: readonly PeerEdit[] = [
   "empty",
   "fill",
@@ -27,6 +36,7 @@ const FAR: readonly PeerEdit[] = [
   "stray block",
   "odd",
   "seam",
+  "join",
   "tidy",
 ];
 
@@ -244,6 +254,34 @@ function seamed(doc: Yjs.Doc, schema: Schema, Y: SharedModules["Y"], random: Ran
   const texts = textsOf(doc, schema, Y);
   if (texts.length)
     (random.pick(texts).parent as Yjs.XmlElement).insert(random.int(2), [new Y.XmlText("two")]);
+}
+
+// Where someone else's change makes one character of what is on both sides of a caret: `words`, the caret in them, and
+// what goes and comes there, after TYPED where the person has typed that.
+export const JOINED: readonly { words: string; caret: number; gone: number; put: string }[] = [
+  // An accent, a colour of skin, and the sign that has a heart drawn as a picture.
+  { words: "eb", caret: 1, gone: 0, put: "\u0301" },
+  { words: "👍b", caret: 2, gone: 0, put: "🏽" },
+  { words: "❤b", caret: 1, gone: 0, put: "\ufe0f" },
+  // Two pictures in one, a flag and a syllable.
+  { words: "👩💻", caret: 2, gone: 0, put: "\u200d" },
+  { words: "🇩x🇰", caret: 2, gone: 1, put: "" },
+  { words: "ᄒxᅡ", caret: 1, gone: 1, put: "" },
+];
+export const TYPED = "y";
+
+function joined(doc: Yjs.Doc, schema: Schema, Y: SharedModules["Y"]) {
+  for (const text of textsOf(doc, schema, Y))
+    for (const { words, caret, gone, put } of JOINED)
+      for (const typed of ["", TYPED]) {
+        const now = words.slice(0, caret) + typed + words.slice(caret);
+        const start = text.toString().indexOf(now);
+        if (start < 0) continue;
+        const at = start + caret + typed.length;
+        if (gone) text.delete(at, gone);
+        if (put) text.insert(at, put);
+        return;
+      }
 }
 
 // Two lines change places as y-tiptap writes it: by the letters that differ, each in the line that was there.
@@ -499,6 +537,7 @@ export class Peer {
       else if (edit === "move") moved(doc, schema, Y, random);
       else if (edit === "odd") rawEdit(doc, Y, random, true, true);
       else if (edit === "seam") seamed(doc, schema, Y, random);
+      else if (edit === "join") joined(doc, schema, Y);
       else if (edit === "swap") swapped(doc, schema, Y, random);
       else {
         const stray = edit === "tidy" ? "none" : edit === "stray text" ? "text" : "block";

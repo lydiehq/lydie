@@ -102,6 +102,22 @@ describe("desktop smoke", () => {
     expect(errors.external).toContain("[lydie:invalid-argument]");
   });
 
+  it("refuses the page a connection to a server the app does not use", async () => {
+    // Refused by the policy, so nothing leaves the machine.
+    const refused = await page.evaluate(async () => {
+      const violation = new Promise<string>((resolve) => {
+        document.addEventListener(
+          "securitypolicyviolation",
+          (event) => resolve(`${event.effectiveDirective} ${event.blockedURI}`),
+          { once: true },
+        );
+      });
+      await fetch("https://elsewhere.invalid/notes").catch(() => {});
+      return violation;
+    });
+    expect(refused).toStartWith("connect-src https://elsewhere.invalid");
+  });
+
   it("reaches main-process services", async () => {
     const result = await page.evaluate(async () => {
       const platform = window.lydiePlatform;
