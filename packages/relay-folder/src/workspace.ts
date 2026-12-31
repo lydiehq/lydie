@@ -20,7 +20,9 @@ export class Workspace {
   changed(id: string): void {
     const before = this.files.get(id);
     this.files.delete(id);
-    if (!before || before.title !== this.file(id).title) this.projected = null;
+    // Asking for a page's file would make the page.
+    if (!this.client.has(id)) this.projected = null;
+    else if (!before || before.title !== this.file(id).title) this.projected = null;
   }
 
   // Places changed.

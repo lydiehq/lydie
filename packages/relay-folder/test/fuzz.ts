@@ -44,6 +44,8 @@ const ACTIONS = [
   "toggle",
   "pause",
   "pause",
+  "restart",
+  "restart",
 ] as const;
 
 export function rng(seed: number): () => number {
@@ -71,7 +73,7 @@ type Written = {
   // Values written to each row, and to each document's own property.
   values: Map<string, Set<string>>;
   // What notes held when another program deleted them, and whether their folder stayed.
-  deleted: { id: string; text: string; stayed: boolean }[];
+  deleted: { by: Device; id: string; text: string; stayed: boolean }[];
   // Every name a document was ever given.
   names: Set<string>;
 };
@@ -270,7 +272,7 @@ export async function fuzz(
             for (const t of written.tokens) {
               if (holds(text, t) && !holds(shared, t)) written.tokens.delete(t);
             }
-            written.deleted.push({ id: doc.id, text, stayed });
+            written.deleted.push({ by: d, id: doc.id, text, stayed });
             break;
           }
           case "toggle":
@@ -280,6 +282,17 @@ export async function fuzz(
               d.online();
             }
             break;
+          case "restart": {
+            const killed = r2 < 0.5;
+            await d.stop({ killed });
+            if (path && r3 < 0.5 && (await d.edit(path, (text) => `${text}\n${token}\n`))) {
+              written.tokens.add(token);
+            }
+            await d.start();
+            if (killed) await forgetUnstored(d, devices, written);
+            if (online.has(d)) d.online();
+            break;
+          }
           case "pause":
             await sleep(Math.floor(r1 * 40));
             break;
@@ -304,6 +317,20 @@ export async function fuzz(
   }
   const conflicts = devices.reduce((n, d) => n + d.conflicts.length, 0);
   return { seed, problems, actions, conflicts, ms: performance.now() - started };
+}
+
+// An edit read from a file that was then deleted is gone if the app was killed before storing it.
+async function forgetUnstored(d: Device, devices: readonly Device[], written: Written) {
+  const folder = Object.values(await d.folder());
+  for (const { by, id, text } of written.deleted) {
+    if (by !== d) continue;
+    const pages = devices.flatMap((x) => (x.client.has(id) ? pageFile(x.client, id).text : []));
+    for (const t of written.tokens) {
+      if (holds(text, t) && ![...pages, ...folder].some((has) => holds(has, t))) {
+        written.tokens.delete(t);
+      }
+    }
+  }
 }
 
 async function check(devices: readonly Device[], written: Written): Promise<string[]> {

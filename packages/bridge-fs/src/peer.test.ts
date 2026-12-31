@@ -124,4 +124,31 @@ describe("a sync peer's change", () => {
     expect(files.snapshot()).toEqual({ "Note.md": "edited\n" });
     expect((await vault.store.getDoc(id))?.body?.markdown).toBe("edited\n");
   });
+
+  test("what it may not edit keeps its links when what they name is renamed here", async () => {
+    const files = memoryVaultFiles({
+      "Note.md": "note\n",
+      "Mine.md": "see [[Note]]\n",
+      "Theirs.md": "see [[Note]]\n",
+    });
+    const vault = await open(files);
+    const theirs = idOf(vault, "Theirs");
+    vault.bridge.attachPeer(() => {}, { mayEdit: (id) => id !== theirs });
+    await vault.runtime.ops.doc.rename({ id: idOf(vault, "Note"), title: "New" });
+    expect(files.snapshot()).toEqual({
+      "New.md": "note\n",
+      "Mine.md": "see [[New]]\n",
+      "Theirs.md": "see [[Note]]\n",
+    });
+  });
+
+  test("a conflict copy is a document of its own, whose id the peer is told", async () => {
+    const files = memoryVaultFiles({ "Note.md": "note\n" });
+    const vault = await open(files);
+    const peer = vault.bridge.attachPeer(() => {});
+    const id = idOf(vault, "Note");
+    const copy = await peer.run((folder) => folder.keepConflict(id, "mine\n", []));
+    expect(files.snapshot()[vault.bridge.pathOf(copy!)!]).toBe("mine\n");
+    expect(await peer.run((folder) => folder.keepConflict("nowhere", "mine\n", []))).toBeNull();
+  });
 });

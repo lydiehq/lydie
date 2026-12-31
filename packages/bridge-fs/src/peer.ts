@@ -25,8 +25,8 @@ export type PeerRead = {
   stuck: string[];
 };
 
-// What came to be in the folder for one document, `text` also where the rest was not done. `title` differs from the asked one when a file
-// the bridge does not know has the name.
+// What came to be in the folder for one document, `text` also where the rest was not done. `title`
+// differs from the asked one when a file the bridge does not know has the name.
 export type Landed = { place: boolean; text: boolean; title: string };
 
 export type PeerResult =
@@ -45,8 +45,15 @@ export type PeerFolder = {
   apply(documents: readonly PeerDocument[]): Promise<PeerResult>;
   // Gives documents the bridge has just indexed their sort keys, directly and in one go.
   setOrder(documents: Iterable<Pick<PeerDocument, "id" | "sortKey">>): Promise<void>;
-  // Keeps `text` next to the document as a conflict copy.
-  keepConflict(id: string, text: string, conflicts: TextConflict[]): Promise<void>;
+  // Keeps `text` next to the document as a conflict copy, whose id it resolves. null when the
+  // document has no files here, or `text` could not be read back.
+  keepConflict(id: string, text: string, conflicts: TextConflict[]): Promise<string | null>;
+};
+
+export type PeerHooks = {
+  onSettled(ids: readonly string[]): void;
+  // Whether links in this document may be rewritten when what they name moves. Left out: in all.
+  mayEdit?(id: string): boolean;
 };
 
 export type AttachedPeer = {

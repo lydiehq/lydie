@@ -85,6 +85,7 @@ import type {
   Landed,
   PeerDocument,
   PeerFolder,
+  PeerHooks,
   PeerRead,
   PeerResult,
 } from "./peer.ts";
@@ -312,7 +313,7 @@ export class Bridge {
   private readonly statusListeners = new Set<(status: VaultStatus) => void>();
   private readonly changeListeners = new Set<(change: ExternalChange) => void>();
   private readonly conflictListeners = new Set<(conflict: FileConflict) => void>();
-  private syncPeer: ((ids: readonly string[]) => void) | null = null;
+  private syncPeer: PeerHooks | null = null;
   private readonly onError: (error: unknown) => void;
   private closed = false;
   private _status: VaultStatus;
@@ -371,7 +372,7 @@ export class Bridge {
   }
 
   private settled(ids: readonly string[]): void {
-    if (ids.length) this.syncPeer?.(ids);
+    if (ids.length) this.syncPeer?.onSettled(ids);
   }
 
   // Resolves when queued work and pending watcher batches are done (tests, CLI exit).
@@ -3152,7 +3153,7 @@ export class Bridge {
     entry: Entry,
     ours: string,
     conflicts: TextConflict[],
-  ): Promise<string> {
+  ): Promise<string | null> {
     const at = new Date().toISOString();
     const stamp = at.replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
     const folder = entry.trashed ? "" : parentKey(entry.key);
@@ -3214,7 +3215,7 @@ export class Bridge {
     });
     for (const session of this.sessions.get(entry.id) ?? []) session.handle.onConflict?.(conflict);
     for (const listener of this.conflictListeners) listener(conflict);
-    return key;
+    return conflictId;
   }
 
   // Moves what a document has on disk. False when it is not there and may not be `missing`: then
@@ -3294,7 +3295,7 @@ export class Bridge {
     const placed: Placed[] = [];
     for (const rowId of await this.rowsReferencing(ids)) {
       const entry = this.entries.get(rowId);
-      if (!entry || entry.trashed) continue;
+      if (!entry || entry.trashed || this.syncPeer?.mayEdit?.(rowId) === false) continue;
       placed.push({ entry, created: false, isDatabase: this.schemas.has(rowId) });
     }
     await this.writeContents(placed, new Set(placed.map((p) => p.entry.id)));
@@ -3449,6 +3450,7 @@ export class Bridge {
     for (const sourceId of sources) {
       const entry = this.entries.get(sourceId);
       if (!entry || entry.trashed || !entry.file) continue;
+      if (this.syncPeer?.mayEdit?.(sourceId) === false) continue;
       const links = await this.store.ports.db.read(
         async (tx) => (await tx.links.from?.(sourceId)) ?? [],
       );
@@ -3517,13 +3519,17 @@ export class Bridge {
   // bridge has just brought in step, whoever changed them (the peer too), while it still holds
   // the queue. While one is attached every note has its `id:`, and a file that names a document is
   // that document also where its folder stayed behind (`splitNotes`).
-  attachPeer(onSettled: (ids: readonly string[]) => void): AttachedPeer {
+  attachPeer(
+    onSettled: PeerHooks["onSettled"],
+    options: Omit<PeerHooks, "onSettled"> = {},
+  ): AttachedPeer {
     if (this.syncPeer) throw new Error("A sync peer is attached already");
-    this.syncPeer = onSettled;
+    const hooks = { onSettled, ...options };
+    this.syncPeer = hooks;
     return {
       run: (task) => this.runPeer(task),
       detach: () => {
-        if (this.syncPeer === onSettled) this.syncPeer = null;
+        if (this.syncPeer === hooks) this.syncPeer = null;
       },
     };
   }
@@ -3543,7 +3549,7 @@ export class Bridge {
           setOrder: (documents) => this.setOrder(documents),
           keepConflict: async (id, text, conflicts) => {
             const entry = this.entries.get(id);
-            if (entry) await this.saveConflict(entry, text, conflicts);
+            return entry ? this.saveConflict(entry, text, conflicts) : null;
           },
         });
       } finally {

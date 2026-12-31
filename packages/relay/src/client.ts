@@ -284,6 +284,12 @@ export class SyncClient {
     return level === undefined || atLeast(level, kind.write);
   }
 
+  // Whether this device dropped its copy of a document and waits for the relay's. Until that is here
+  // (`reload`, or `gone`) the document must not be made anew.
+  awaits(id: string): boolean {
+    return this.wanted.has(id);
+  }
+
   // How many changes made here to a document the relay has not taken.
   unsent(id: string): number {
     let count = 0;

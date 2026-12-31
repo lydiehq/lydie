@@ -1,6 +1,5 @@
 import * as Y from "yjs";
 
-import { REMOTE } from "./client.ts";
 import type { SyncClient } from "./client.ts";
 import { pageFile } from "./page.ts";
 import type { PageFile, Pages } from "./page.ts";
@@ -44,17 +43,20 @@ export function placesOf(tree: Y.Doc): Map<string, Place> {
 
 // The tree document as a device's `Placement`.
 export function treePlacement(client: SyncClient): Placement {
-  const tree = client.doc(TREE);
   return {
-    all: () => placesOf(tree),
-    set: (id, change) => place(tree, id, change),
-    subscribe: (listener) => {
-      const heard = (_update: Uint8Array, origin: unknown) => {
-        if (origin === REMOTE) listener();
-      };
-      tree.on("update", heard);
-      return () => tree.off("update", heard);
-    },
+    all: () => (client.has(TREE) ? placesOf(client.doc(TREE)) : new Map()),
+    set: (id, change) => place(client.doc(TREE), id, change),
+    // A device that has heard of a workspace and has no tree may not read it, and makes none.
+    ready: () => !client.awaits(TREE) && (client.has(TREE) || client.seen === 0),
+    mayPlace: () => client.mayWrite(TREE),
+    subscribe: (listener) =>
+      client.subscribe((event) => {
+        const isTree =
+          event.type === "remote" || event.type === "reload"
+            ? new Set(event.docs).has(TREE)
+            : event.type === "level" && event.pages.has(TREE);
+        if (isTree) listener();
+      }),
   };
 }
 

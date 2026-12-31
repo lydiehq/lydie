@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { memoryVaultFiles } from "@lydie/bridge-fs/memory";
-import { SyncClient, treePlacement } from "@lydie/relay";
+import { decodeClient, SyncClient, TREE, treePlacement } from "@lydie/relay";
 import type { Place, Placement } from "@lydie/relay";
 import { TestRelay } from "@lydie/relay/testing";
 
@@ -194,6 +194,262 @@ test("a file that cannot be written is left alone, and written once it can be", 
   await settle();
   expect(await b.folder()).toEqual(await a.folder());
   expect(body((await b.folder())["Note.md"])).toBe("note\n\nmore\n");
+});
+
+describe("a page this device may only view or comment on", () => {
+  test.each(["view", "comment"] as const)(
+    "%s: an edit is put back and kept as a copy here, and none is refused",
+    async (level) => {
+      const { relay, a, b, settle } = await devices({
+        "Note.md": "note\n",
+        "Folder/Other.md": "other\n",
+      });
+      const id = idAt(a, "Note");
+      relay.setLevel("b", id, level);
+      await settle();
+      const before = await a.folder();
+
+      await b.edit("Note.md", (text) => text.replace("note", "outside"));
+      await settle();
+      await b.vault.runtime.ops.doc.updateBody({ id, markdown: "in the app\n" });
+      await settle();
+      await b.vault.runtime.ops.doc.rename({ id, title: "Renamed" });
+      await b.vault.runtime.ops.doc.move({ id, parentId: idAt(b, "Folder") });
+      await settle();
+      await b.vault.runtime.ops.doc.delete({ id });
+      await settle();
+      await b.files.remove("Note.md");
+      await settle();
+
+      expect(relay.refusals).toBe(0);
+      expect(await a.folder()).toEqual(before);
+      const {
+        [b.conflicts[0]!.conflictPath]: first,
+        [b.conflicts[1]!.conflictPath]: second,
+        ...rest
+      } = await b.folder();
+      expect(rest).toEqual(before);
+      expect([body(first), body(second)]).toEqual(["outside\n", "in the app\n"]);
+      expect(b.conflicts).toHaveLength(2);
+    },
+  );
+
+  test("a rename does not rewrite its links, and what it is renamed to elsewhere arrives", async () => {
+    const { relay, a, b, settle } = await devices({
+      "Note.md": "see [[Other]]\n",
+      "Other.md": "other\n",
+    });
+    relay.setLevel("b", idAt(a, "Note"), "view");
+    await settle();
+    await b.vault.runtime.ops.doc.rename({ id: idAt(b, "Other"), title: "New" });
+    await settle();
+    expect([relay.refusals, b.conflicts.length]).toEqual([0, 0]);
+    expect(body((await b.folder())["Note.md"])).toBe("see [[Other]]\n");
+    await a.vault.runtime.ops.doc.rename({ id: idAt(a, "Note"), title: "Mine" });
+    await settle();
+    expect(await b.folder()).toEqual(await a.folder());
+    expect(Object.keys(await b.folder()).sort()).toEqual(["Mine.md", "New.md"]);
+  });
+
+  test("in a workspace it may not arrange, a new page stays here until it may", async () => {
+    const { relay, a, b, settle } = await devices({ "Folder/Note.md": "note\n" });
+    relay.setLevel("b", TREE, "view");
+    await settle();
+    await b.files.write("New/Inside.md", "new\n");
+    await b.edit("Folder/Note.md", (text) => `${text}\nmore\n`);
+    await b.files.move("Folder/Note.md", "Moved.md");
+    await settle();
+    expect(relay.refusals).toBe(0);
+    // The title is the page's own, so the new name is shared; the move is not.
+    expect(Object.keys(await a.folder())).toEqual(["Folder/Moved.md"]);
+    expect(Object.keys(await b.folder()).sort()).toEqual(["Folder/Moved.md", "New/Inside.md"]);
+    for (const d of [a, b])
+      expect(body((await d.folder())["Folder/Moved.md"])).toBe("note\n\nmore\n");
+
+    relay.setLevel("b", TREE, "full");
+    await settle();
+    expect(Object.keys(await a.folder()).sort()).toEqual(["Folder/Moved.md", "New/Inside.md"]);
+    expect(await b.folder()).toEqual(await a.folder());
+  });
+});
+
+test("an edit the relay refuses is kept as a copy, and the file says what the page does", async () => {
+  const { relay, a, b, settle } = await devices({ "Note.md": "note\n" });
+  b.offline();
+  await b.edit("Note.md", (text) => text.replace("note", "mine"));
+  await b.vault.bridge.idle();
+  await b.peer.settle();
+  relay.setLevel("b", idAt(a, "Note"), "view");
+  await a.edit("Note.md", (text) => `${text}\nmore\n`);
+  await quiesce(relay, [a]);
+  b.online();
+  await settle();
+  expect(relay.refusals).toBe(1);
+  const { [b.conflicts[0]!.conflictPath]: copy, ...rest } = await b.folder();
+  expect(body(copy)).toBe("mine\n\nmore\n");
+  expect(rest).toEqual(await a.folder());
+  expect(body(rest["Note.md"])).toBe("note\n\nmore\n");
+});
+
+describe("a page taken from this device", () => {
+  test("goes to the trash here alone, without the pages under it, and comes back", async () => {
+    const { relay, a, b, settle } = await devices({
+      "Note.md": "note\n",
+      "Note/Child.md": "child\n",
+    });
+    const id = idAt(a, "Note");
+    const before = await a.folder();
+    relay.setLevel("b", id, "none");
+    await settle();
+    const { ".trash/Note.md": trashed, ...rest } = await b.folder();
+    expect(trashed).toBe(before["Note.md"]!);
+    expect(rest).toEqual({ "Child.md": before["Note/Child.md"]! });
+    expect(await a.folder()).toEqual(before);
+
+    await a.edit("Note.md", (text) => `${text}\nmore\n`);
+    relay.setLevel("b", id, "edit");
+    await settle();
+    expect(await b.folder()).toEqual(await a.folder());
+    expect([relay.refusals, b.conflicts.length]).toEqual([0, 0]);
+  });
+
+  test("leaves edits that were not sent as a copy, on this device", async () => {
+    const { relay, a, b, settle } = await devices({ "Folder/Note.md": "note\n" });
+    b.offline();
+    await b.edit("Folder/Note.md", (text) => text.replace("note", "on the train"));
+    await b.vault.bridge.idle();
+    await b.peer.settle();
+    for (const path of ["Folder", "Folder/Note"]) relay.setLevel("b", idAt(a, path), "none");
+    b.online();
+    await settle();
+    const live = Object.entries(await b.folder()).filter(([path]) => !path.startsWith(".trash/"));
+    expect(live.map(([path, text]) => [path, body(text)])).toEqual([
+      [b.conflicts[0]!.conflictPath, "on the train\n"],
+    ]);
+    expect(Object.keys(await a.folder())).toEqual(["Folder/Note.md"]);
+  });
+});
+
+describe("what belongs together is sent all or nothing", () => {
+  test("a page with its place, and a move with the folder it goes into", async () => {
+    const { relay, a, settle } = await devices({ "Note.md": "note\n" });
+    const note = idAt(a, "Note");
+    const pushes: { atomic: boolean; docs: string[] }[] = [];
+    a.offline();
+    a.client.connect((handlers) => {
+      const link = relay.transport("a")(handlers);
+      return {
+        ...link,
+        send(bytes) {
+          const message = decodeClient(bytes);
+          if (message.type === "push") {
+            pushes.push({ atomic: message.atomic, docs: message.items.map((i) => i.doc).sort() });
+          }
+          link.send(bytes);
+        },
+      };
+    });
+    await settle();
+    await a.files.move("Note.md", "New/Note.md");
+    await settle();
+    const created = pushes.find((p) => p.docs.includes(idAt(a, "New")))!;
+    expect(created).toEqual({ atomic: true, docs: [idAt(a, "New"), TREE].sort() });
+    // The move is in the same push: no later one touches the tree.
+    expect(pushes.filter((p) => p.docs.includes(TREE))).toEqual([created]);
+    expect(pushes.flatMap((p) => p.docs)).not.toContain(note);
+  });
+
+  test("a create the relay will not place is taken back whole, and stays in the folder", async () => {
+    const { relay, a, b, settle } = await devices({ "Note.md": "note\n" });
+    b.offline();
+    await b.files.write("New.md", "new\n");
+    await b.vault.bridge.idle();
+    await b.peer.settle();
+    const id = idAt(b, "New");
+    relay.setLevel("b", TREE, "view");
+    b.online();
+    await settle();
+    expect([relay.refusals, b.client.has(id)]).toEqual([1, false]);
+    expect(Object.keys(await a.folder())).toEqual(["Note.md"]);
+    expect(body((await b.folder())["New.md"])).toBe("new\n");
+    expect(b.conflicts).toEqual([]);
+
+    relay.setLevel("b", TREE, "edit");
+    await settle();
+    expect(body((await a.folder())["New.md"])).toBe("new\n");
+    expect(await b.folder()).toEqual(await a.folder());
+  });
+});
+
+describe("a device that stops and starts again", () => {
+  test.each([false, true])(
+    "with edits not sent and others not seen, killed: %p",
+    async (killed) => {
+      const { relay, a, b, settle } = await devices({
+        "Both.md": "top\n\nmiddle\n\nend\n",
+        "Gone.md": "gone\n",
+        "Here.md": "here\n",
+        "Purged.md": "purged\n",
+      });
+      await b.vault.runtime.ops.doc.delete({ id: idAt(b, "Purged") });
+      await settle();
+      await b.vault.runtime.ops.doc.purge({ id: b.vault.bridge.idOf(".trash/Purged")! });
+      await settle();
+      b.offline();
+      await b.edit("Both.md", (text) => text.replace("top", "top from b"));
+      await b.vault.runtime.ops.doc.create({
+        workspaceId: WORKSPACE_ID,
+        title: "New",
+        markdown: "new\n",
+      });
+      if (!killed) {
+        await b.vault.bridge.idle();
+        await b.peer.settle();
+      }
+      await b.stop({ killed });
+
+      await a.edit("Both.md", (text) => text.replace("end", "end from a"));
+      await a.vault.runtime.ops.doc.rename({ id: idAt(a, "Here"), title: "There" });
+      await a.vault.runtime.ops.doc.delete({ id: idAt(a, "Gone") });
+      await quiesce(relay, [a]);
+      // Another program, while the app is closed.
+      await b.edit("Both.md", (text) => text.replace("middle", "middle from b"));
+      await b.files.write("Outside.md", "outside\n");
+      await b.start();
+      b.online();
+      await settle();
+
+      const folder = await a.folder();
+      expect(body(folder["Both.md"])).toBe("top from b\n\nmiddle from b\n\nend from a\n");
+      const live = Object.keys(folder).filter((path) => !path.startsWith(".trash/"));
+      expect(live.sort()).toEqual(["Both.md", "New.md", "Outside.md", "There.md"]);
+      const { ".trash/Purged.md": purged, ...rest } = folder;
+      expect(body(purged)).toBe("purged\n");
+      expect(await b.folder()).toEqual(rest);
+      expect([...a.conflicts, ...b.conflicts]).toEqual([]);
+      expect(relay.refusals).toBe(0);
+    },
+  );
+
+  test("still knows what is only here and what was taken from it", async () => {
+    const { relay, a, b, settle } = await devices({ "Read.md": "read\n", "Taken.md": "taken\n" });
+    relay.setLevel("b", idAt(a, "Read"), "view");
+    await settle();
+    await b.edit("Read.md", (text) => text.replace("read", "mine"));
+    relay.setLevel("b", idAt(a, "Taken"), "none");
+    await settle();
+    const [ours, theirs] = [await b.folder(), await a.folder()];
+    expect(Object.keys(ours).sort()).toEqual(
+      [".trash/Taken.md", b.conflicts[0]!.conflictPath, "Read.md"].sort(),
+    );
+    await b.stop();
+    await b.start();
+    b.online();
+    await settle();
+    expect(await b.folder()).toEqual(ours);
+    expect(await a.folder()).toEqual(theirs);
+    expect(relay.refusals).toBe(0);
+  });
 });
 
 describe("three devices, another program and time offline end with the same folder and nothing lost", () => {

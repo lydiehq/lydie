@@ -12,6 +12,10 @@ export type Placement = {
   set(id: string, change: Partial<Place>): void;
   // Tells of changes that did not come from this `Placement`'s own `set`.
   subscribe(listener: () => void): () => void;
+  // Whether `all` is what the workspace has: false while it is being fetched. Left out: always.
+  ready?(): boolean;
+  // Whether this device may change a page's place, or give it one. Left out: every page's.
+  mayPlace?(id: string): boolean;
 };
 
 export type Projected = {

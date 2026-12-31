@@ -580,6 +580,7 @@
       "dependencies": {
         "@lydie/bridge-fs": "workspace:*",
         "@lydie/contract": "workspace:*",
+        "@lydie/markdown": "workspace:*",
         "@lydie/relay": "workspace:*",
       },
       "devDependencies": {

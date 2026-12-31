@@ -61,7 +61,7 @@ bridge.onExternalChange(fn)           // { ids } changed by another program
 bridge.onConflict(fn)                 // FileConflict { id, path, conflictPath, conflictId, conflicts, at }
 bridge.openDocument(id, handle)       // S2, see below → { source, save(doc), close() }
 bridge.rescan(paths = [""]), bridge.idle(), bridge.pathOf(id), bridge.idOf(path)
-bridge.attachPeer(onSettled)          // see "Sync peer" → { run(task), detach() }
+bridge.attachPeer(onSettled, { mayEdit? })   // see "Sync peer" → { run(task), detach() }
 BRIDGE_ACTOR                          // { type: "system", id: "file-bridge" }
 extractBody                           // @lydie/markdown's extract in the runtime's Extract shape
 readContent(source), prefixLength(source), deriveId(workspaceId, key)
@@ -364,9 +364,10 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
 
 ## Sync peer (`peer.ts`)
 
-`bridge.attachPeer(onSettled)` is how a peer that keeps the workspace elsewhere shares the folder:
+`bridge.attachPeer(onSettled, { mayEdit? })` is how a peer that keeps the workspace elsewhere shares the folder:
 through the bridge, never beside it. `onSettled` hears the ids whose files, places or definitions
-were just brought in step, whoever changed them. `run(task)` holds the queue and gives the task:
+were just brought in step, whoever changed them. Links in documents `mayEdit` says no to are left
+as they are when what they name moves. `run(task)` holds the queue and gives the task:
 
 - `read(ids?)`: documents as the folder and the database last agreed on them, with the file's exact
   text. `busy`: an operation's files are not written yet.
@@ -376,7 +377,7 @@ were just brought in step, whoever changed them. `run(task)` holds the queue and
   paths in other files. It answers `busy`, `changed` (another program was first; its change is in
   the database now) or `applied`, and per document what landed.
 - `setOrder(documents)`: sort keys for documents just indexed, directly. `keepConflict(...)`: a
-  conflict copy, as for local conflicts.
+  conflict copy, as for local conflicts; it resolves the copy's id.
 
 While a peer is attached, and only then:
 

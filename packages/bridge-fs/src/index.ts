@@ -39,6 +39,7 @@ export type {
   Landed,
   PeerDocument,
   PeerFolder,
+  PeerHooks,
   PeerRead,
   PeerResult,
 } from "./peer.ts";
