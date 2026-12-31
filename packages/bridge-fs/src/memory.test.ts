@@ -2,7 +2,7 @@
 // operations → files, external changes with and without the watcher, merges and conflicts,
 // databases, the rebuild rule) with no folder on disk. The vault's `folder` names a path that does
 // not exist, so anything that reached around the files port would fail or create it.
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -844,6 +844,49 @@ describe("external changes", () => {
     await vault.bridge.rescan(["Note.md"]);
     expect(await titles(vault)).toEqual(["New", "Other"]);
     expect(next.lists).toBe(1);
+  });
+
+  test("a restored note does not take the place of a file nobody reported yet", async () => {
+    const files = memoryVaultFiles({ "Note.md": "mine\n" });
+    const vault = await openMemoryVault(files);
+    const id = (await idOf(vault, "Note"))!;
+    await vault.runtime.ops.doc.delete({ id });
+    await files.write("Note.md", "another\n");
+    await vault.runtime.ops.doc.restore({ id });
+    expect(files.snapshot()).toEqual({ "Note.md": "another\n", "Note 1.md": "mine\n" });
+  });
+
+  test("a conflict copy does not take the place of a file nobody reported yet", async () => {
+    const files = memoryVaultFiles({ "Note.md": "old\n" });
+    const vault = await openMemoryVault(files);
+    const id = (await idOf(vault, "Note"))!;
+    await files.write("Note.md", "theirs\n");
+    setSystemTime(new Date("2026-12-01T10:00:00.000Z"));
+    try {
+      await files.write("Note.conflict-20261201T100000Z.md", "unseen\n");
+      await vault.runtime.ops.doc.updateBody({ id, markdown: "ours\n" });
+    } finally {
+      setSystemTime();
+    }
+    expect(files.snapshot()).toEqual({
+      "Note.md": "theirs\n",
+      "Note.conflict-20261201T100000Z.md": "unseen\n",
+      "Note.conflict-20261201T100000Z 1.md": "ours\n",
+    });
+  });
+
+  test("an edit by another program that could not be stored is not written over", async () => {
+    const files = memoryVaultFiles({ "Note.md": "Top.\n\nBottom.\n" });
+    const errors: unknown[] = [];
+    const vault = await openMemoryVault(files, { onError: (error) => errors.push(error) });
+    const id = (await idOf(vault, "Note"))!;
+    await files.write("Note.md", "Top, theirs.\n\nBottom.\n");
+    const spy = spyOn(vault.runtime, "transaction").mockRejectedValue(new Error("database busy"));
+    await vault.bridge.rescan(["Note.md"]);
+    spy.mockRestore();
+    expect(errors.map(String)).toEqual(["Error: database busy"]);
+    await vault.runtime.ops.doc.updateBody({ id, markdown: "Top.\n\nBottom, ours.\n" });
+    expect(files.snapshot()).toEqual({ "Note.md": "Top, theirs.\n\nBottom, ours.\n" });
   });
 
   // `during` runs once, right before the file is read for the `nth` time from now.

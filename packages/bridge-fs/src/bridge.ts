@@ -1299,7 +1299,11 @@ export class Bridge {
     for (const { id } of listed) {
       const entry = this.entries.get(id);
       if (found.has(id) || !entry || entry.trashed) continue;
-      await this.exec("database.delete", { id });
+      try {
+        await this.exec("database.delete", { id });
+      } catch (error) {
+        this.onError(error);
+      }
     }
     await this.indexTrashedDatabases(trashDisk);
     this.schemas.clear();
@@ -2111,13 +2115,16 @@ export class Bridge {
       roots.add(key);
     }
     const sorted = [...roots].sort((a, b) => a.length - b.length);
-    const tops: string[] = [];
-    for (const key of sorted) if (!tops.some((t) => isUnder(key, t))) tops.push(key);
+    const tops = new Set<string>();
+    // By its parents, not by every top: a checkout reports thousands.
+    const covered = (key: string) => {
+      for (let k = key; k !== ""; k = parentKey(k)) if (tops.has(k)) return true;
+      return tops.has("");
+    };
+    for (const key of sorted) if (!covered(key)) tops.add(key);
 
-    const dirs = tops.includes("") && gone.size > 0 ? new Map<string, number>() : undefined;
+    const dirs = tops.has("") && gone.size > 0 ? new Map<string, number>() : undefined;
     const observed = new Map<string, DiskEntry>();
-    const known: Entry[] = [];
-    const knownIds = new Set<string>();
     for (const top of tops) {
       // A file event names `<key>.md`, a folder event `<key>`: rescanning the key covers both.
       if (top === "") this.rootBases = [];
@@ -2129,13 +2136,8 @@ export class Bridge {
       for (const [k, d] of await scan(this.files, top, options)) {
         observed.set(k, d);
       }
-      for (const e of top === "" ? this.entries.values() : this.subtree(top)) {
-        if (!e.trashed && !knownIds.has(e.id)) {
-          known.push(e);
-          knownIds.add(e.id);
-        }
-      }
     }
+    const known = [...this.entries.values()].filter((e) => !e.trashed && covered(e.key));
     // A pending delete of `a` and create of `b` arrive as two roots: both are in `known`/`observed`.
     const taken = new Set(this.entries.keys());
     const plan = await this.plan(known, observed, taken, null);
@@ -2155,7 +2157,7 @@ export class Bridge {
     for (const item of [...plan.created, ...plan.moved]) {
       if (item.obs.bases?.length) baseFolders.add(item.obs.key);
     }
-    if (tops.includes("")) {
+    if (tops.has("")) {
       if (this.rootBases.length) baseFolders.add("");
       for (const [key, d] of observed) if (d.bases?.length) baseFolders.add(key);
       for (const id of this.schemas.keys()) {
@@ -2466,6 +2468,7 @@ export class Bridge {
         }
       } catch (error) {
         this.onError(error);
+        applied = item.kind === "created";
       }
       if (applied) this.applyObserved(entry, item.obs);
       else this.observedOnly(entry, item.obs);
@@ -2519,8 +2522,9 @@ export class Bridge {
       });
       return ran && applied;
     } catch (error) {
+      // Not agreed: else the next write from the database would replace the file unasked.
       this.onError(error);
-      return true;
+      return false;
     }
   }
 
@@ -3216,10 +3220,7 @@ export class Bridge {
     const at = new Date().toISOString();
     const stamp = at.replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
     const folder = parentKey(entry.key);
-    const name = uniqueName(
-      `${baseName(entry.key)}.conflict-${stamp}`,
-      this.childrenOf(folder).map((e) => baseName(e.key)),
-    );
+    const name = await this.freeName(folder, `${baseName(entry.key)}.conflict-${stamp}`, "");
     const key = joinKey(folder, name);
     await this.files.write(filePath(key), ours);
     // Index the copy now (the watcher would see it as a new file anyway).
@@ -3393,8 +3394,7 @@ export class Bridge {
     folders: Set<string>,
   ): Promise<Entry> {
     const from = entry.key;
-    const siblings = this.childrenOf(folder).map((e) => baseName(e.key));
-    const name = uniqueName(fileNameFor(doc.title), siblings);
+    const name = await this.freeName(folder, fileNameFor(doc.title), entry.id);
     const target = joinKey(folder, name);
     if (entry.file) await this.files.move(filePath(from), filePath(target));
     if (entry.dir) {
