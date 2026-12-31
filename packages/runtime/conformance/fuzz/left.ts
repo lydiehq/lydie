@@ -31,7 +31,7 @@ export function createLeft() {
   return {
     // After an action. For an undo: the first value it replaced that its change had not left.
     note(
-      action: { isUndo: boolean; isTidying: boolean },
+      action: { isUndo: boolean; isTidying: boolean; madeRoom: ReadonlySet<string> },
       [before, now]: readonly [Required<State>, Cells],
       [after, then]: readonly [Required<State>, Cells],
       mayReplace: (cell: string, value: unknown) => boolean,
@@ -41,9 +41,10 @@ export function createLeft() {
         const [was, left] = [now.get(cell), then.get(cell)];
         if (!isSame(was, left)) written.set(cell, { was, left });
       }
-      if (action.isTidying) {
-        // The host put in order what was just written: that is what the change left now.
-        for (const [cell, { was, left }] of written) {
+      // The host put in order what was just written, or a sibling got another key to make room: that is
+      // what the change left now.
+      const settle = (cells: Iterable<[string, { was: unknown; left: unknown }]>) => {
+        for (const [cell, { was, left }] of cells) {
           // A title given away and back in one change is told by what the folder made of it.
           const writer = changes.get(String(writerOf(cell, before, changes)?.id));
           if (writer && !writer.has(cell)) writer.set(cell, { was, left });
@@ -53,8 +54,14 @@ export function createLeft() {
             if (known && isSame(known.was, was)) known.was = left;
           }
         }
+      };
+      if (action.isTidying) {
+        settle(written);
         return null;
       }
+      const room = [...written].filter(([cell]) => action.madeRoom.has(cell));
+      settle(room);
+      for (const [cell] of room) written.delete(cell);
       let wrong: string | null = null;
       if (action.isUndo) {
         const already = undone(before);

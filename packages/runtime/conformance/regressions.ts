@@ -1424,6 +1424,26 @@ export function regressions(s: SeedIds): Regression[] {
       ],
     },
     {
+      name: "undo: a move of a page that has since made room for someone else's",
+      about:
+        "Their page is put between two that share a sort key with mine, which gives mine another key " +
+        "and is no edit of it: my undo takes it back to its own parent, and theirs stays.",
+      steps: [
+        run("doc.move", { id: s.roadmap, parentId: null, sortKey: "b00" }),
+        page(1, "Theirs"),
+        theirs("doc.move", { id: NEW(1), parentId: null, beforeId: s.twinB }),
+        undo(refused("it", { documents: { [NEW(1)]: { sortKey: "b00G", deletedAt: null } } })),
+        undo({
+          rows: {
+            documents: {
+              [s.roadmap]: { parentId: s.projects, sortKey: "a1" },
+              [NEW(1)]: { parentId: null, sortKey: "b00G" },
+            },
+          },
+        }),
+      ],
+    },
+    {
       name: "undo: two of my renames with someone else's between them",
       about: "The later one goes back to their title, and the earlier one is refused.",
       steps: [
