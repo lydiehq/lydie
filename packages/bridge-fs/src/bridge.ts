@@ -201,7 +201,8 @@ type WriteBatch = { events: LydieEvent[]; ids: string[]; bases: string[]; done: 
 type Row = { document: Document; body?: DocumentBody | null };
 
 // A document whose files are in place, waiting for its content (`writeContents`).
-type Placed = { entry: Entry; created: boolean; isDatabase: boolean };
+// `tidies`: no operation asks for this write, so a file that is gone is not made again.
+type Placed = { entry: Entry; created: boolean; isDatabase: boolean; tidies?: boolean };
 
 // A written file and what went into it. `from`: the database state it was written from.
 type Written = {
@@ -295,6 +296,9 @@ export class Bridge {
   // row whose two-way relation the runtime updated must be written (the bridge writes no file for
   // its own operations). Rows whose file was just applied are taken out again.
   private readonly synced = new Map<string, Properties>();
+  // Rows the bridge had to write whose file another program had just moved or deleted: written by
+  // the next flush that finds them where they are now.
+  private readonly missing = new Set<string>();
   // Two-way relation values read from files edited elsewhere in this rescan (rows whose values
   // changed): when several rows changed, links either end lists are kept (unionEdits).
   private readonly relationEdits = new Map<string, Properties>();
@@ -1344,6 +1348,8 @@ export class Bridge {
   // Writes the files of rows that the bridge's own operations changed through a two-way relation
   // (`synced`). A file that already says the same is not written.
   private async flushSynced(): Promise<void> {
+    for (const id of this.missing) if (!this.synced.has(id)) this.synced.set(id, {});
+    this.missing.clear();
     for (let round = 0; round < 3 && this.synced.size > 0; round++) {
       const ids = [...this.synced.keys()];
       this.synced.clear();
@@ -1351,7 +1357,7 @@ export class Bridge {
       for (const id of ids) {
         const entry = this.entries.get(id);
         if (!entry || entry.trashed || this.isPending(id)) continue;
-        placed.push({ entry, created: false, isDatabase: this.schemas.has(id) });
+        placed.push({ entry, created: false, isDatabase: this.schemas.has(id), tidies: true });
       }
       await this.writeContents(placed, new Set(placed.map((p) => p.entry.id)));
     }
@@ -2795,12 +2801,16 @@ export class Bridge {
   // The file of one placed document from its row. A folder without a note gets one only when it
   // has a body or properties.
   private async writeContent(
-    { entry, created, isDatabase }: Placed,
+    { entry, created, isDatabase, tidies }: Placed,
     row: Row,
   ): Promise<Written | null> {
     let body = row.body === undefined ? undefined : (row.body?.markdown ?? null);
     const current = entry.file ? await readFileState(this.files, filePath(entry.key)) : null;
     if (current && current.text === null) return null; // not UTF-8: never written
+    if (tidies && entry.file && !current) {
+      this.missing.add(entry.id);
+      return null;
+    }
     const content = current?.text != null ? readContent(current.text) : null;
     const properties = this.fileProperties(
       row.document.parentId,
@@ -2997,7 +3007,7 @@ export class Bridge {
         }
         if (this.staleLinks(document.parentId, landed, document.properties)) {
           await this.writeContents(
-            [{ entry, created: false, isDatabase: this.schemas.has(entry.id) }],
+            [{ entry, created: false, isDatabase: this.schemas.has(entry.id), tidies: true }],
             new Set([entry.id]),
           );
           return;
@@ -3139,7 +3149,7 @@ export class Bridge {
     for (const rowId of await this.rowsReferencing(ids)) {
       const entry = this.entries.get(rowId);
       if (!entry || entry.trashed) continue;
-      placed.push({ entry, created: false, isDatabase: this.schemas.has(rowId) });
+      placed.push({ entry, created: false, isDatabase: this.schemas.has(rowId), tidies: true });
     }
     await this.writeContents(placed, new Set(placed.map((p) => p.entry.id)));
   }
