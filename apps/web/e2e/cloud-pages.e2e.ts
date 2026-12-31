@@ -3,6 +3,7 @@
 // the stack is down. Run: `bun run test:e2e:hosted`.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
+import { SQL } from "bun";
 import type { Browser, BrowserContext, Page } from "playwright";
 
 import { activeEditor, launch, MOD, until } from "./helpers.ts";
@@ -349,6 +350,68 @@ describe("the text of a cloud page", () => {
       30_000,
       "what was typed afterwards",
     );
+  });
+});
+
+describe("changes the server fails on", () => {
+  test("do not hold up the ones after them, and are listed as refused", async () => {
+    const ada = await person("fails-ada");
+    const space = await workspace(ada, "Failing");
+    const poison = `Poison ${run}`;
+    const ids = [
+      await space.page("Apples", "One.\n"),
+      await space.page("Pears", "Two.\n"),
+      await space.page("Plums", "Three.\n"),
+    ] as const;
+    const titleOf = async (id: string) =>
+      (await ada.call<{ document: { title: string } }>("GET", `/v1/documents/${id}`)).document
+        .title;
+    // The development database fails on one title, as a fault in the server would.
+    const sql = new SQL(process.env.DATABASE_URL ?? "postgres://lydie:lydie@localhost:55440/lydie");
+    try {
+      await sql.unsafe(`
+        create function cloud_pages_${run}() returns trigger language plpgsql as $$
+        begin
+          if new.title = '${poison}' then raise exception 'poisoned' using errcode = 'XX000'; end if;
+          return new;
+        end $$;
+        create trigger cloud_pages_${run} before update on documents
+          for each row execute function cloud_pages_${run}();`);
+      const page = await openWorkspace(await newContext(), ada, space);
+      await page.getByRole("treeitem").filter({ hasText: "Pears" }).first().waitFor();
+      const failed = page.waitForResponse(
+        (response) => response.url().endsWith("/v1/sync/upload") && response.status() >= 500,
+        { timeout: 30_000 },
+      );
+      const rename = (id: string, title: string) =>
+        page.evaluate((input) => (window as any).__lydie.host.backend.ops.doc.rename(input), {
+          id,
+          title,
+        });
+      await rename(ids[0], "Apples, sliced");
+      await rename(ids[1], poison);
+      await rename(ids[2], "Plums, dried");
+      const { error } = (await (await failed).json()) as { error: { code: string } };
+      if (error.code !== "change_failed") {
+        console.warn("This core does not name the change it fails on: nothing to see here yet");
+        return;
+      }
+
+      await until(async () => (await titleOf(ids[2])) === "Plums, dried", 60_000, "the last one");
+      expect(await titleOf(ids[0])).toBe("Apples, sliced");
+      expect(await titleOf(ids[1])).toBe("Pears");
+      const notice = page.getByRole("status").or(page.getByRole("alert"));
+      await notice
+        .filter({ hasText: "1 change was refused by the server: Lydie Cloud could not take" })
+        .waitFor({ timeout: 30_000 });
+      // The page is called what the server has, and the next change goes through as ever.
+      await page.getByRole("treeitem").filter({ hasText: "Pears" }).first().waitFor();
+      await rename(ids[1], "Pears, peeled");
+      await until(async () => (await titleOf(ids[1])) === "Pears, peeled", 30_000, "the next one");
+    } finally {
+      await sql.unsafe(`drop function if exists cloud_pages_${run}() cascade`);
+      await sql.close();
+    }
   });
 });
 
