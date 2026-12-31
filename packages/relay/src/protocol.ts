@@ -39,8 +39,10 @@ export type Refused = { doc: string; reason: Reason; record: string };
 // `model` in `hello` is the highest document model the device can write; `models` in a push raises
 // the number of documents it is about to write in a newer one. `fetch` asks for one document whole.
 // `ping` is answered with `pong` at once: a connection can be dead without either end being told.
+// `history` names the giving out of numbers that `since` is one of, as the last `sync` did ("" when
+// the device was never told).
 export type ClientMessage =
-  | { type: "hello"; since: number; model: number }
+  | { type: "hello"; history: string; since: number; model: number }
   | {
       type: "push";
       ref: number;
@@ -56,6 +58,8 @@ export type ClientMessage =
 
 // `from` is the head this connection was last told, `head` the one it has now: a connection is
 // only sent the documents it may read, so the numbers in between are not all its to see.
+// In `sync`, `from` is how much of `since` the relay knows: a relay that lost its log goes on in
+// another `history`, and has nothing of what this device was told or acknowledged after `from`.
 // `whole` replaces the device's copy of one document. `models` lists documents this device is too
 // old to write. `refused` answers a snapshot, or with no document says why the relay hangs up.
 // `levels` names the pages whose level this connection was not told yet; in `sync` it is the
@@ -64,6 +68,8 @@ export type ClientMessage =
 export type RelayMessage =
   | {
       type: "sync";
+      history: string;
+      from: number;
       head: number;
       items: Item[];
       records: RecordItem[];
@@ -97,11 +103,10 @@ export type RelayMessage =
   | { type: "left"; doc: string; peer: number }
   | { type: "pong" };
 
-// 1, 2, 10-12, 14, 15, 17 and 18 were earlier shapes of messages that have another code now.
+// 1, 2, 5, 10-12, 14, 15, 17, 18 and 21 were earlier shapes of messages that have another code now.
 const CODES = {
   snapshot: 3,
   presence: 4,
-  hello: 5,
   push: 6,
   fetch: 7,
   ping: 8,
@@ -109,12 +114,13 @@ const CODES = {
   ack: 16,
   models: 19,
   refused: 20,
-  sync: 21,
   updates: 22,
   whole: 23,
   seen: 24,
   left: 25,
   pong: 26,
+  hello: 27,
+  sync: 28,
 };
 
 const ATOMIC = 1;
@@ -292,7 +298,7 @@ export function encode(m: ClientMessage | RelayMessage): Uint8Array {
   const w = new Writer();
   switch (m.type) {
     case "hello":
-      w.uint(CODES.hello).uint(m.since).uint(m.model);
+      w.uint(CODES.hello).string(m.history).uint(m.since).uint(m.model);
       break;
     case "push":
       w.uint(CODES.push).uint(m.ref);
@@ -315,7 +321,7 @@ export function encode(m: ClientMessage | RelayMessage): Uint8Array {
       } else w.uint(CODES.presence).string(m.doc).bytes(m.state);
       break;
     case "sync":
-      w.uint(CODES.sync).uint(m.head);
+      w.uint(CODES.sync).string(m.history).uint(m.from).uint(m.head);
       writeItems(w, m.items);
       writeRecords(w, m.records);
       writeLevels(w.strings(m.gone).uint(LEVELS.indexOf(m.level)), m.levels);
@@ -368,7 +374,7 @@ function readClient(r: Reader): ClientMessage {
   const code = r.uint();
   switch (code) {
     case CODES.hello:
-      return { type: "hello", since: r.uint(), model: r.uint() };
+      return { type: "hello", history: r.string(), since: r.uint(), model: r.uint() };
     case CODES.push: {
       const ref = r.uint();
       const flags = r.uint();
@@ -400,6 +406,8 @@ export function decodeRelay(bytes: Uint8Array): RelayMessage {
     case CODES.sync:
       return {
         type: "sync",
+        history: r.string(),
+        from: r.uint(),
         head: r.uint(),
         items: readItems(r),
         records: readRecords(r),

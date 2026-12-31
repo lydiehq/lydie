@@ -2,7 +2,7 @@ import { atLeast, docsOf, kindOf } from "../src/kinds.ts";
 import type { Level } from "../src/kinds.ts";
 import { mayChange, redact } from "../src/log.ts";
 import type { LogRecord } from "../src/log.ts";
-import { decodeClient, encode, MAX_MESSAGE_BYTES } from "../src/protocol.ts";
+import { CLOSE, decodeClient, encode, MAX_MESSAGE_BYTES } from "../src/protocol.ts";
 import type {
   ClientMessage,
   DraftItem,
@@ -38,6 +38,7 @@ type Push = Extract<ClientMessage, { type: "push" }>;
 // connects is taken at their word.
 export class TestRelay {
   head = 0;
+  readonly history = "test";
   // How many pushes were not taken whole.
   refusals = 0;
   private log: Entry[] = [];
@@ -148,7 +149,14 @@ export class TestRelay {
     this.peers.add(peer);
     return {
       receive: (bytes: Uint8Array) => {
-        if (this.peers.has(peer)) this.handle(peer, decodeClient(bytes));
+        if (!this.peers.has(peer)) return;
+        let message: ClientMessage;
+        try {
+          message = decodeClient(bytes);
+        } catch {
+          return link.close(CLOSE.invalid, "invalid");
+        }
+        this.handle(peer, message);
       },
       close: () => {
         if (!this.peers.delete(peer)) return;
@@ -232,6 +240,8 @@ export class TestRelay {
     peer.told = this.head;
     this.send(peer, {
       type: "sync",
+      history: this.history,
+      from: since,
       head: this.head,
       items: this.log.filter(isNew),
       records: this.records.filter(isNew),

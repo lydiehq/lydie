@@ -24,6 +24,9 @@ import type { Link, Transport } from "./transport.ts";
 
 export const REMOTE = Symbol("remote");
 
+// Kept beside the documents (`keep`).
+const HISTORY = "relay:history";
+
 // Browsers have no setImmediate.
 const later: (run: () => void) => void =
   typeof setImmediate === "function" ? (run) => setImmediate(run) : (run) => setTimeout(run, 0);
@@ -140,6 +143,8 @@ type Closed = { updates: Uint8Array[]; note: Uint8Array | null };
 // acknowledged when the connection drops is sent again, which Yjs makes harmless.
 export class SyncClient {
   seen = 0;
+  // The relay's history that `seen` is a number of.
+  history = "";
   // Sends a change only once it is stored. For a device that keeps its changes elsewhere too, as a
   // folder does: started again without one the relay has, it would make the change a second time.
   storesFirst = false;
@@ -232,6 +237,7 @@ export class SyncClient {
       if (level !== "none") client.levels.set(page, level);
     }
     for (const { key, value } of stored.kept) if (value !== null) client.kept.set(key, value);
+    client.history = client.kept.get(HISTORY) ?? "";
     client.saver = new Saver(storage, () => client.seen);
     return client;
   }
@@ -501,7 +507,8 @@ export class SyncClient {
       },
     });
     this.link = link;
-    link.send(encode({ type: "hello", since: this.seen, model: this.model }));
+    const { history, seen: since, model } = this;
+    link.send(encode({ type: "hello", history, since, model }));
   }
 
   disconnect(): void {
@@ -899,7 +906,11 @@ export class SyncClient {
       case "sync":
         this.drop(m.gone);
         this.apply(m.items, m.records, this.allLevels(m));
-        this.reached(Math.max(this.seen, m.head));
+        // Stored only the first time. A device whose relay lost its log keeps the old history with the
+        // numbers it stored in it: the relay still finds from them what that copy lacks.
+        if (!this.history && !this.seen) this.keep(HISTORY, m.history);
+        this.history = m.history;
+        this.reached(m.head);
         this.enter("online");
         this.want(this.wanted);
         this.flush();

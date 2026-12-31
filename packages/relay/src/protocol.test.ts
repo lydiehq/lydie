@@ -16,7 +16,7 @@ const WRONG = {
 
 const payload = new Uint8Array([1, 2, 3]);
 const MESSAGES: ClientMessage[] = [
-  { type: "hello", since: 7, model: 1 },
+  { type: "hello", history: "h1", since: 7, model: 1 },
   {
     type: "push",
     ref: 3,
@@ -44,8 +44,8 @@ describe("numbers", () => {
     expect(() => new Reader(wrong).uint()).toThrow();
     const fields = {
       code: cat(wrong),
-      "hello.since": cat([5], wrong, [1]),
-      "hello.model": cat([5, 0], wrong),
+      "hello.since": cat([27, 0], wrong, [1]),
+      "hello.model": cat([27, 0, 0], wrong),
       "push.ref": cat([6], wrong, [0, 0]),
       "push.flags": cat([6, 1], wrong, [0]),
       "push.items": cat([6, 1, 0], wrong),
