@@ -777,6 +777,7 @@ function DocEditor({
                   key={isUnsent ? "unsent" : "body"}
                   aria-label="Document content"
                   content={content}
+                  undoName={`${tabId}:${id}`}
                   editable={!isUnsent}
                   collab={
                     binding && !isUnsent

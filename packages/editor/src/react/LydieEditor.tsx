@@ -33,6 +33,7 @@ import type {
   WikiLinkSuggestion,
 } from "../extensions/wiki-link-suggestion";
 import { lazyChunk } from "../lazy-chunk";
+import { recallUndo, rememberUndo } from "../undo-memory";
 import { addBlockAt } from "./add-block";
 import { blockMenuFor } from "./block-menu";
 import { LydieEditorSlotsContext } from "./context";
@@ -62,6 +63,8 @@ export type LydieEditorProps = {
   // itself. Ignored with `collab` (the Yjs document is the content then).
   content?: JSONContent;
   onUpdate?: (content: JSONContent, editor: Editor) => void;
+  // What can be undone outlives the editor, for the next one with this name on the same page. Not with `collab`.
+  undoName?: string;
   // Called with the editor instance once it exists (and again if it is recreated for a new ydoc).
   onCreate?: (editor: Editor) => void;
   editable?: boolean;
@@ -718,6 +721,7 @@ function EditorWithContent(props: LydieEditorProps) {
   const [pageStore] = useState(() => createSuggestionStore<WikiLinkSuggestion>());
   const lastContent = useRef<JSONContent | undefined>(content);
 
+  const { undoName } = props;
   const ydoc = props.collab?.ydoc;
   const awareness = props.collab?.awareness;
   const editable = (props.editable ?? true) && !props.collab?.readOnly;
@@ -773,8 +777,14 @@ function EditorWithContent(props: LydieEditorProps) {
     if (!editor || editor.isDestroyed || ydoc || filled.current === editor) return;
     filled.current = editor;
     if (content !== undefined) replaceContent(editor, content, true);
+    if (undoName) recallUndo(undoName, editor.view);
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- once per editor; later content below
   }, [editor, ydoc]);
+
+  useEffect(() => {
+    if (!editor || ydoc || !undoName) return;
+    return () => rememberUndo(undoName, editor.state);
+  }, [editor, ydoc, undoName]);
 
   // From an effect rather than TipTap's onCreate, so StrictMode's discarded instance is never
   // handed out.
@@ -786,7 +796,9 @@ function EditorWithContent(props: LydieEditorProps) {
     if (!editor || ydoc || content === undefined || content === lastContent.current) return;
     lastContent.current = content;
     replaceContent(editor, content, false);
-  }, [editor, ydoc, content]);
+    // The page as it was left may come after an older one.
+    if (undoName) recallUndo(undoName, editor.view);
+  }, [editor, ydoc, content, undoName]);
 
   useEffect(() => {
     if (editor && editor.isEditable !== editable) editor.setEditable(editable, false);
