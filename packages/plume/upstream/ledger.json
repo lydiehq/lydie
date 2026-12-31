@@ -225,12 +225,6 @@
       "reason": "JavaScript takes it; Rust to port when the pins move: splitListItem gives the new item the attributes it is asked to, also in the middle of an item"
     },
     {
-      "library": "@tiptap/y-tiptap",
-      "version": "3.3.3",
-      "difference": "nothing is different",
-      "reason": "may move with the others"
-    },
-    {
       "library": "prosemirror-view",
       "version": "1.46.0",
       "difference": "plume-lydie: test \"lydie: a callout folded around the caret: nothing it hides is typed in or deleted\"",
@@ -249,6 +243,18 @@
       "version": "1.7.3",
       "difference": "plume-rs: plume-cases: intent answers otherwise",
       "reason": "carry \"Make textblockAt not enter isolating nodes\" over to plume-commands when the pin moves, and see that it is all of it"
+    },
+    {
+      "library": "prosemirror-commands",
+      "version": "1.7.3",
+      "difference": "plume-rs: shared pages: intent answers otherwise",
+      "reason": "carry \"Make textblockAt not enter isolating nodes\" over to plume-commands when the pin moves, and see that it is all of it"
+    },
+    {
+      "library": "@tiptap/y-tiptap",
+      "version": "3.3.3",
+      "difference": "plume-yjs: test \"createNodeFromYElement > does not merge shared text while projecting a snapshot\"",
+      "reason": "carry it over to plume-yjs when the pin moves; no Lydie app draws a page from a snapshot"
     }
   ]
 }
