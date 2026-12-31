@@ -155,7 +155,7 @@ export function LydieApp({ host, banner, framed = false }: Props) {
   const reopens = useRef(false);
   useLayoutEffect(() => {
     if (narrow) {
-      reopens.current ||= host.shell.get().sidebarOpen;
+      if (!reopens.current) reopens.current = host.shell.get().sidebarOpen;
       host.shell.set((s) => (s.sidebarOpen ? { ...s, sidebarOpen: false } : s));
     } else if (reopens.current) {
       reopens.current = false;
