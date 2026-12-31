@@ -63,6 +63,15 @@ describe("the workspace a window opens", () => {
     expect(other.scope).toEqual(hosted(A));
     expect(other.notice).toBeString();
     expect((await decide(hosted(X), null)).scope).toEqual(LOCAL);
+    // Signed in at that link, which made it the one opened last.
+    expect((await decide(hosted(X), hosted(X))).scope).toEqual(LOCAL);
+    const offline = await decideScope({
+      linked: hosted(X),
+      preferred: hosted(X),
+      signedIn: async () => true,
+      resolve: async () => undefined,
+    });
+    expect(offline.scope).toEqual(hosted(X));
     // The workspace opened last is not looked up: it opens offline.
     expect((await decide(null, hosted(X))).scope).toEqual(hosted(X));
   });
