@@ -526,6 +526,27 @@ describe("block handle", () => {
     await page.screenshot({ path: "/tmp/lydie-divider-handle.png" });
   });
 
+  test("stays while the pointer crosses a table row's grip, and goes when it leaves", async () => {
+    await createDoc(page, "Gripped", "Above");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("/table", { delay: 10 });
+    await page.keyboard.press("Enter");
+    const cell = (await activeEditor(page).locator("th").first().boundingBox())!;
+    const y = cell.y + cell.height / 2;
+    await page.mouse.move(cell.x + 40, y);
+    await page.mouse.move(cell.x + 20, y, { steps: 4 });
+    const at = await handleBox();
+    const control = page.locator("[data-table-control=row]");
+    await control.waitFor();
+    const grip = (await control.boundingBox())!;
+    await page.mouse.move(grip.x + grip.width / 2, y, { steps: 4 });
+    expect(await control.evaluate((el) => el.matches(":hover"))).toBe(true);
+    expect(await handleBox()).toEqual(at);
+
+    await page.mouse.move(5, 5);
+    await page.getByRole("button", { name: "Block options" }).waitFor({ state: "hidden" });
+  });
+
   test("drags every block of a selection from the handle of one of them", async () => {
     await createDoc(page, "Selection", "One");
     for (const text of ["Two", "Three", "Four"]) {
