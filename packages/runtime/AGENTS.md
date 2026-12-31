@@ -446,6 +446,8 @@ properties) are operations and do go on the stack; typing in a title should pass
   database with the previous values. `exact` skips checks, options and relation syncing.
 - Option renames/deletes, key changes and type conversions rewrite rows through the same path
   (`rewriteRows`), so each is one undo step that restores the exact previous values.
+- The conformance player gives both stores only uuids where Postgres has a uuid (`conformance/strict-ids.ts`,
+  LYD-780): every method of a port says there which of its arguments are ids.
 - `database.query` answers with every row unless `viewId` or `view` narrows it: no saved view applies
   unasked (LYD-724). It uses `databases.query` when the backend has it (SQL in @lydie/store) and otherwise
   `runView` over `docs.children` (memory ports, and the core until it implements the port).

@@ -99,6 +99,47 @@ export function regressions(s: SeedIds): Regression[] {
       ],
     },
     {
+      name: "relations: a text where the ids of pages go",
+      about: "As a file can have it. It names no page, and no store is asked for one by it.",
+      steps: [
+        run("doc.setProperties", { id: s.write, set: { Client: "red" } }),
+        run("database.query", { databaseId: s.db, today: "2027-01-05" }, { output: {} }),
+        run("doc.setProperties", { id: s.write, set: { Client: [true, s.bolt] } }),
+        run("database.query", { databaseId: s.db, today: "2027-01-05" }, { output: {} }),
+      ],
+    },
+    {
+      name: "order: pages made and moved without a position",
+      about:
+        "They go last among their siblings, and nothing is looked up for a neighbour nobody named.",
+      steps: [
+        run("doc.create", { workspaceId: "ws1", id: NEW(1), title: "Folder" }),
+        ...[2, 3].map((n, i) =>
+          run(
+            "doc.create",
+            { workspaceId: "ws1", id: NEW(n), parentId: NEW(1), title: `Page ${n}` },
+            { rows: { documents: { [NEW(n)]: { sortKey: `a${i}` } } } },
+          ),
+        ),
+        run("doc.create", { workspaceId: "ws1", id: NEW(4), title: "Elsewhere" }),
+        run(
+          "doc.move",
+          { id: NEW(4), parentId: NEW(1) },
+          { rows: { documents: { [NEW(4)]: { parentId: NEW(1), sortKey: "a2" } } } },
+        ),
+        run(
+          "database.create",
+          { workspaceId: "ws1", id: NEW(5), title: "Rows" },
+          { rows: { databases: { [NEW(5)]: { deletedAt: null } } } },
+        ),
+        run(
+          "database.createRow",
+          { databaseId: NEW(5), id: NEW(6), title: "Row" },
+          { rows: { documents: { [NEW(6)]: { parentId: NEW(5), sortKey: "a0" } } } },
+        ),
+      ],
+    },
+    {
       name: "summaries: a relation counts the pages its cell shows",
       about: "One that names only pages in the trash is empty, as filters and groups have it.",
       steps: [

@@ -9,6 +9,7 @@ import { createSnapshotVersions } from "../src/versions.ts";
 import type { Host } from "./host.ts";
 import { canonical, changesBetween, mintedId, settled, START, USER } from "./recording.ts";
 import type { Action, As, Call, Expect, State } from "./recording.ts";
+import { withStrictIds } from "./strict-ids.ts";
 
 // The runtime under test, for a harness that plants bugs in a copy of it.
 export type Core = {
@@ -34,7 +35,7 @@ export async function createPlayer(
   let exported: Record<string, string | number> | undefined;
   const ids = { uuid: () => mintedId(++minted) };
   const runtime = core.createRuntime({
-    db: host.db,
+    db: withStrictIds(host.db),
     search: host.search,
     blob: createMemoryPorts().blob,
     versions: core.createSnapshotVersions(host.versions, { ids }),
