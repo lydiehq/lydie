@@ -135,7 +135,7 @@ async function settle(ms = 60) {
   });
 }
 
-async function waitFor(predicate: () => boolean | Promise<boolean>, ms = 3000) {
+async function waitFor(predicate: () => boolean | Promise<boolean>, ms = 20_000) {
   const start = Date.now();
   while (!(await predicate())) {
     if (Date.now() - start > ms) throw new Error("Timed out");

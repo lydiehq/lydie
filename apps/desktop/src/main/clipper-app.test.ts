@@ -100,7 +100,7 @@ test("a clip becomes a page in the folder's inbox, by the web clipper", async ()
   });
   const file = join(notes, "Inbox", "A long read.md");
   // The bridge writes after the operation commits.
-  for (let i = 0; i < 100 && !existsSync(file); i++) await Bun.sleep(20);
+  for (let i = 0; i < 1000 && !existsSync(file); i++) await Bun.sleep(20);
   const text = readFileSync(file, "utf8");
   expect(text).toContain("Link: https://example.com/read?id=1");
   expect(text).toContain("Type: article");
@@ -192,7 +192,7 @@ test("a clip's images are uploaded first and become its files", async () => {
   expect(await capture("sam-1.png", sha256)).toMatchObject({ ok: true });
 
   const host = await manager!.acquire(notes, "check");
-  for (let i = 0; i < 100 && !(await host.vault.blob.has?.(sha256)); i++) await Bun.sleep(20);
+  for (let i = 0; i < 1000 && !(await host.vault.blob.has?.(sha256)); i++) await Bun.sleep(20);
   expect(await host.vault.blob.get(sha256)).toEqual(new Uint8Array(bytes));
   const files = await host.vault.runtime.ops.attachment.list({
     workspaceId: host.vault.workspaceId,

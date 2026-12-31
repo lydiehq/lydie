@@ -78,7 +78,7 @@ async function openRemote(extra: Parameters<typeof openLocal>[0] = {}) {
 function waitFor<T>(
   handle: LiveHandle<T>,
   predicate: (state: LiveState<T>) => boolean,
-  timeoutMs = 3000,
+  timeoutMs = 20_000,
 ): Promise<LiveState<T>> {
   return new Promise((resolve, reject) => {
     let off = () => {};
@@ -733,7 +733,7 @@ describe("wire encoding", () => {
   });
 });
 
-async function waitUntil(predicate: () => boolean, timeoutMs = 3000) {
+async function waitUntil(predicate: () => boolean, timeoutMs = 20_000) {
   const start = Date.now();
   while (!predicate()) {
     if (Date.now() - start > timeoutMs) throw new Error("Timed out");

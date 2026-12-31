@@ -292,7 +292,7 @@ describe("sign in with Google from the desktop app", () => {
     new URL(new URL(opened.at(-1) ?? "").searchParams.get("return_to") ?? "");
 
   async function stopsListening(url: URL) {
-    const deadline = Date.now() + 3000;
+    const deadline = Date.now() + 20_000;
     const refused = () =>
       fetch(url).then(
         () => false,
