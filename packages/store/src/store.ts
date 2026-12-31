@@ -82,6 +82,9 @@ export type LiveState<T> = {
 export type LiveQuery<T> = {
   readonly state: LiveState<T>;
   subscribe(listener: () => void): () => void;
+  // Reads again, and calls `done` once `state` holds everything committed before this call, just
+  // before the listeners hear of it (they do not when nothing changed). Never after `close`.
+  refresh(done: () => void): void;
   close(): Promise<void>;
 };
 
@@ -350,56 +353,63 @@ export async function createStore(
     const emit = () => {
       for (const listener of listeners) listener();
     };
-    const onChange = (changed: readonly string[]) => {
+    const noteChange = (changed: readonly string[]) => {
       if (!q.guard || changed.some((t) => !q.guard!.tables.includes(t))) unguarded = true;
+    };
+    const onChange = (changed: readonly string[]) => {
+      noteChange(changed);
       rerun.changed();
     };
-    const rerun = coalescedRerun(async () => {
-      const full = unguarded || !q.guard || state.isLoading || state.error !== undefined;
-      unguarded = false;
-      try {
-        if (full) {
-          mark = null;
-        } else {
-          let now: string | null = null;
-          try {
-            now = await changes.read(q.guard!);
-          } catch {
-            // Fall back to running the query.
+    const rerun = coalescedRerun(
+      async () => {
+        const full = unguarded || !q.guard || state.isLoading || state.error !== undefined;
+        unguarded = false;
+        try {
+          if (full) {
+            mark = null;
+          } else {
+            let now: string | null = null;
+            try {
+              now = await changes.read(q.guard!);
+            } catch {
+              // Fall back to running the query.
+            }
+            if (closed) return false;
+            if (now !== null && now === mark) return false;
+            mark = now;
           }
-          if (closed) return;
-          if (now !== null && now === mark) return;
-          mark = now;
+          const rows = await run(q);
+          if (closed) return false;
+          const seen = new Map<string, { row: T; content: string }>();
+          const data = rows.map((row) => {
+            const key = q.key(row);
+            const text = content(row);
+            const old = previous.get(key);
+            const kept = old && old.content === text ? old.row : row;
+            seen.set(key, { row: kept, content: text });
+            return kept;
+          });
+          previous = seen;
+          const changed =
+            state.isLoading ||
+            state.error !== undefined ||
+            data.length !== state.data.length ||
+            data.some((row, i) => row !== state.data[i]);
+          if (!changed) return false;
+          state = { data, isLoading: false, error: undefined };
+        } catch (error) {
+          if (closed) return false;
+          state = {
+            ...state,
+            isLoading: false,
+            error: error instanceof Error ? error : new Error(String(error)),
+          };
         }
-        const rows = await run(q);
-        if (closed) return;
-        const seen = new Map<string, { row: T; content: string }>();
-        const data = rows.map((row) => {
-          const key = q.key(row);
-          const text = content(row);
-          const old = previous.get(key);
-          const kept = old && old.content === text ? old.row : row;
-          seen.set(key, { row: kept, content: text });
-          return kept;
-        });
-        previous = seen;
-        const changed =
-          state.isLoading ||
-          state.error !== undefined ||
-          data.length !== state.data.length ||
-          data.some((row, i) => row !== state.data[i]);
-        if (!changed) return;
-        state = { data, isLoading: false, error: undefined };
-      } catch (error) {
-        if (closed) return;
-        state = {
-          ...state,
-          isLoading: false,
-          error: error instanceof Error ? error : new Error(String(error)),
-        };
-      }
-      emit();
-    }, coalesceMs(watchOptions));
+        return true;
+      },
+      emit,
+      coalesceMs(watchOptions),
+    );
     const offChange = changes.watch(q.tables, onChange);
     rerun.changed();
     return {
@@ -409,6 +419,11 @@ export async function createStore(
       subscribe(listener) {
         listeners.add(listener);
         return () => listeners.delete(listener);
+      },
+      refresh(done) {
+        // The commit may not have been reported yet, so any of the tables may have changed.
+        noteChange(q.tables);
+        rerun.refresh(done);
       },
       async close() {
         closed = true;

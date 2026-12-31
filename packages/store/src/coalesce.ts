@@ -14,12 +14,21 @@
 export type Rerun = {
   // A watched table changed.
   changed(): void;
+  // Runs again; `done` is called when a run that began after this call ends, before `emit`. Never
+  // after `dispose`.
+  refresh(done: () => void): void;
   dispose(): void;
 };
 
 export const DEFAULT_COALESCE_MS = 0;
 
-export function coalescedRerun(run: () => Promise<void>, windowMs: number): Rerun {
+// `run` says whether there is something new to `emit`.
+export function coalescedRerun(
+  run: () => Promise<boolean>,
+  emit: () => void,
+  windowMs: number,
+): Rerun {
+  let waiting: (() => void)[] = [];
   let running = false;
   let pending = false;
   let disposed = false;
@@ -35,8 +44,13 @@ export function coalescedRerun(run: () => Promise<void>, windowMs: number): Reru
     }
     running = true;
     lastStart = performance.now();
+    const asked = waiting;
+    waiting = [];
     try {
-      await run();
+      const news = await run();
+      if (disposed) return;
+      for (const done of asked) done();
+      if (news) emit();
     } finally {
       running = false;
       if (pending && !disposed) {
@@ -59,8 +73,14 @@ export function coalescedRerun(run: () => Promise<void>, windowMs: number): Reru
 
   return {
     changed,
+    refresh(done) {
+      if (disposed) return;
+      waiting.push(done);
+      changed();
+    },
     dispose() {
       disposed = true;
+      waiting = [];
       if (timer) clearTimeout(timer);
       timer = null;
     },

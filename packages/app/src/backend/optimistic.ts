@@ -1,7 +1,7 @@
 // Optimistic paint: how an operation that has not committed yet rewrites the rows of the live
 // queries that show its result, so the change paints in the frame of the input. Shared by the
 // local backend (whose writes take a worker hop) and the remote one (an IPC round trip plus the
-// write in the Electron main process). The next real emission reconciles; a failure rolls back.
+// write in the Electron main process). What the operation wrote replaces it; a failure rolls back.
 import { operations } from "@lydie/contract";
 import type {
   ChildEntry,
@@ -121,6 +121,7 @@ const childrenPatcher =
     if (op === "doc.create") {
       const input = raw as CreateInput;
       if (!input.id || (input.parentId ?? null) !== parentId) return null;
+      if (rows.some((r) => r.id === input.id)) return null;
       // A space's top level (hosted) shows only pages created into that space: a teamspace, or
       // (teamspaceId null) a private section.
       if (parentId === null && params.teamspaceId !== undefined) {

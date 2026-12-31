@@ -171,7 +171,7 @@ export function createViews(db: CommonPowerSyncDatabase) {
       for (const listener of listeners) listener();
     };
 
-    async function refresh() {
+    async function run(): Promise<boolean> {
       try {
         if (resolved === null || schemaChanged) {
           schemaChanged = false;
@@ -184,12 +184,12 @@ export function createViews(db: CommonPowerSyncDatabase) {
         const current = await versionOf(query.databaseId);
         const settled = !state.isLoading && state.error === undefined;
         const same = settled && nextDefinition === definition && current === version;
-        if (same && !(await relatedMoved())) return;
+        if (same && !(await relatedMoved())) return false;
         definition = nextDefinition;
         version = current;
         related = new Map();
         const next = await queryView(params, { type: resolved.type, query }, related);
-        if (closed) return;
+        if (closed) return false;
         const fresh: ViewItem[] = [
           ...next.rows.map((row): ViewItem => ({ kind: "row", key: rowKey(row), row })),
           ...next.groups.map((group): ViewItem => ({
@@ -220,32 +220,30 @@ export function createViews(db: CommonPowerSyncDatabase) {
           state.error !== undefined ||
           items.length !== state.data.length ||
           items.some((x, i) => x !== state.data[i]);
-        if (changed) {
-          result = {
-            total: next.total,
-            offset: next.offset,
-            rows: items.flatMap((i) => (i.kind === "row" ? [i.row] : [])),
-            groups: items.flatMap((i) => (i.kind === "group" ? [i.group] : [])),
-            ...(next.summaries ? { summaries: next.summaries } : {}),
-          };
-          state = { data: items, isLoading: false, error: undefined };
-          emit();
-        }
+        if (!changed) return false;
+        result = {
+          total: next.total,
+          offset: next.offset,
+          rows: items.flatMap((i) => (i.kind === "row" ? [i.row] : [])),
+          groups: items.flatMap((i) => (i.kind === "group" ? [i.group] : [])),
+          ...(next.summaries ? { summaries: next.summaries } : {}),
+        };
+        state = { data: items, isLoading: false, error: undefined };
       } catch (error) {
-        if (closed) return;
+        if (closed) return false;
         resolved = null;
         state = {
           ...state,
           isLoading: false,
           error: error instanceof Error ? error : new Error(String(error)),
         };
-        emit();
       }
+      return true;
     }
 
     // Coalesced like `store.live` (coalesce.ts): runs never overlap, and a change during one causes
     // one more.
-    const rerun = coalescedRerun(refresh, options.throttleMs ?? DEFAULT_COALESCE_MS);
+    const rerun = coalescedRerun(run, emit, options.throttleMs ?? DEFAULT_COALESCE_MS);
     const dispose = db.onChange(
       {
         onChange: (event) => {
@@ -270,6 +268,11 @@ export function createViews(db: CommonPowerSyncDatabase) {
       subscribe(listener) {
         listeners.add(listener);
         return () => listeners.delete(listener);
+      },
+      refresh(done) {
+        // The commit may not have been reported yet, so the definition may have changed too.
+        schemaChanged = true;
+        rerun.refresh(done);
       },
       async close() {
         closed = true;

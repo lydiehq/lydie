@@ -238,9 +238,11 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
   const blobCollection = collectReleasedBlobs(options, info.mode);
 
   // Optimistic paint: renames and moves patch the cached results of the live queries that show
-  // them before the database round trip (a worker hop and a re-query on the web); the store's
-  // emission then replaces the patch. On failure the last real state comes back.
-  const optimists = new Set<(op: string, input: unknown) => (() => void) | null>();
+  // them before the database round trip (a worker hop and a re-query on the web). The patch goes once
+  // the store has read what the operation wrote, or at once when it fails.
+  type Settle = (ok: boolean) => void;
+  type Optimist = (op: string, input: unknown) => Settle | null;
+  const optimists = new Set<Optimist>();
   // Operations not yet committed. Undo waits for them: the UI already shows their result, so a
   // quick Cmd+Z means "undo that", not the step before it.
   const inflight = new Set<Promise<void>>();
@@ -248,14 +250,10 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
   const settled = async () => {
     while (inflight.size > 0) await Promise.all([...inflight]);
   };
-  const optimistic = (op: string, input: unknown) => {
-    const undo: (() => void)[] = [];
-    for (const patch of optimists) {
-      const revert = patch(op, input);
-      if (revert) undo.push(revert);
-    }
-    return () => {
-      for (const revert of undo) revert();
+  const optimistic = (op: string, input: unknown): Settle => {
+    const settles = [...optimists].flatMap((optimist) => optimist(op, input) ?? []);
+    return (ok) => {
+      for (const settlePatch of settles) settlePatch(ok);
     };
   };
 
@@ -267,7 +265,7 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
     if (id === "doc.create" && input && typeof input === "object" && !("id" in input)) {
       input = { ...input, id: uuid() };
     }
-    const revert = OPTIMISTIC_OPS.has(id) ? optimistic(id, input) : null;
+    const settlePatches = OPTIMISTIC_OPS.has(id) ? optimistic(id, input) : null;
     const recorded = recordedLabel(id, opOptions);
     const endPending = recorded ? history.begin(opOptions?.scope ?? "default", recorded) : null;
     let result: unknown;
@@ -281,13 +279,14 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
         toExecuteOptions(opOptions),
       );
     } catch (error) {
-      revert?.();
+      settlePatches?.(false);
       throw error;
     } finally {
       inflight.delete(running);
       settle();
       endPending?.();
     }
+    settlePatches?.(true);
     if (!options.events && runtime.registry[id as OperationId].kind === "mutation") signalChange();
     return result;
   };
@@ -300,44 +299,40 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
     ): LiveSource<T> =>
     (emit) => {
       const live = typeof query === "function" ? query() : store.live(query, watch);
-      // The store hands out a new state object per emission even when nothing changed.
-      let last: LiveState<T> | null = null;
-      // Optimistic patches stack on what is shown (an earlier one may not have committed yet).
+      type Patch = { op: string; input: unknown };
+      // On top of every state of the store, oldest first, until it has read what they wrote: a read
+      // from before a write can arrive after it.
+      let patches: readonly Patch[] = [];
       let shown: LiveState<T> | null = null;
-      const off = live.subscribe(() => {
-        const next = live.state as LiveState<T>;
-        if (
-          last &&
-          last.data === next.data &&
-          last.isLoading === next.isLoading &&
-          last.error === next.error
-        ) {
-          return;
-        }
-        last = next;
-        shown = null;
-        emit(next);
-      });
-      const optimist = patcher
-        ? (op: string, input: unknown) => {
-            const base = shown ?? last;
-            if (!last || !base || base.isLoading) return null;
-            const data = patcher(base.data, op, input);
-            if (!data) return null;
-            const real = last;
-            const patched = { ...base, data };
-            shown = patched;
-            emit(patched);
-            return () => {
-              if (shown === patched && last === real) {
-                shown = null;
-                emit({ ...real });
-              }
+      let stopped = false;
+      const show = () => {
+        const real = live.state;
+        if (stopped || real.isLoading) return;
+        let data = real.data;
+        for (const { op, input } of patches) data = patcher?.(data, op, input) ?? data;
+        // The store hands out a new state object per emission even when nothing changed.
+        if (shown && shown.data === data && shown.error === real.error) return;
+        shown = data === real.data ? real : { ...real, data };
+        emit(shown);
+      };
+      const off = live.subscribe(show);
+      const optimist: Optimist | null = patcher
+        ? (op, input) => {
+            const base = shown ?? live.state;
+            if (!base.isLoading && !patcher(base.data, op, input)) return null;
+            const patch: Patch = { op, input };
+            patches = [...patches, patch];
+            show();
+            const drop = () => {
+              patches = patches.filter((p) => p !== patch);
+              show();
             };
+            return (ok) => (ok ? live.refresh(drop) : drop());
           }
         : null;
       if (optimist) optimists.add(optimist);
       return () => {
+        stopped = true;
         if (optimist) optimists.delete(optimist);
         off();
         void live.close();

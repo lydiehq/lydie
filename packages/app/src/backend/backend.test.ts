@@ -1,12 +1,14 @@
 // One suite, two backends: the in-process one and the remote one over a ServiceChannel. Passing
 // both proves the renderer behaves the same whether the database is local or in another process.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 
 import { createLocalServiceChannel } from "@lydie/platform";
 import type { DatabaseViewItem, LiveHandle, LiveState } from "@lydie/plugin-api";
 import { createRuntime } from "@lydie/runtime";
 import type { Exports } from "@lydie/runtime";
 import { createMemoryPorts } from "@lydie/runtime/memory";
+import { queries } from "@lydie/store";
+import type { Store } from "@lydie/store";
 import { openNodeStore } from "@lydie/store/node";
 
 import { removeTempDatabases, tempDatabase } from "../../test/temp.ts";
@@ -34,10 +36,12 @@ async function openLocal(
     remoteSearch?: Parameters<typeof createLocalBackend>[0]["remoteSearch"];
     exports?: Exports;
     info?: Parameters<typeof createLocalBackend>[0]["info"];
+    onStore?: (store: Store) => void;
   } = {},
 ) {
-  const { exports, ...backendExtra } = extra;
+  const { exports, onStore, ...backendExtra } = extra;
   const store = await openNodeStore({ path: tempDatabase() });
+  onStore?.(store);
   await store.workspaces.put({ id: WS, name: "Test" });
   const hub = createEventHub();
   const { blob } = createMemoryPorts();
@@ -95,6 +99,25 @@ function waitFor<T>(
     off = handle.subscribe(check);
     check();
   });
+}
+
+// Holds back the result of the next read `store` makes with SQL that `matches`, once it has read.
+function holdNextRead(store: Store, matches: (sql: string) => boolean) {
+  const { promise: hasRead, resolve: read } = Promise.withResolvers<void>();
+  const { promise: released, resolve: release } = Promise.withResolvers<void>();
+  const getAll = store.db.getAll.bind(store.db);
+  let armed = true;
+  spyOn(store.db, "getAll").mockImplementation((async (sql: string, params?: unknown[]) => {
+    const hold = armed && matches(sql);
+    if (hold) armed = false;
+    const rows = await getAll(sql, params);
+    if (hold) {
+      read();
+      await released;
+    }
+    return rows;
+  }) as typeof store.db.getAll);
+  return { hasRead, release };
 }
 
 async function rejection(promise: Promise<unknown>): Promise<unknown> {
@@ -206,6 +229,35 @@ for (const [kind, open] of [
       // A rename that fails is undone on screen.
       expect(await rejection(backend.ops.doc.rename({ id: b.id, title: "" }))).toBeDefined();
       await waitFor(handle, (s) => s.data[0]?.title === "B");
+    });
+
+    test("a new page stays listed when a read from before it was written arrives after", async () => {
+      let store!: Store;
+      const backend = await open({ onStore: (opened) => (store = opened) });
+      const a = await backend.ops.doc.create({ workspaceId: WS, title: "A" });
+      const params = { workspaceId: WS, parentId: null };
+      const handle = backend.live("doc.children", params);
+      const seen: string[][] = [];
+      const keep = handle.subscribe(() =>
+        seen.push(handle.getSnapshot().data.map((row) => row.title)),
+      );
+      cleanup.push(async () => keep());
+      await waitFor(handle, (s) => s.data.length === 1);
+
+      // A page inside A changes A's row (its count), so the level is read again.
+      const { sql } = queries.children(WS, null);
+      const { hasRead, release } = holdNextRead(store, (ran) => ran === sql);
+      await backend.ops.doc.create({ workspaceId: WS, title: "In A", parentId: a.id });
+      await hasRead;
+      await backend.ops.doc.create({ workspaceId: WS, title: "B" });
+      await waitFor(handle, (s) => s.data.length === 2);
+      seen.length = 0;
+      release();
+
+      // Until the row shown is the stored one, not the one painted before the write.
+      const stored = JSON.stringify(await backend.query("doc.children", params));
+      await waitFor(handle, (s) => JSON.stringify(s.data) === stored);
+      expect(seen.filter((titles) => !titles.includes("B"))).toEqual([]);
     });
 
     test("the undo label names a change from the moment it paints (LYD-259)", async () => {
