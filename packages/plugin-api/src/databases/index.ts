@@ -62,6 +62,7 @@ export {
   groupEntries,
   groupLabel,
   groupMoveValues,
+  groupsSpanYears,
   groupValue,
   hasValue,
   heatmap,

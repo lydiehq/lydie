@@ -4,6 +4,7 @@ import {
   canGroupBy,
   groupChoices,
   groupLabel,
+  groupsSpanYears,
   isDateGrouping,
   movedColumns,
   moveGroup,
@@ -271,6 +272,10 @@ export function viewOptionsScreen(
           case "grouping": {
             const { groupBy, property, entries: groups, shown } = grouping(open);
             const isBoard = view.type === "board";
+            const spansYears = groupsSpanYears(
+              property,
+              groups.map(({ key }) => key),
+            );
             return {
               kind: "grouping",
               heading: isBoard ? "Columns by" : "Group by",
@@ -296,7 +301,7 @@ export function viewOptionsScreen(
               groupsHeading: isBoard ? "Columns" : "Groups",
               groups: groups.map(({ key, label, shown: on }, i): ViewOptionsArranged => ({
                 id: sectionId(key),
-                label: groupLabel(key, property, label),
+                label: groupLabel(key, property, label, spansYears),
                 type: null,
                 shown: on,
                 // A view without groups would show nothing at all.

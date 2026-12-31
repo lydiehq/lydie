@@ -100,7 +100,7 @@ export function FilterEditor({
   properties,
   filter: saved,
   onChange,
-  className = "w-[640px] max-w-[90vw] p-3",
+  className = "w-[680px] max-w-[90vw] p-3",
   empty = "No filters yet.",
 }: {
   properties: readonly DatabaseProperty[];
@@ -339,62 +339,64 @@ function ConditionEditor({
   // An operator the type is not offered, as one saved before the type was known, stays a choice.
   const ops = type ? [...new Set([...filterOps(type), condition.op])] : [];
   return (
-    <div className="flex flex-wrap items-center gap-1" data-testid="filter-condition">
-      <Select
-        size="sm"
-        aria-label="Property"
-        selectedKey={condition.propertyId}
-        onSelectionChange={(key) => {
-          const next = properties.find((p) => p.id === key);
-          if (!next) return;
-          const fresh = conditionOn(next, properties);
-          onChange({ propertyId: next.id, op: fresh.op, value: fresh.value });
-        }}
-      >
-        {[
-          ...(property
-            ? []
-            : [
-                <SelectItem key={condition.propertyId} id={condition.propertyId}>
-                  Deleted property
-                </SelectItem>,
-              ]),
-          ...properties.map((p) => (
-            <SelectItem key={p.id} id={p.id}>
-              {p.name}
-            </SelectItem>
-          )),
-        ]}
-      </Select>
-      {type && (
+    <div className="flex items-start gap-1" data-testid="filter-condition">
+      <div className="flex min-w-0 flex-wrap items-center gap-1">
         <Select
           size="sm"
-          aria-label="Condition"
-          selectedKey={condition.op}
+          aria-label="Property"
+          selectedKey={condition.propertyId}
           onSelectionChange={(key) => {
-            const op = key as FilterCondition["op"];
-            const keep =
-              Array.isArray(condition.value) ===
-              (op === "in" || op === "notIn" || op === "between");
-            onChange({ op, value: keep ? condition.value : defaultValue(type, op) });
+            const next = properties.find((p) => p.id === key);
+            if (!next) return;
+            const fresh = conditionOn(next, properties);
+            onChange({ propertyId: next.id, op: fresh.op, value: fresh.value });
           }}
         >
-          {ops.map((op) => (
-            <SelectItem key={op} id={op}>
-              {opLabel(op, type)}
-            </SelectItem>
-          ))}
+          {[
+            ...(property
+              ? []
+              : [
+                  <SelectItem key={condition.propertyId} id={condition.propertyId}>
+                    Deleted property
+                  </SelectItem>,
+                ]),
+            ...properties.map((p) => (
+              <SelectItem key={p.id} id={p.id}>
+                {p.name}
+              </SelectItem>
+            )),
+          ]}
         </Select>
-      )}
-      {property && type && needsValue(condition.op) && (
-        <ValueInput
-          key={property.id}
-          property={property}
-          type={type}
-          condition={condition}
-          onChange={(value, typing) => onChange({ value }, typing ? coalesceKey : undefined)}
-        />
-      )}
+        {type && (
+          <Select
+            size="sm"
+            aria-label="Condition"
+            selectedKey={condition.op}
+            onSelectionChange={(key) => {
+              const op = key as FilterCondition["op"];
+              const keep =
+                Array.isArray(condition.value) ===
+                (op === "in" || op === "notIn" || op === "between");
+              onChange({ op, value: keep ? condition.value : defaultValue(type, op) });
+            }}
+          >
+            {ops.map((op) => (
+              <SelectItem key={op} id={op}>
+                {opLabel(op, type)}
+              </SelectItem>
+            ))}
+          </Select>
+        )}
+        {property && type && needsValue(condition.op) && (
+          <ValueInput
+            key={property.id}
+            property={property}
+            type={type}
+            condition={condition}
+            onChange={(value, typing) => onChange({ value }, typing ? coalesceKey : undefined)}
+          />
+        )}
+      </div>
       {remove}
     </div>
   );

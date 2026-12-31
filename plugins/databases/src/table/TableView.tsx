@@ -15,6 +15,7 @@ import {
   dataWindow,
   EditorPopover,
   FIRST_WINDOW,
+  groupsSpanYears,
   isEditableType,
   isEmptyValue,
   movedColumns,
@@ -223,6 +224,10 @@ export function TableView({ flow = false }: { flow?: boolean }) {
   const items = shape.pending
     ? placeholderItems(PLACEHOLDERS)
     : tableItems(shape.total, shape.groups, grouped, view.config.groupBy?.collapsed ?? []);
+  const spansYears = groupsSpanYears(
+    groupProperty,
+    shape.groups.map((g) => g.key),
+  );
   const rowItems: RowItem[] = [];
   items.forEach((item, itemIndex) => {
     if (item.kind === "row")
@@ -1371,6 +1376,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
             manual={manual || grouped}
             peekedId={peekedId}
             groupProperty={groupProperty}
+            spansYears={spansYears}
             onAdd={async (group) => {
               const id = await ctx.createRow(group === undefined ? {} : { group });
               setPendingEdit({
@@ -1496,6 +1502,7 @@ type BodyProps = {
   manual: boolean;
   peekedId: string | null;
   groupProperty: DatabaseProperty | undefined;
+  spansYears: boolean;
   onAdd: (group: GroupKey | undefined) => void;
 };
 
@@ -1514,6 +1521,7 @@ function Body({
   manual,
   peekedId,
   groupProperty,
+  spansYears,
   onAdd,
 }: BodyProps) {
   const viewport = useStoreSelector(store, (s) => s.viewport);
@@ -1535,6 +1543,7 @@ function Body({
           top={top}
           height={geometry.rowHeight}
           groupProperty={groupProperty}
+          spansYears={spansYears}
           onAdd={onAdd}
         />,
       );

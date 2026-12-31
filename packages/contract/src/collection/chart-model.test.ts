@@ -98,7 +98,7 @@ describe("series", () => {
     expect(points.map((p) => [p.label, p.value, p.color])).toEqual([
       ["Reading", 3, "blue"],
       ["Done", 5, "green"],
-      ["No Status", 1, null],
+      ["No Status", 1, "gray"],
     ]);
   });
   test("pages by title, two of one title apart", () => {

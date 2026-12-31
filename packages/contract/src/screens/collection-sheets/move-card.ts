@@ -1,5 +1,5 @@
-import { groupLabel, optionFor } from "../../collection/index.ts";
-import type { GroupKey } from "../../database/index.ts";
+import { groupLabel, groupsSpanYears, optionFor } from "../../collection/index.ts";
+import type { DatabaseProperty, GroupKey, ViewGroup } from "../../database/index.ts";
 import { failure, sectionId } from "../collection/body.ts";
 import { createViewReader } from "../collection/list.ts";
 import { listParams } from "../collection/query.ts";
@@ -17,6 +17,15 @@ import type { SheetPorts } from "./open.ts";
 export type MoveCardOpen = { collection: string; view: string; card: string; from: string };
 export type MoveCardPorts = SheetPorts & { reads: Pick<PageReads, "once"> };
 export type MoveCardScreen = Screen<MoveCardState, MoveCardAction, MoveCardEffect>;
+
+const labelIn = (
+  groups: readonly ViewGroup[],
+  { key, label }: ViewGroup,
+  by: DatabaseProperty | undefined,
+) => {
+  const keys = groups.map((group) => group.key);
+  return groupLabel(key, by, label, groupsSpanYears(by, keys));
+};
 
 const NO_ROWS = { offset: 0, limit: 0 };
 
@@ -60,7 +69,7 @@ export function moveCardScreen(
           { step },
         );
         // Another column is seldom on the same screen.
-        undo.offer(`Moved to ${groupLabel(column.key, by, column.label)}`, step, `moved ${card}`);
+        undo.offer(`Moved to ${labelIn(groups, column, by)}`, step, `moved ${card}`);
       };
       move()
         .then(() => send({ type: "close" }), failed(send, "Could not move the page"))
@@ -79,11 +88,11 @@ export function moveCardScreen(
         return {
           phase: groups.length > 0 ? "ready" : isLoading ? "loading" : error ? "failed" : "ready",
           message: groups.length === 0 && error ? failure(error) : null,
-          groups: groups.map(({ key, label }) => ({
-            id: sectionId(key),
-            label: groupLabel(key, by, label),
-            color: (by && key !== null && optionFor(by, key)?.color) || null,
-            selected: sectionId(key) === from,
+          groups: groups.map((column) => ({
+            id: sectionId(column.key),
+            label: labelIn(groups, column, by),
+            color: (by && column.key !== null && optionFor(by, column.key)?.color) || null,
+            selected: sectionId(column.key) === from,
           })),
         };
       },

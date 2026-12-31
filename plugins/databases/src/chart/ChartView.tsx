@@ -11,6 +11,7 @@ import {
   compactNumber,
   dayValues,
   donutColors,
+  groupsSpanYears,
   heatmap,
   isDateGrouping,
   measureCaption,
@@ -103,10 +104,14 @@ export function ChartView({ size = "page" }: Props) {
   } else if (!groupProperty) {
     body = <Hint text="Choose what to split the pages by: Display → Group by." />;
   } else {
+    const spansYears = groupsSpanYears(
+      groupProperty,
+      result.groups.map((group) => group.key),
+    );
     const points = series({
       groups: result.groups.map((group) => ({
         ...group,
-        label: groupLabel(group.key, groupProperty, group.label),
+        label: groupLabel(group.key, groupProperty, group.label, spansYears),
       })),
       rows: result.rows,
       groupProperty,

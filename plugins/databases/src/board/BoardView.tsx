@@ -8,6 +8,7 @@ import type { OpenMode } from "@lydie/plugin-api";
 import {
   activeSorts,
   canGroupBy,
+  groupsSpanYears,
   moveGroup,
   OPTION_COLORS,
   optionFor,
@@ -200,6 +201,8 @@ export function BoardView({ maxHeight }: { maxHeight?: number | undefined }) {
     labels.set(g.key, g.label);
     laneLabels.set(g.subKey, g.subLabel);
   }
+  const spansYears = groupsSpanYears(groupProperty, present);
+  const lanesSpanYears = groupsSpanYears(subProperty, lanes);
   const laneTotal = (sub: GroupKey) =>
     shape.groups.filter((g) => g.subKey === sub).reduce((n, g) => n + g.count, 0);
   const base =
@@ -235,13 +238,17 @@ export function BoardView({ maxHeight }: { maxHeight?: number | undefined }) {
       {lanes.map((sub) => (
         <section
           key={JSON.stringify(sub)}
-          aria-label={subProperty ? groupLabel(sub, subProperty, laneLabels.get(sub)) : "Board"}
+          aria-label={
+            subProperty
+              ? groupLabel(sub, subProperty, laneLabels.get(sub), lanesSpanYears)
+              : "Board"
+          }
           // As wide as its columns, so the scroller's right padding follows the last one.
           className="mb-6 w-max min-w-full last:mb-0"
         >
           {subProperty && (
             <h3 className="mb-1.5 flex h-7 items-center gap-2 px-2 text-sm font-medium text-gray-800">
-              {groupLabel(sub, subProperty, laneLabels.get(sub))}
+              {groupLabel(sub, subProperty, laneLabels.get(sub), lanesSpanYears)}
               <span className="text-xs font-normal text-gray-400 tabular-nums">
                 {laneTotal(sub)}
               </span>
@@ -255,7 +262,7 @@ export function BoardView({ maxHeight }: { maxHeight?: number | undefined }) {
                 <BoardColumn
                   key={JSON.stringify(key)}
                   groupKey={key}
-                  label={groupLabel(key, groupProperty, labels.get(key))}
+                  label={groupLabel(key, groupProperty, labels.get(key), spansYears)}
                   subKey={subProperty ? sub : undefined}
                   count={count}
                   property={groupProperty}

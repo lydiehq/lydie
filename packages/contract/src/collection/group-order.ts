@@ -7,6 +7,7 @@ import type {
   PropertyType,
   ViewGroup,
 } from "../database/index.ts";
+import { MONTHS } from "./values.ts";
 
 const NOT_GROUPED = new Set<PropertyType>([
   "title",
@@ -20,6 +21,31 @@ const NOT_GROUPED = new Set<PropertyType>([
 // What the apps offer to group by: a group per title or per result of a formula is no grouping.
 export const canGroupBy = ({ type }: Pick<DatabaseProperty, "type">): boolean =>
   !NOT_GROUPED.has(type);
+
+const DATE_TYPES = new Set<PropertyType>(["date", "createdTime", "updatedTime"]);
+
+export function isDateGrouping(property: DatabaseProperty | undefined): boolean {
+  return !!property && DATE_TYPES.has(property.type);
+}
+
+// Whether a view's groups are dates of more than one year, so their labels have to say which.
+export function groupsSpanYears(
+  property: DatabaseProperty | undefined,
+  keys: readonly GroupKey[],
+): boolean {
+  if (!isDateGrouping(property)) return false;
+  return new Set(keys.flatMap((key) => (key === null ? [] : [key.slice(0, 4)]))).size > 1;
+}
+
+// A date group by its key: a year, a month (YYYY-MM), or a day (YYYY-MM-DD), which for a week is its
+// Monday.
+export function bucketLabel(key: string, spansYears: boolean): string {
+  const [year = "", month, day] = key.split("-");
+  if (month === undefined) return key;
+  const name = MONTHS[Number(month) - 1] ?? key;
+  const label = day === undefined ? name : `${name} ${Number(day)}`;
+  return spansYears ? `${label} ’${year.slice(2)}` : label;
+}
 
 export type GroupEntry = { key: GroupKey; shown: boolean };
 

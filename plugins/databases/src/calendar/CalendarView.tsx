@@ -215,7 +215,11 @@ export function CalendarView() {
         role="grid"
         aria-label="Calendar"
         className={`grid grow ${page ? "" : "min-h-0 overflow-auto"} border-t border-l border-gray-100`}
-        style={{ gridTemplateColumns: `repeat(${perWeek}, minmax(0, 1fr))` }}
+        // The rows of days are implicit, so only they stretch to fill the height.
+        style={{
+          gridTemplateColumns: `repeat(${perWeek}, minmax(0, 1fr))`,
+          gridTemplateRows: "max-content",
+        }}
         {...rowMenuHandlers(rowMenu.open)}
       >
         {WEEKDAYS.slice(0, perWeek).map((d) => (
@@ -291,52 +295,58 @@ export function CalendarView() {
                 </Button>
               )}
               {(mode === "month" ? events.slice(0, MONTH_LIMIT) : events).map(
-                ({ row, start, end }) => (
-                  <div
-                    key={row.id}
-                    data-event={row.id}
-                    data-menu-row={row.id}
-                    data-menu-title={row.title}
-                    draggable={canSetDate}
-                    onDragStart={(event) => startDrag(event, row, "move", day)}
-                    className={`group/event relative flex flex-col rounded px-1 ${rowMenu.openId === row.id ? "bg-blue-200" : "bg-blue-100"} text-xs text-blue-950 ${start !== end ? (day === start ? "rounded-r-none" : day === end ? "rounded-l-none" : "rounded-none") : ""}`}
-                  >
-                    {day === start && start !== end && (
-                      <span
-                        draggable
-                        aria-hidden
-                        data-edge="start"
-                        onDragStart={(event) => startDrag(event, row, "start", day)}
-                        className="absolute top-0 left-0 h-full w-1.5 cursor-ew-resize"
-                      />
-                    )}
-                    {/* A link to the page: a plain click opens it to the side, a modified one as any
-                        link. */}
-                    <PageLink
-                      path={docPath(row.id)}
-                      title={row.title}
-                      onClick={(event) => event.stopPropagation()}
-                      onOpen={(mode) =>
-                        mode === "replace" ? ctx.peekRow(row.id) : app.openDoc(row.id, { mode })
-                      }
-                      className={`min-w-0 truncate rounded text-left ${focusRingInsetClass}`}
+                ({ row, start, end }) => {
+                  const isNamed = day === shownDays.find((d) => d >= start);
+                  // A later day holds the same text unseen, so the bar is as tall on each of them.
+                  const text = isNamed ? "" : "invisible";
+                  return (
+                    <div
+                      key={row.id}
+                      data-event={row.id}
+                      data-menu-row={row.id}
+                      data-menu-title={row.title}
+                      draggable={canSetDate}
+                      onDragStart={(event) => startDrag(event, row, "move", day)}
+                      className={`group/event relative flex flex-col rounded px-1 ${rowMenu.openId === row.id ? "bg-blue-200" : "bg-blue-100"} text-xs text-blue-950 ${day === start ? "" : "-ml-1 rounded-l-none"} ${day === end ? "" : "-mr-1 rounded-r-none"}`}
                     >
-                      {day === start || day === days[0] ? row.title || "Untitled" : " "}
-                    </PageLink>
-                    {(day === start || day === days[0]) && (
-                      <EventProperties row={row} columns={columns} wrap={mode === "week"} />
-                    )}
-                    {day === end && (
-                      <span
-                        draggable
-                        aria-hidden
-                        data-edge="end"
-                        onDragStart={(event) => startDrag(event, row, "end", day)}
-                        className="absolute top-0 right-0 h-full w-1.5 cursor-ew-resize"
-                      />
-                    )}
-                  </div>
-                ),
+                      {day === start && start !== end && (
+                        <span
+                          draggable
+                          aria-hidden
+                          data-edge="start"
+                          onDragStart={(event) => startDrag(event, row, "start", day)}
+                          className="absolute top-0 left-0 h-full w-1.5 cursor-ew-resize"
+                        />
+                      )}
+                      {/* A link to the page: a plain click opens it to the side, a modified one as any
+                        link. */}
+                      <PageLink
+                        path={docPath(row.id)}
+                        title={row.title}
+                        {...(isNamed ? {} : { "aria-label": row.title || "Untitled" })}
+                        onClick={(event) => event.stopPropagation()}
+                        onOpen={(mode) =>
+                          mode === "replace" ? ctx.peekRow(row.id) : app.openDoc(row.id, { mode })
+                        }
+                        className={`min-w-0 truncate rounded text-left ${focusRingInsetClass}`}
+                      >
+                        <span className={text}>{row.title || "Untitled"}</span>
+                      </PageLink>
+                      <div className={text}>
+                        <EventProperties row={row} columns={columns} wrap={mode === "week"} />
+                      </div>
+                      {day === end && (
+                        <span
+                          draggable
+                          aria-hidden
+                          data-edge="end"
+                          onDragStart={(event) => startDrag(event, row, "end", day)}
+                          className="absolute top-0 right-0 h-full w-1.5 cursor-ew-resize"
+                        />
+                      )}
+                    </div>
+                  );
+                },
               )}
             </div>
           );
