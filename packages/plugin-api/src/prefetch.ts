@@ -2,7 +2,7 @@
 // reads, so they hold their results when the view mounts and the page paints whole in one frame.
 // Nothing is kept here: a query that loses its last subscriber keeps running for the backend's
 // linger (10 s), which is the window a press has to follow in.
-import { FIRST_WINDOW, pageRowViewParams } from "@lydie/contract/collection";
+import { FIRST_WINDOW, pageRowViewParams, queriedGroups } from "@lydie/contract/collection";
 import { collaborationLoaded, loadCollaboration } from "@lydie/editor";
 import { useEffect, useRef } from "react";
 
@@ -55,7 +55,12 @@ function ownRows(backend: Backend, id: string): Waiting {
     const view = definition.getSnapshot().data[0]?.views[0];
     if (view?.type !== "table" && view?.type !== "list") return;
     // As `DatabaseScreen` asks for them.
-    const params = { databaseId: id, viewId: view.id, window: FIRST_WINDOW };
+    const params = {
+      databaseId: id,
+      viewId: view.id,
+      view: { config: queriedGroups(view, true) },
+      window: FIRST_WINDOW,
+    };
     return settled(warm(backend, "database.view", params));
   };
   const waiting = settled(definition);
