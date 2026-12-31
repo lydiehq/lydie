@@ -8,9 +8,10 @@ import { SyncClient } from "./client.ts";
 import type { ClientOptions, Refusal } from "./client.ts";
 import { threadsOf } from "./kinds.ts";
 import { foldThreads } from "./log.ts";
+import { aesSeal } from "./node.ts";
 import { fileText, fromFile } from "./page.ts";
-import { decodeClient, MAX_PUSH_RECORDS } from "./protocol.ts";
-import type { ClientMessage } from "./protocol.ts";
+import { decodeClient, encode, MAX_PUSH_RECORDS } from "./protocol.ts";
+import type { ClientMessage, RelayMessage } from "./protocol.ts";
 import { memoryStorage } from "./storage.ts";
 import type { SyncStorage } from "./storage.ts";
 import type { Transport } from "./transport.ts";
@@ -387,4 +388,113 @@ describe("a push larger than a message may be", () => {
     expect(fileText(client.doc(PAGE))).toBe("Kept.\n");
     expect(said(bob.client)).toEqual(["short"]);
   });
+});
+
+// A relay's end in the test's hands: what the client sent, and messages for it.
+function scripted(options: ClientOptions = {}) {
+  const client = new SyncClient(options);
+  open.push(client);
+  const sent: ClientMessage[] = [];
+  let connections = 0;
+  let message!: (bytes: Uint8Array) => void;
+  client.connect((handlers) => {
+    connections++;
+    message = handlers.message;
+    return { send: (bytes) => void sent.push(decodeClient(bytes)), close() {} };
+  });
+  return {
+    client,
+    sent,
+    tell: (m: RelayMessage) => message(encode(m)),
+    connections: () => connections,
+  };
+}
+const nothing = { items: [], records: [], gone: [], levels: [] };
+const greeting = (head: number, from = 0) =>
+  ({ type: "sync", history: "h", from, head, level: "edit", ...nothing }) as const;
+
+describe("a relay's numbers", () => {
+  test("that do not follow on from the last make the device start over, whichever message has them", () => {
+    const { client, tell, connections } = scripted();
+    tell(greeting(3));
+    tell({ type: "updates", from: 5, head: 6, ...nothing });
+    expect([connections(), client.seen]).toEqual([2, 3]);
+    tell(greeting(3, 3));
+    tell({ type: "ack", ref: 1, from: 4, head: 6, refused: [] });
+    expect([connections(), client.seen]).toEqual([3, 3]);
+    tell(greeting(3, 3));
+    tell({ type: "whole", doc: PAGE, level: "edit", from: 4, head: 6, items: [], records: [] });
+    expect([connections(), client.seen]).toEqual([4, 3]);
+  });
+
+  test("are taken as they are when it has lost what this device was told, and sent back with their history", () => {
+    const { client, sent, tell } = scripted();
+    client.seen = 53;
+    client.history = "before";
+    tell(greeting(3, 3));
+    expect([client.seen, client.history]).toEqual([3, "h"]);
+    tell({ type: "updates", from: 9, head: 9, ...nothing });
+    expect(sent.at(-1)).toEqual({ type: "hello", history: "h", since: 3, model: 1 });
+  });
+});
+
+test("a snapshot is not made while edits wait, and one that was asked for is made once none do", async () => {
+  const { client, sent, tell } = scripted();
+  tell(greeting(0));
+  append(client.doc(PAGE), "typing");
+  client.compact([PAGE]);
+  tell({ type: "compact", docs: [PAGE] });
+  await until(() => sent.some((m) => m.type === "push"), "the push");
+  expect(sent.map((m) => m.type)).toEqual(["hello", "push"]);
+  tell({ type: "ack", ref: 1, from: 0, head: 1, refused: [] });
+  expect(sent.map((m) => m.type)).toEqual(["hello", "push", "snapshot"]);
+});
+
+test("a comment whose words do not open is shown without them, and the rest arrives", async () => {
+  const { client, tell } = scripted();
+  const bad = { op: "create", id: "bad", target: "t", payload: new Uint8Array([1, 0xff]) } as const;
+  const record = { ...bad, doc: THREADS, seq: 1, author: "eve", level: "edit", time: 1 } as const;
+  tell({ ...greeting(1), records: [record] });
+  expect(client.state).toBe("online");
+  expect(said(client)).toEqual([""]);
+});
+
+describe("a device's storage", () => {
+  const none = { gone: [], drop: [], add: [], sent: [], items: [], records: [], levels: [] };
+  const row = (id: string, text: string, note: Uint8Array | null = null) => {
+    const ydoc = new Y.Doc();
+    fromFile(ydoc, "A", `${text}\n`);
+    return { id, doc: PAGE, update: Y.encodeStateAsUpdate(ydoc), unsent: false, group: null, note };
+  };
+
+  test("a tab that is behind does not forget what a newer one stored", async () => {
+    const storage = memoryStorage();
+    await storage.save({ ...none, kept: [], seen: 5, add: [row("1", "One.")] });
+    await storage.save({ ...none, kept: [], seen: 3, gone: [PAGE] });
+    expect((await storage.load()).updates.map((u) => u.id)).toEqual(["1"]);
+  });
+
+  test("a file's text that came with a snapshot is not used once an update follows it", async () => {
+    const storage = memoryStorage();
+    const add = [row("1", "One.", utf8.encode("stale")), row("2", "Two.")];
+    await storage.save({ ...none, kept: [], seen: 2, add });
+    expect((await SyncClient.open(storage)).note(PAGE)).toBeNull();
+  });
+
+  test("a save that failed is tried again by itself", async () => {
+    const kept = memoryStorage();
+    let tries = 0;
+    const client = await SyncClient.open({
+      load: () => kept.load(),
+      save: (change) => (++tries === 1 ? Promise.reject(new Error("full")) : kept.save(change)),
+    });
+    append(client.doc(PAGE), "One.");
+    await client.save().catch(() => {});
+    await until(() => tries > 1, "another try");
+  });
+});
+
+test("sealed bytes do not open as another document's", () => {
+  const seal = aesSeal(new Uint8Array(32));
+  expect(() => seal.open("b", seal.seal("a", utf8.encode("x")))).toThrow();
 });
