@@ -1352,7 +1352,7 @@ describe("inline collections and properties", () => {
   });
 
   test("a long table in a page keeps its header while it is on screen", async () => {
-    await api(
+    const id = await api<string>(
       `async (host) => {
         const { ops } = host.backend;
         const { workspaceId } = host.backend.info;
@@ -1363,30 +1363,31 @@ describe("inline collections and properties", () => {
         const after = Array.from({ length: 40 }, (_, i) => "After " + i).join("\\n\\n");
         await ops.doc.updateBody({ id: note.id, markdown: "Before\\n\\n![[" + databaseId + ".base]]\\n\\n" + after });
         host.app.openDoc(note.id);
+        return databaseId;
       }`,
     );
-    const table = focused().getByTestId("inline-database").getByRole("grid", { name: "Table" });
+    // By its name: the page being left (Getting started) has a table in it too.
+    const table = focused()
+      .locator(`[data-testid=inline-database][data-target="${id}.base"]`)
+      .getByRole("grid", { name: "Table" });
     await table.locator("[role=row][data-row-id]").first().waitFor();
-    // Null for a table that went while it was looked at: it is drawn twice while its page opens.
     const places = () =>
       table.evaluate((el) => {
-        const top = el.closest("[data-scroll-root]")?.getBoundingClientRect().top;
-        const header = el.querySelector("[aria-rowindex='1']")?.getBoundingClientRect().top;
-        if (top === undefined || header === undefined) return null;
-        return { header: header - top, top: el.getBoundingClientRect().top - top };
+        const { top } = el.closest("[data-scroll-root]")!.getBoundingClientRect();
+        const header = el.querySelector("[aria-rowindex='1']")!.getBoundingClientRect();
+        return { header: header.top - top, top: el.getBoundingClientRect().top - top };
       });
-    type Places = NonNullable<Awaited<ReturnType<typeof places>>>;
+    type Places = Awaited<ReturnType<typeof places>>;
     const scrolledTo = (into: number, label: string, ok: (now: Places) => boolean) =>
       until(
         async () => {
           await table.evaluate((el, into) => {
-            const root = el.closest("[data-scroll-root]");
-            if (!root) return;
+            const root = el.closest("[data-scroll-root]")!;
             const by = el.getBoundingClientRect().top - root.getBoundingClientRect().top + into;
             if (Math.abs(by) > 1) root.scrollTop += by;
           }, into);
           const now = await places();
-          return now !== null && Math.abs(now.top + into) <= 1 && ok(now);
+          return Math.abs(now.top + into) <= 1 && ok(now);
         },
         10_000,
         label,
@@ -1396,7 +1397,7 @@ describe("inline collections and properties", () => {
     await until(
       async () => {
         const now = await places();
-        return now !== null && now.top > 50 && onTable(now);
+        return now.top > 50 && onTable(now);
       },
       10_000,
       "the header on its table",
@@ -1412,6 +1413,62 @@ describe("inline collections and properties", () => {
     const height = (await table.boundingBox())!.height;
     await scrolledTo(height + 100, "the header gone", ({ header }) => header < -100);
     await scrolledTo(-100, "the header back on its table", onTable);
+  });
+
+  test("a view is mounted once as its page opens, in a page and on its own", async () => {
+    await installWorkCounter(page);
+    await page.reload();
+    await page.waitForFunction(() => Boolean((window as any).__lydie?.host));
+    const ids = await api<{ pages: string[]; other: string }>(
+      `async (host) => {
+        const { ops } = host.backend;
+        const { workspaceId } = host.backend.info;
+        const made = await ops.database.create({ workspaceId, parentId: null, title: "Things" });
+        const databaseId = made.database.id;
+        const types = ["board", "list", "calendar", "chart"];
+        for (const type of types) await ops.database.createView({ databaseId, name: type, type });
+        await ops.database.createRow({ databaseId, title: "One" });
+        const pages = [databaseId];
+        for (const view of ["", ...types.map((type) => "#" + type)]) {
+          const note = await ops.doc.create({ workspaceId, title: "Shows" + view });
+          await ops.doc.updateBody({ id: note.id, markdown: "![[" + databaseId + ".base" + view + "]]" });
+          pages.push(note.id);
+        }
+        const other = await ops.doc.create({ workspaceId, title: "Elsewhere" });
+        return { pages, other: other.id };
+      }`,
+    );
+    await page.evaluate(() => {
+      const w = window as any;
+      w.mounts = 0;
+      const seen = new WeakSet<Element>();
+      new MutationObserver((records) => {
+        for (const { addedNodes } of records)
+          for (const node of addedNodes)
+            if (node instanceof Element)
+              for (const el of [node, ...node.querySelectorAll("*")])
+                if (el.matches("[data-testid=database]") && !seen.has(el)) {
+                  seen.add(el);
+                  w.mounts++;
+                }
+      }).observe(document, { childList: true, subtree: true });
+    });
+    const open = async (id: string) => {
+      await api("(host, id) => host.app.openDoc(id)", id);
+      await page.locator(`[data-testid=doc-view][data-doc-id="${id}"]`).waitFor();
+    };
+    const mounts: number[] = [];
+    // The first one again at the end: a page opened again is one more.
+    for (const id of [...ids.pages, ids.pages[0]!]) {
+      await open(ids.other);
+      const before = await page.evaluate(() => (window as any).mounts as number);
+      await open(id);
+      await database().waitFor();
+      // Once everything asked for has come to rest.
+      await workOf(page, async () => {});
+      mounts.push((await page.evaluate(() => (window as any).mounts as number)) - before);
+    }
+    expect(mounts).toEqual([1, 1, 1, 1, 1, 1, 1]);
   });
 
   test("properties panel: a page's frontmatter and a row's schema", async () => {
