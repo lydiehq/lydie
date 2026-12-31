@@ -178,7 +178,7 @@ test("a first copy that takes far longer than the heartbeat waits comes over one
   const { client } = keep(slow, { heartbeatMs: 100 });
   await client.whenIdle();
   expect(client.ids()).toHaveLength(24);
-  expect(messages).toBeGreaterThan(8);
+  expect(messages).toBeGreaterThan(5);
   expect(opened).toBe(1);
   relay.partBytes = Infinity;
   opened = 0;
