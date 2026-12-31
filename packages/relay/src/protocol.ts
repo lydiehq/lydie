@@ -138,7 +138,8 @@ export class Writer {
   }
 
   uint(n: number): this {
-    this.room(10);
+    if (!Number.isSafeInteger(n) || n < 0) throw new Error(`not a count: ${n}`);
+    this.room(8);
     while (n >= 0x80) {
       this.buf[this.pos++] = (n % 0x80) | 0x80;
       n = Math.floor(n / 0x80);
@@ -170,9 +171,19 @@ export class Writer {
   }
 }
 
+// Throws on anything that is not whole and within bounds. What comes from the other end is decided on
+// by comparing numbers, and every comparison with NaN is false.
 export class Reader {
   private pos = 0;
   constructor(private readonly buf: Uint8Array) {}
+
+  get left(): number {
+    return this.buf.length - this.pos;
+  }
+
+  end(): void {
+    if (this.left) throw new Error("bytes after the message");
+  }
 
   uint(): number {
     let n = 0;
@@ -181,14 +192,16 @@ export class Reader {
       const b = this.buf[this.pos++];
       if (b === undefined) throw new Error("truncated message");
       n += (b & 0x7f) * scale;
+      if (n > Number.MAX_SAFE_INTEGER) throw new Error("number out of range");
       if (b < 0x80) return n;
       scale *= 0x80;
+      if (scale > Number.MAX_SAFE_INTEGER) throw new Error("number out of range");
     }
   }
 
   bytes(): Uint8Array {
     const len = this.uint();
-    if (this.pos + len > this.buf.length) throw new Error("truncated message");
+    if (len > this.left) throw new Error("truncated message");
     const out = this.buf.subarray(this.pos, this.pos + len);
     this.pos += len;
     return out;
@@ -198,8 +211,15 @@ export class Reader {
     return fromUtf8.decode(this.bytes());
   }
 
-  strings(): string[] {
+  // How many of something follow; each takes a byte at least.
+  count(): number {
     const n = this.uint();
+    if (n > this.left) throw new Error("too many for the message's length");
+    return n;
+  }
+
+  strings(): string[] {
+    const n = this.count();
     const out: string[] = [];
     for (let i = 0; i < n; i++) out.push(this.string());
     return out;
@@ -212,7 +232,7 @@ function writeList<T>(w: Writer, list: T[], write: (item: T) => void) {
 }
 
 function readList<T>(r: Reader, read: () => T): T[] {
-  const n = r.uint();
+  const n = r.count();
   const out: T[] = [];
   for (let i = 0; i < n; i++) out.push(read());
   return out;
@@ -339,6 +359,12 @@ export function encode(m: ClientMessage | RelayMessage): Uint8Array {
 
 export function decodeClient(bytes: Uint8Array): ClientMessage {
   const r = new Reader(bytes);
+  const message = readClient(r);
+  r.end();
+  return message;
+}
+
+function readClient(r: Reader): ClientMessage {
   const code = r.uint();
   switch (code) {
     case CODES.hello:
