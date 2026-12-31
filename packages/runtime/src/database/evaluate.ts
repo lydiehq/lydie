@@ -169,14 +169,14 @@ export function equals(a: Value, b: Value): boolean {
 }
 
 // What a value is ordered by: a boolean as 1 or 0, a list by its items, a page by its title, a date
-// among text as it is written. `fold`: what is done to text (views ignore case; Bases does not).
-export function keyOf(v: Value, fold: (text: string) => string = (text) => text): Key {
+// among text as it is written.
+export function keyOf(v: Value): Key {
   if (typeof v === "number" && !Number.isNaN(v)) return v;
   if (typeof v === "boolean") return v ? 1 : 0;
-  if (Array.isArray(v)) return v.map((x) => keyOf(x, fold));
+  if (Array.isArray(v)) return v.map(keyOf);
   // The same moment has one key, with or without a time of day.
-  if (v instanceof DateValue) return fold(new DateValue(v.ms, v.ms % 86_400_000 !== 0).toString());
-  return fold(Number.isNaN(v) ? "" : toText(v));
+  if (v instanceof DateValue) return new DateValue(v.ms, v.ms % 86_400_000 !== 0).toString();
+  return Number.isNaN(v) ? "" : toText(v);
 }
 
 export const compare = (a: Value, b: Value): number => compareKeys(keyOf(a), keyOf(b));

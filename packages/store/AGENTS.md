@@ -215,7 +215,8 @@ live documents, in a materialised `ru` CTE joined by id. Relation titles, rollup
 computed in JS for the window after one batched read per hop of the related rows (`queryRelated`;
 rollups of formulas and rollups reach up to three hops, LYD-487). Views that filter, sort or group by a
 formula, a rollup `rollupPlan` leaves to JavaScript, or a raw Bases expression run `runView` (JS) over
-every row instead (`needsEvaluation`). The semantics are @lydie/runtime's `runView`; `database.test.ts`
+every row instead (`needsEvaluation`). `fold` is the contract's `foldText` in SQL, from the same table;
+link keys and search keep `lower()`. The semantics are @lydie/runtime's `runView`; `database.test.ts`
 checks 130 view cases and 517 rollup cases against it (452 of them compiled). Known difference: SQLite
 sums fractions with compensation, so a sum or average can differ from JS in the last bit. Bench
 (`view sorted + filtered by a sum rollup`): 33 → 10 ms at 5k rows, 43 → 16 ms at 10k.
