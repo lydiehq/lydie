@@ -697,7 +697,12 @@ class Runner {
       }
     }
     if (named.size > 0) {
-      const found = await this.host.documents.titles?.([...named], this.run.requestedBy);
+      const { workspaceId } = this.publication;
+      const found = await this.host.documents.titles?.(
+        workspaceId,
+        [...named],
+        this.run.requestedBy,
+      );
       for (const [id, title] of found ?? []) this.titles.set(id, title);
     }
     // Per document: a name means that document's own file first, so two pages can each embed

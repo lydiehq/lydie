@@ -316,8 +316,10 @@ export function createMemoryHost(options: MemoryHostOptions): MemoryHost {
           .sort((a, b) => binary(a.createdAt, b.createdAt) || binary(a.id, b.id))
           .map((d) => ({ id: d.id, title: d.title }));
       },
-      async titles(ids, userId) {
-        const docs = live().filter((d) => ids.includes(d.id) && readable(d, userId));
+      async titles(workspaceId, ids, userId) {
+        const docs = live().filter(
+          (d) => d.workspaceId === workspaceId && ids.includes(d.id) && readable(d, userId),
+        );
         return new Map(docs.map((d) => [d.id, d.title]));
       },
       async create(input, as) {

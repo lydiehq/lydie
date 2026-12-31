@@ -1200,19 +1200,26 @@ describe("item lifecycle", () => {
 describe("what a page names by id", () => {
   const FILMS = "01973200-0000-7000-8000-00000000000a";
   const DIARY = "01973200-0000-7000-8000-00000000000b";
+  const ELSEWHERE = "01973200-0000-7000-8000-00000000000c";
 
-  test("has its title, unless whoever publishes may not read it", async () => {
+  test("has its title, unless it is in another workspace or whoever publishes may not read it", async () => {
     const t = setup();
     t.doc(FILMS, "Films", "", null);
     t.doc(DIARY, "Diary", "", null);
-    t.doc("a", "Trip", `![[${FILMS}.base]] ![[${DIARY}.base]]`);
+    // The same person's, in another workspace of theirs.
+    t.doc(ELSEWHERE, "Clients", "", null);
+    t.state.documents.set(ELSEWHERE, {
+      ...t.state.documents.get(ELSEWHERE)!,
+      workspaceId: "w2",
+    });
+    t.doc("a", "Trip", `![[${FILMS}.base]] ![[${DIARY}.base]] ![[${ELSEWHERE}.base]]`);
     t.state.documents.set(DIARY, { ...t.state.documents.get(DIARY)!, readers: ["u2"] });
     const render = t.dest.connector.render;
     t.dest.connector.render = (doc, config, helpers) => ({
       ...render(doc, config, helpers),
-      content: [FILMS, DIARY].map((id) => String(helpers.titleOf?.(id))).join(),
+      content: [FILMS, DIARY, ELSEWHERE].map((id) => String(helpers.titleOf?.(id))).join(),
     });
     await t.run();
-    expect(t.dest.files.get("trip.md")).toBe("Films,null");
+    expect(t.dest.files.get("trip.md")).toBe("Films,null,null");
   });
 });
