@@ -237,6 +237,12 @@ const WRITE_CONCURRENCY = 8;
 // Chunks of the index (500 files) extracted ahead of the one being written.
 const EXTRACT_AHEAD = 3;
 
+// The disk was taken out, or the folder moved or deleted as a whole.
+const FOLDER_GONE = new Error("The folder cannot be reached. Is its disk connected?");
+
+// What a system leaves in an empty folder (a mount point without its disk).
+const SYSTEM_NAMES = new Set([".DS_Store", ".localized", "Thumbs.db", "desktop.ini"]);
+
 // Scans of the whole folder for a file that is missing while files keep moving.
 const MAX_SCANS = 10;
 
@@ -724,6 +730,7 @@ export class Bridge {
       total.n = 0;
       taken = new Set([...this.entries.keys(), ...trashedIds]);
       plan = await this.plan(live, disk, taken, total, undefined, reads);
+      if (plan.removed.length > 0 && !(await this.isHere())) throw FOLDER_GONE;
       if (!(await this.mayHaveMoved(plan, gone, dirs, scans))) break;
       dirs = new Map();
       disk = await scanFolder(dirs);
@@ -732,6 +739,8 @@ export class Bridge {
       const id = Object.entries(trash).find(([, r]) => r.key === key)?.[0];
       return id ?? null;
     });
+
+    if (trashPlan.removed.length > 0 && !(await this.isHere())) throw FOLDER_GONE;
 
     // Apply the plans to the in-memory entries.
     const contents = new Map<string, FileContent>();
@@ -2027,6 +2036,14 @@ export class Bridge {
   }
 
   // `gone`: documents whose files were already missing when this began (see `mayHaveMoved`).
+  // Whether the folder is there at all. One without anything is not: `.lydie/` is always in it. A
+  // scan of a folder that is gone reads as if every note had been deleted.
+  private async isHere(): Promise<boolean> {
+    if (await isDirectory(this.files, META_DIR).catch(() => false)) return true;
+    const entries = await this.files.list("").catch(() => null);
+    return entries?.some((e) => !SYSTEM_NAMES.has(e.name)) ?? false;
+  }
+
   private async syncPaths(rawPaths: string[], gone = new Set<string>(), scans = 1): Promise<void> {
     // Nothing to compare the folder with before it is indexed, or when indexing it failed: a
     // comparison with half of it would create its other notes again.
@@ -2088,6 +2105,10 @@ export class Bridge {
     // A pending delete of `a` and create of `b` arrive as two roots: both are in `known`/`observed`.
     const taken = new Set(this.entries.keys());
     const plan = await this.plan(known, observed, taken, null);
+    if (plan.removed.length > 0 && !(await this.isHere())) {
+      this.fail(FOLDER_GONE);
+      return;
+    }
     // Only one of the two may have been reported or seen so far, and applying it alone would purge
     // the document or give its file a new id.
     if (await this.mayHaveMoved(plan, gone, dirs, scans)) {
@@ -2606,6 +2627,10 @@ export class Bridge {
         (await exists(this.files, filePath(record.key))) ||
         (await isDirectory(this.files, record.key));
       if (present) continue;
+      if (!(await this.isHere())) {
+        this.fail(FOLDER_GONE);
+        break;
+      }
       delete this.meta.files.trash[id];
       try {
         if (await this.store.getDoc(id, { includeBody: false })) {
@@ -2698,6 +2723,8 @@ export class Bridge {
       await this.loadSchema(e.data.id);
       this.baseDirty.set(e.data.id, this.baseDirty.get(e.data.id));
     }
+    // Written now, the folder would be made again with these files alone.
+    if (!(await this.isHere())) throw FOLDER_GONE;
     const touchedFolders = new Set<string>();
     try {
       // Places one at a time (names, moves and the trash depend on each other), then contents.
@@ -3718,6 +3745,7 @@ export class Bridge {
     put: async (key: string, data: Uint8Array): Promise<void> => {
       await this.queue.run(async () => {
         if (await this.blob.has(key)) return;
+        if (!(await this.isHere())) throw FOLDER_GONE;
         await this.files.write(this.stagingPath(key), data);
       });
     },
