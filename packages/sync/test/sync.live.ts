@@ -23,7 +23,7 @@ import { createSession } from "../src/session.ts";
 import type { Session } from "../src/session.ts";
 import type { SecretStorage } from "../src/types.ts";
 import { testUuid } from "./fake-core.ts";
-import { createDoc, insertDatabase, moveDoc, renameDoc, trashDoc } from "./store.ts";
+import { attachFile, createDoc, insertDatabase, moveDoc, renameDoc, trashDoc } from "./store.ts";
 import { waitFor } from "./wait.ts";
 
 const API = process.env.LYDIE_API_URL ?? "http://localhost:4100";
@@ -281,39 +281,19 @@ describe("hosted sync (live)", () => {
     const sha256 = await sha256Hex(bytes);
     await a.blob.put(sha256, bytes);
     const id = testUuid();
-    const now = new Date().toISOString();
-    await a.store.ports.db.write(async (tx) => {
-      await tx.attachments!.insert({
-        id,
+    await attachFile(
+      a.store,
+      {
         workspaceId,
+        id,
         documentId: doc.id,
         filename: "note.txt",
         contentType: "text/plain",
         size: bytes.byteLength,
         sha256,
-        createdAt: now,
-        updatedAt: now,
-        deletedAt: null,
-      });
-      await tx.oplog.append({
-        id: testUuid(),
-        operation: "attachment.create",
-        input: {
-          workspaceId,
-          id,
-          documentId: doc.id,
-          filename: "note.txt",
-          contentType: "text/plain",
-          size: bytes.byteLength,
-          sha256,
-        },
-        actor: { type: "user", id: ada.user()!.id },
-        sessionId: null,
-        workspaceId,
-        createdAt: now,
-        version: VERSION,
-      });
-    });
+      },
+      ada.user()!.id,
+    );
     await eventually(
       async () => (await a.store.uploads.get(id))?.state === "uploaded",
       "bytes uploaded",

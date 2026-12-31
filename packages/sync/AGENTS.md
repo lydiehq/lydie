@@ -11,8 +11,8 @@ Licence: AGPL-3.0-only.
 
 `@lydie/contract` (pure helpers such as `gettingStartedId`), `@lydie/store`, `@lydie/sdk`.
 `client/scripts/check-boundaries.ts` is authoritative and runs in CI.
-Contract, runtime and platform types are restated structurally in `src/types.ts`; the runtime is
-built by the app and injected (`createRuntime` option).
+Runtime and platform types are restated structurally in `src/types.ts`; the runtime is built by the
+app and injected (`createRuntime` option). Tests use the real one (`test/store.ts`, `simulation/`).
 
 ## Rules
 
