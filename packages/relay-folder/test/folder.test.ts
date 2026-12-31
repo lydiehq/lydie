@@ -396,6 +396,7 @@ describe("a device that stops and starts again", () => {
       await settle();
       await b.vault.runtime.ops.doc.purge({ id: b.vault.bridge.idOf(".trash/Purged")! });
       await settle();
+      await b.client.save();
       b.offline();
       await b.edit("Both.md", (text) => text.replace("top", "top from b"));
       await b.vault.runtime.ops.doc.create({
@@ -431,6 +432,30 @@ describe("a device that stops and starts again", () => {
       expect(relay.refusals).toBe(0);
     },
   );
+
+  test("a note restored and deleted just before a kill is in the trash, one deleted while closed is gone", async () => {
+    const { a, b, settle } = await devices({ "Note.md": "note\n" });
+    const id = idAt(a, "Note");
+    await a.vault.runtime.ops.doc.delete({ id });
+    await settle();
+    await b.client.save();
+    b.offline();
+    await b.vault.runtime.ops.doc.restore({ id });
+    await b.files.remove("Note.md");
+    await b.stop({ killed: true });
+    await b.start();
+    b.online();
+    await settle();
+    expect(body((await b.folder())[".trash/Note.md"])).toBe("note\n");
+
+    await b.stop();
+    await b.files.remove(".trash/Note.md");
+    await b.start();
+    b.online();
+    await settle();
+    expect(await b.folder()).toEqual({});
+    expect(Object.keys(await a.folder())).toEqual([".trash/Note.md"]);
+  });
 
   test("killed as soon as the relay has its edit, and another's is in its folder: each is there once", async () => {
     const { relay, a, b, settle } = await devices({ "Mine.md": "mine\n", "Theirs.md": "theirs\n" });

@@ -24,6 +24,7 @@ export type Owed = { id: string; text: string; conflicts: TextConflict[] };
 
 const ROW = "folder:row:";
 const OWED = "folder:owed:";
+const ENDED = "folder:ended";
 
 // The rows and owed edits of a folder. They are stored with the client's documents, in one write
 // with the changes made to those in the same task: an agreement that is older or newer than the
@@ -34,10 +35,16 @@ export class Rows {
   // What an earlier run was bringing into the folder when it ended.
   readonly interrupted = new Map<string, Row & { kind: "coming" }>();
 
+  // Whether the last run stored all it knew. If not, what is missing from the folder may have been put
+  // there after the last thing stored.
+  readonly isComplete: boolean;
+
   constructor(
     private readonly client: SyncClient,
     agreed: Agreed | undefined,
   ) {
+    this.isComplete = client.takeKept(ENDED).size > 0;
+    client.keep(ENDED, null);
     const [rows, owed] = [client.takeKept(ROW), client.takeKept(OWED)];
     if (agreed) {
       for (const key of [...rows.keys(), ...owed.keys()]) client.keep(key, null);
@@ -90,6 +97,11 @@ export class Rows {
   // Stores a row again as it is.
   settle(id: string): void {
     this.set(id, this.rows.get(id) ?? null);
+  }
+
+  // The run ends, with everything it knows in the client.
+  end(): void {
+    this.client.keep(ENDED, "1");
   }
 
   agreedOn(id: string): PeerDocument | null {

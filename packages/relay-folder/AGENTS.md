@@ -92,6 +92,8 @@ materialise({ client, files, workspaceId, placement? }): Promise<Agreed>
 
 ## Known limits
 
+- A page whose trashed file is missing after a kill is written to the trash again, since nobody can say
+  whether it was deleted for good. After a clean stop it counts as deleted for good.
 - Killed between writing a conflict copy and storing that it did, a device makes the copy again, and one
   that was to stay here is shared.
 - Every page made here is a push of its own, so publishing a large folder is as many pushes as it

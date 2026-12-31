@@ -113,6 +113,7 @@ export class FolderPeer {
     this.state = { kind: "stopped" };
     for (const close of this.closers.splice(0)) close();
     await running;
+    this.rows.end();
     await this.client.save();
   }
 
@@ -327,7 +328,7 @@ export class FolderPeer {
       else if (row?.kind === "local") {
         if (!now) this.rows.set(id, null);
         else if (row.why === "unplaced" || (row.why === "refused" && asked)) changed.push(now);
-      } else if (!now) this.captureGone(id, row);
+      } else if (!now) this.captureGone(id, row, asked !== null || this.rows.isComplete);
       else {
         if (row?.kind === "shared" && !this.client.has(id)) this.rows.set(id, null);
         const before = this.rows.agreedOn(id);
@@ -408,12 +409,13 @@ export class FolderPeer {
 
   // Deleted by another program: the others keep it in their trash, and so does this device. One
   // it may not delete is written again.
-  private captureGone(id: string, row: Row | undefined): void {
+  private captureGone(id: string, row: Row | undefined, isCertain: boolean): void {
     if (row?.kind !== "shared") return;
     this.refused.clear();
     this.arrived.add(id);
     if (row.document.trashed) {
-      this.rows.set(id, { kind: "emptied" });
+      // One restored and then deleted, by a run that was killed before storing it, is trashed again.
+      this.rows.set(id, isCertain ? { kind: "emptied" } : null);
       return;
     }
     this.rows.set(id, null);
