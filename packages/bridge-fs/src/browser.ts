@@ -3,7 +3,7 @@
 // passes the database and where snapshots live.
 export { BRIDGE_ACTOR } from "./bridge.ts";
 export type { Bridge, FileConflict, IndexReport, VaultStatus } from "./bridge.ts";
-export { readContent, withId } from "./content.ts";
+export { dominantEol, headFor, mergeFrontmatter, readContent, withId } from "./content.ts";
 export type {
   AttachedPeer,
   Landed,

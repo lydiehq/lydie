@@ -45,7 +45,14 @@ import type { BlobEntry, DbRead, Extracted, ExtractedLink, LinkRow, Runtime } fr
 import type { DocWithBody, FileIndexEntry, Store } from "@lydie/store";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 
-import { dominantEol, extractBody, fitBody, mergeFrontmatter, readContent } from "./content.ts";
+import {
+  dominantEol,
+  extractBody,
+  fitBody,
+  headFor,
+  mergeFrontmatter,
+  readContent,
+} from "./content.ts";
 import type { FileContent, StartExtractPool } from "./content.ts";
 import {
   BASE_EXT,
@@ -3920,9 +3927,10 @@ export class Bridge {
           read: (ids) => this.readForPeer(ids),
           apply: (documents) => this.applyRemote(documents),
           setOrder: (documents) => this.setOrder(documents),
-          keepConflict: async (id, text, conflicts) => {
-            const entry = this.entries.get(id);
-            return entry ? this.saveConflict(entry, text, conflicts) : null;
+          keepConflict: async (id, text, conflicts, title = null) => {
+            const alone = title === null ? null : { ...newEntry(id, title), trashed: true };
+            const entry = this.entries.get(id) ?? alone;
+            return entry && this.saveConflict(entry, text, conflicts);
           },
         });
       } finally {
@@ -3980,6 +3988,7 @@ export class Bridge {
         sortKey: doc.sortKey,
         trashed: entry.trashed,
         text: textOf(entry),
+        properties: doc.properties,
         ...(entry.trashed ? {} : { database: definition && definitionInput(definition) }),
       });
     }
@@ -5099,15 +5108,6 @@ function propertiesOnly(events: readonly LydieEvent[]): Set<string> {
   }
   for (const id of other) only.delete(id);
   return only;
-}
-
-// The frontmatter block (with BOM) that makes `prefix` hold `frontmatter`. @lydie/markdown's save
-// rewrites only the keys that changed, keeping comments, quoting and order; the body is not part of
-// the source it edits, so it is never re-serialised.
-function headFor(prefix: string, frontmatter: Record<string, unknown>, eol: string): string {
-  const head = save({ original: prefix, doc: parse(prefix).doc, properties: frontmatter }).source;
-  const hadFrontmatter = prefix.replace(/^\uFEFF/, "") !== "";
-  return !hadFrontmatter && eol === "\r\n" ? head.replace(/\r?\n/g, "\r\n") : head;
 }
 
 // A file's frontmatter block, naming the document's id where the file leaves it to its path.

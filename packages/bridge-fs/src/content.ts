@@ -3,7 +3,7 @@
 // live in `documents.properties`, and the file is `prefix + body`.
 import { normalizeId } from "@lydie/contract";
 import type { Properties, PropertyValue } from "@lydie/contract";
-import { extract as extractMarkdown, splitFrontmatter } from "@lydie/markdown";
+import { extract as extractMarkdown, parse, save, splitFrontmatter } from "@lydie/markdown";
 import type { Extract, Extracted, ExtractedLink } from "@lydie/runtime";
 
 // What the bridge asks for when it has many bodies to extract: a pool, or null to extract them in
@@ -103,6 +103,15 @@ export function mergeFrontmatter(
     if (!Object.hasOwn(out, key)) out[key] = value;
   }
   return out;
+}
+
+// The frontmatter block (with BOM) that makes `prefix` hold `frontmatter`. @lydie/markdown's save
+// rewrites only the keys that changed, keeping comments, quoting and order; the body is not part of
+// the source it edits, so it is never re-serialised.
+export function headFor(prefix: string, frontmatter: Record<string, unknown>, eol: string): string {
+  const head = save({ original: prefix, doc: parse(prefix).doc, properties: frontmatter }).source;
+  const hadFrontmatter = prefix.replace(/^\uFEFF/, "") !== "";
+  return !hadFrontmatter && eol === "\r\n" ? head.replace(/\r?\n/g, "\r\n") : head;
 }
 
 export type Eol = "\n" | "\r\n";

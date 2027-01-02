@@ -1,6 +1,6 @@
 // What a sync peer may do with the folder (`Bridge.attachPeer`): read documents as the folder and the
 // database last agreed on them, and hand over how documents changed elsewhere.
-import type { DefinitionInput } from "@lydie/contract";
+import type { DefinitionInput, Properties } from "@lydie/contract";
 import type { TextConflict } from "@lydie/markdown";
 
 export type PeerDocument = {
@@ -12,6 +12,8 @@ export type PeerDocument = {
   trashed: boolean;
   // The file's exact text; null for a folder without a note.
   text: string | null;
+  // What the frontmatter says, links in it as the ids of what they name. Only read, never applied.
+  properties?: Properties;
   // The collection's definition; null for a page that is none, undefined where it is not known
   // (in the trash).
   database?: DefinitionInput | null;
@@ -45,9 +47,14 @@ export type PeerFolder = {
   apply(documents: readonly PeerDocument[]): Promise<PeerResult>;
   // Gives documents the bridge has just indexed their sort keys, directly and in one go.
   setOrder(documents: Iterable<Pick<PeerDocument, "id" | "sortKey">>): Promise<void>;
-  // Keeps `text` next to the document as a conflict copy, whose id it resolves. null when the
-  // document has no files here, or `text` could not be read back.
-  keepConflict(id: string, text: string, conflicts: TextConflict[]): Promise<string | null>;
+  // Keeps `text` next to the document as a conflict copy, whose id it resolves. A document without
+  // files here has its copy at the top level, called after `title`, or null without one.
+  keepConflict(
+    id: string,
+    text: string,
+    conflicts: TextConflict[],
+    title?: string | null,
+  ): Promise<string | null>;
 };
 
 export type PeerHooks = {
