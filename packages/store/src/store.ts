@@ -10,8 +10,8 @@ import type {
 } from "@lydie/contract";
 import { uuidFloor } from "@lydie/contract";
 import type { ViewParams } from "@lydie/contract/collection";
-import type { Db, Search, VersionStore } from "@lydie/runtime";
-import type { CommonPowerSyncDatabase } from "@powersync/common";
+import type { Db, DbTx, LinkRow, Search, VersionStore } from "@lydie/runtime";
+import type { CommonPowerSyncDatabase, LockContext } from "@powersync/common";
 
 import type { KeptViews } from "./arranged.ts";
 import { createChanges } from "./changes.ts";
@@ -20,7 +20,7 @@ import { createViews } from "./live-view.ts";
 import type { LiveView } from "./live-view.ts";
 import { migrate } from "./migrations.ts";
 import { indexPlainText } from "./plain-text.ts";
-import { createDbPort, createSearchPort } from "./ports.ts";
+import { createDbPort, createSearchPort, linksAround, sqlOf } from "./ports.ts";
 import { queries } from "./queries.ts";
 import type { StoreQuery, TreeOptions } from "./queries.ts";
 import { toAppliedOperation } from "./rows.ts";
@@ -100,6 +100,8 @@ export type Store = {
   backlinks(id: string): Promise<Backlink[]>;
   // Links out of a document with what they resolve to (live: `live(queries.outgoingLinks(id))`).
   outgoingLinks(sourceId: string): Promise<OutgoingLink[]>;
+  // The links from or to any of these documents, without those of other documents in the trash.
+  linksAround(ids: readonly string[]): Promise<LinkRow[]>;
 
   query<T>(query: StoreQuery<T>): Promise<T[]>;
   // A live query. Unchanged rows keep their object identity between emissions. Call `close()`.
@@ -120,7 +122,12 @@ export type Store = {
   fileIndex: {
     list(workspaceId: string): Promise<FileIndexEntry[]>;
     // Many entries in one transaction (an index of a whole folder).
-    putMany(entries: readonly FileIndexEntry[]): Promise<void>;
+    // A function is called inside the transaction, so it sees what committed before.
+    putMany(entries: readonly FileIndexEntry[] | (() => readonly FileIndexEntry[])): Promise<void>;
+    // Puts `mark` in place of what stands before the first ":" of these entries' hashes, and adds
+    // those that are not there. Their texts are not written again.
+    // With `within`, in that transaction.
+    markMany(entries: readonly FileIndexEntry[], mark: string, within?: DbTx): Promise<void>;
     remove(id: string): Promise<void>;
     removeMany(ids: readonly string[]): Promise<void>;
   };
@@ -133,6 +140,9 @@ export type Store = {
     // Whether the queue is empty, without reading an entry (the sync connector asks between
     // batches).
     isEmpty(): Promise<boolean>;
+    // By entry, the title of the page it changed: as it was then, else as it is now. Null for a page
+    // that is not there any more, or an entry about several.
+    titles(ids: readonly string[]): Promise<ReadonlyMap<string, string | null>>;
   };
 
   // Small values kept with the database, such as which extractor indexed its bodies. Local to
@@ -462,6 +472,7 @@ export async function createStore(
       run(queries.search(workspaceId, text, searchOptions)),
     backlinks: (id) => run(queries.backlinks(id)),
     outgoingLinks: (sourceId) => run(queries.outgoingLinks(sourceId)),
+    linksAround: (ids) => linksAround(db, ids),
 
     query: run,
     live,
@@ -483,9 +494,9 @@ export async function createStore(
         return rows.map(toFileIndexEntry);
       },
       async putMany(entries) {
-        if (entries.length === 0) return;
-        const rows = JSON.stringify(entries);
+        if (typeof entries !== "function" && entries.length === 0) return;
         await db.writeTransaction(async (tx) => {
+          const rows = JSON.stringify(typeof entries === "function" ? entries() : entries);
           await tx.execute(
             "DELETE FROM file_index WHERE id IN (SELECT value ->> 'id' FROM json_each(?))",
             [rows],
@@ -498,6 +509,26 @@ export async function createStore(
             [rows],
           );
         });
+      },
+      async markMany(entries, mark, within) {
+        if (entries.length === 0) return;
+        const rows = JSON.stringify(entries);
+        const write = async (tx: LockContext) => {
+          await tx.execute(
+            `UPDATE file_index SET hash = ? || substr(hash, instr(hash, ':'))
+             WHERE id IN (SELECT value ->> 'id' FROM json_each(?))`,
+            [mark, rows],
+          );
+          await tx.execute(
+            `INSERT INTO file_index (${FILE_INDEX_COLUMNS})
+             SELECT value ->> 'id', value ->> 'workspaceId', value ->> 'path', value ->> 'mtime',
+                    value ->> 'size', value ->> 'hash', value ->> 'lca', value ->> 'indexedAt'
+             FROM json_each(?)
+             WHERE value ->> 'id' NOT IN (SELECT id FROM file_index)`,
+            [rows],
+          );
+        };
+        await (within ? write(sqlOf.get(within)!) : db.writeTransaction(write));
       },
       async remove(id) {
         await db.execute("DELETE FROM file_index WHERE id = ?", [id]);
@@ -544,6 +575,15 @@ export async function createStore(
       },
       async isEmpty() {
         return (await db.getOptional("SELECT 1 FROM operation_log LIMIT 1")) === null;
+      },
+      async titles(ids) {
+        const rows = await db.getAll<{ id: string; title: string | null }>(
+          `SELECT l.id, coalesce(l.title, d.title) AS title
+           FROM operation_log l LEFT JOIN documents d ON d.id = json_extract(l.input, '$.id')
+           WHERE l.id IN (SELECT value FROM json_each(?))`,
+          [JSON.stringify(ids)],
+        );
+        return new Map(rows.map((row) => [row.id, row.title]));
       },
     },
 

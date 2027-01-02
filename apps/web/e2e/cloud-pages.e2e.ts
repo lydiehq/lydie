@@ -505,7 +505,7 @@ describe("changes the server fails on", () => {
       expect(await titleOf(ids[1])).toBe("Pears");
       const notice = page.getByRole("status").or(page.getByRole("alert"));
       await notice
-        .filter({ hasText: "1 change was refused by the server: Lydie Cloud could not take" })
+        .filter({ hasText: "1 change was refused by the server: Lydie Cloud did not accept" })
         .waitFor({ timeout: 30_000 });
       // The page is called what the server has, and the next change goes through as ever.
       await page.getByRole("treeitem").filter({ hasText: "Pears" }).first().waitFor();

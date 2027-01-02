@@ -7,7 +7,7 @@ import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { addAttachment, collectBlobs } from "@lydie/runtime";
+import { addAttachment, collectBlobs, uuid } from "@lydie/runtime";
 import { parse as parseYaml } from "yaml";
 
 import type { VaultFiles } from "./files.ts";
@@ -201,6 +201,36 @@ describe("operations → files", () => {
     expect(vault.bridge.pathOf((await idOf(vault, "Child"))!)).toBe("C/Note/Child.md");
     // A folder without a note is a document of its own: it stays.
     expect(await files.stat("A")).toMatchObject({ kind: "dir" });
+  });
+
+  test("a folder's rename opens only the files whose links say something else", async () => {
+    const memory = memoryVaultFiles({
+      "Area/One.md": "To [[Two]].\n",
+      "Area/Two.md": "To [[One]] and [up](../Out.md).\n",
+      "By name.md": "See [[One]] and [[Two|2]].\n",
+      "By path.md": "See [[Area/One]] and [two](Area/Two.md).\n",
+      "Folder.md": "See [[Area]].\n",
+      "Out.md": "out\n",
+    });
+    const read: string[] = [];
+    const files = {
+      ...memory,
+      read: (path: string) => {
+        if (!path.startsWith(".")) read.push(path);
+        return memory.read(path);
+      },
+    };
+    const vault = await openTestVault(join(tempDir(), "not-on-disk"), { files });
+    const id = (await idOf(vault, "Area"))!;
+    read.length = 0;
+    await vault.runtime.ops.doc.rename({ id, title: "Zone" });
+    expect([...new Set(read)].sort()).toEqual(["By path.md", "Folder.md"]);
+    expect(await text(memory, "By path.md")).toBe("See [[Zone/One]] and [two](Zone/Two.md).\n");
+    expect(await text(memory, "Folder.md")).toBe("See [[Zone]].\n");
+    expect(await text(memory, "Zone/Two.md")).toBe("To [[One]] and [up](../Out.md).\n");
+    const one = (await idOf(vault, "One"))!;
+    const from = async () => (await vault.store.backlinks(one)).map((b) => b.source.title).sort();
+    expect(await from()).toEqual(["By name", "By path", "Two"]);
   });
 
   test("delete moves to .trash, restore moves back, purge deletes", async () => {
@@ -1416,6 +1446,98 @@ describe("external changes", () => {
         expect(await workspaceOf(last)).toEqual(before);
       });
     }
+
+    const isMarked = (row: { hash: string }) => row.hash.split(":")[0]!.endsWith("!");
+
+    // The app ends while the folder is busy: nothing of the queue behind that is written.
+    test("what waits its turn when the app ends is written by the next one", async () => {
+      const files = memoryVaultFiles({ "Note.md": "old\n", "Folder/Stays.md": "s\n" });
+      const databasePath = join(tempDir("lydie-db-"), "workspace.sqlite");
+      const folder = join(tempDir(), "not-on-disk");
+      const stuck = Promise.withResolvers<void>();
+      const reached = Promise.withResolvers<void>();
+      let busy = false;
+      const first = await openTestVault(folder, {
+        databasePath,
+        files: {
+          ...files,
+          async move(from, to) {
+            if (busy) {
+              reached.resolve();
+              await stuck.promise;
+            }
+            return files.move(from, to);
+          },
+        },
+      });
+      const { ops } = first.runtime;
+      const { workspaceId } = first;
+      const note = (await idOf(first, "Note"))!;
+      busy = true;
+      const all: Promise<unknown>[] = [
+        ops.doc.rename({ id: (await idOf(first, "Folder"))!, title: "Folder 2" }),
+      ];
+      await reached.promise;
+      const made = uuid();
+      all.push(ops.doc.create({ workspaceId, id: made, title: "Made", markdown: "made\n" }));
+      all.push(ops.doc.updateBody({ id: note, markdown: "new\n" }));
+      const marked = async () => (await first.store.fileIndex.list(workspaceId)).filter(isMarked);
+      await waitFor(marked, (rows) => rows.length === 3);
+      // As a browser leaves it when the tab dies between making a file and filling it.
+      const left = memoryVaultFiles({ ...files.snapshot({ lydie: true }), "Made.md": "" });
+      // The database as it is now; the first one still has its own open.
+      const copy = join(tempDir("lydie-db-"), "copy.sqlite");
+      await first.store.db.execute("VACUUM INTO ?", [copy]).catch(async () => {
+        await first.store.db.writeLock((tx) => tx.execute(`VACUUM INTO '${copy}'`));
+      });
+
+      const again = await openTestVault(folder, { databasePath: copy, files: left });
+      expect(again.unsaved.get()).toBeNull();
+      expect(left.snapshot()).toEqual({
+        "Note.md": "new\n",
+        "Folder 2/Stays.md": "s\n",
+        "Made.md": `---\nid: ${made}\n---\nmade\n`,
+      });
+      expect((await titles(again)).sort()).toEqual(["  Stays", "Folder 2", "Made", "Note"]);
+      expect(again.bridge.pathOf(note)).toBe("Note.md");
+      const rows = await again.store.fileIndex.list(workspaceId);
+      expect(rows.filter(isMarked)).toEqual([]);
+      stuck.resolve();
+      await Promise.all(all);
+      expect(await marked()).toEqual([]);
+    });
+
+    test("what the app ended on right after the commit is written by the next one", async () => {
+      const files = memoryVaultFiles({
+        "Note.md": "old\n",
+        "Moves.md": "m\n",
+        "Folder/A.md": "a\n",
+      });
+      const options = { files, databasePath: join(tempDir("lydie-db-"), "workspace.sqlite") };
+      const folder = join(tempDir(), "not-on-disk");
+      const first = await openTestVault(folder, options);
+      const handle = spyOn(first.bridge, "handleEvents").mockResolvedValue();
+      const { id } = await first.runtime.ops.doc.create({
+        workspaceId: first.workspaceId,
+        title: "Made",
+        markdown: "made\n",
+      });
+      const { ops } = first.runtime;
+      const note = (await idOf(first, "Note"))!;
+      await ops.doc.rename({ id: note, title: "Renamed" });
+      await ops.doc.setProperties({ id: note, set: { a: 1 } });
+      const parentId = (await idOf(first, "Folder"))!;
+      await ops.doc.move({ id: (await idOf(first, "Moves"))!, parentId });
+      handle.mockRestore();
+      await first.close();
+      await openTestVault(folder, options);
+      expect(files.snapshot()).toEqual({
+        "Made.md": `---\nid: ${id}\n---\nmade\n`,
+        "Renamed.md": "---\na: 1\n---\nold\n",
+        "Folder/A.md": "a\n",
+        "Folder/Moves.md": "m\n",
+      });
+    });
 
     test("the reason is said so that a person can act on it", () => {
       const coded = (code: string) => whyUnsaved(Object.assign(new Error("raw"), { code }));

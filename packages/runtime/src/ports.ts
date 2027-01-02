@@ -344,7 +344,8 @@ export type ActivityWrite = {
 
 // The upload queue: applied operations waiting for the sync peer.
 export type OperationLog = {
-  append(entry: AppliedOperation): Promise<void>;
+  // `title`: of the page it changed, before the change. For this device only, never sent.
+  append(entry: AppliedOperation, title: string | null): Promise<void>;
 };
 
 export type DatabasePatch = Partial<
@@ -586,6 +587,9 @@ export type RestoredVersion = {
 };
 
 export type Events = {
+  // The last thing in the transaction: what it writes commits with the change, or not at all.
+  // `publish` gets the same array.
+  committing?(tx: DbTx, events: readonly LydieEvent[]): Promise<void>;
   // Called after the transaction commits.
   publish(events: readonly LydieEvent[]): void | Promise<void>;
 };

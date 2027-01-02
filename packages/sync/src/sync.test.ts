@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { createRuntime } from "@lydie/runtime";
 import { syncStateOf } from "@lydie/store";
 import type { Store } from "@lydie/store";
 
-import { createFakeCore } from "../test/fake-core.ts";
-import { closeTestStores, createDoc, openTestStore } from "../test/store.ts";
+import { createFakeCore, testUuid } from "../test/fake-core.ts";
+import { closeTestStores, createDoc, openTestStore, renameDoc, trashDoc } from "../test/store.ts";
 import { waitFor } from "../test/wait.ts";
 import { createApiClient } from "./http.ts";
 import type { SessionState } from "./session.ts";
@@ -419,6 +420,46 @@ describe("hosted sync engine", () => {
     const third = await engine(first.store);
     await third.sync.flush();
     expect(third.sync.rejected.get()).toEqual([]);
+  });
+
+  test("a refused change names its page as it was before, which the server is not sent", async () => {
+    const { core, store, sync } = await engine((await openTestStore()).store);
+    const make = async (title: string) =>
+      (await createDoc(store, { workspaceId: "ws-1", title })).id;
+    const [plan, old] = [await make("Plan"), await make("Old notes")];
+    const gone = testUuid();
+    const sent: object[] = [];
+    core.decide = (entry) => {
+      sent.push(entry);
+      return { status: "rejected", error: { code: "forbidden", message: "Read only" } };
+    };
+    await renameDoc(store, plan, "Budget");
+    await trashDoc(store, old);
+    const actor = { type: "user", id: "user-1" } as const;
+    await createRuntime({ ...store.ports, actor, ids: { uuid: testUuid } }).ops.doc.purge({
+      id: old,
+    });
+    // Queued by a version that kept no titles.
+    const queue = (id: string) =>
+      store.db.execute(
+        `INSERT INTO operation_log (id, operation, input, actor, workspace_id, created_at, version)
+         VALUES (?, 'doc.updateBody', ?, '{"type":"user","id":"user-1"}', 'ws-1', ?, '1')`,
+        [testUuid(), JSON.stringify({ id, markdown: "x" }), new Date().toISOString()],
+      );
+    await queue(plan);
+    await queue(gone);
+    await sync.flush();
+    expect(sync.rejected.get().map((r) => [r.operation, r.pageTitle])).toEqual([
+      ["doc.create", "Plan"],
+      ["doc.create", "Old notes"],
+      ["doc.rename", "Plan"],
+      ["doc.delete", "Old notes"],
+      ["doc.purge", "Old notes"],
+      ["doc.updateBody", "Budget"],
+      ["doc.updateBody", null],
+    ]);
+    expect(sent).toHaveLength(7);
+    expect(sent.some((entry) => "title" in entry)).toBe(false);
   });
 
   test("a dismissal while the saved list loads applies to it", async () => {

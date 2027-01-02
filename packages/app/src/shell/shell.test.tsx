@@ -1088,6 +1088,30 @@ describe("shell", () => {
     }
   });
 
+  test("the sidebar gives the reason of one refused change, and only the count of several", async () => {
+    const { host, backend } = await setup();
+    const refused = (operationId: string) => ({
+      operationId,
+      operation: "doc.rename",
+      reason: { code: "forbidden", message: "Read only" },
+      rejectedAt: "2027-01-02T00:00:00.000Z",
+    });
+    let status = { ...backend.status.get(), rejected: [refused("a")] };
+    const listeners = new Set<() => void>();
+    backend.status.get = () => status;
+    backend.status.subscribe = (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    };
+    render(<LydieApp host={host} />);
+    await screen.findByText("1 change was refused by the server: Read only");
+    await act(async () => {
+      status = { ...status, rejected: [refused("a"), refused("b")] };
+      for (const listener of listeners) listener();
+    });
+    await screen.findByText("2 changes were refused by the server.");
+  });
+
   test("a browser tab has no back and forward buttons", async () => {
     const { host } = await setup({ platform: { capabilities: { browserTab: true } } });
     render(<LydieApp host={host} />);

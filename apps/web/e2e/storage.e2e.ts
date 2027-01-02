@@ -104,7 +104,17 @@ async function writeForever(page: Page, done: (i: number) => void): Promise<void
 }
 
 // Every page said to be saved is whole, in the app and in the folder, and no file is half written.
+// The app shows before it has compared the two, which finishes what the last one began.
 async function expectWhole(page: Page, saved: readonly number[]): Promise<void> {
+  let wrong = await notWhole(page, saved);
+  for (const end = Date.now() + 15_000; wrong.length > 0 && Date.now() < end;) {
+    await Bun.sleep(100);
+    wrong = await notWhole(page, saved);
+  }
+  expect(wrong).toEqual([]);
+}
+
+async function notWhole(page: Page, saved: readonly number[]): Promise<string[]> {
   const pages: Files = await page.evaluate(async () => {
     const { host } = (window as any).__lydie;
     const { workspaceId } = host.app.workspace;
@@ -123,10 +133,9 @@ async function expectWhole(page: Page, saved: readonly number[]): Promise<void> 
   }
   for (const [path, text] of Object.entries(files)) {
     const i = /^Stress (\d+)\.md$/.exec(path)?.[1];
-    // Empty: a page on its way when the browser went, which nobody was told is saved.
-    if (i && text !== "" && !text.trim().endsWith(body(Number(i)))) wrong.push(`half of ${path}`);
+    if (i && !text.trim().endsWith(body(Number(i)))) wrong.push(`half of ${path}`);
   }
-  expect(wrong).toEqual([]);
+  return wrong;
 }
 
 test("a browser killed while it writes opens again with every page it had saved", async () => {
@@ -159,6 +168,37 @@ test("a tab that crashes while it writes opens again with every page it had save
   await page.goto("chrome://crash").catch(() => {});
   await crashed;
   await expectWhole(await openApp(context, server.url), saved);
+});
+
+test("a new page whose file still waits when the tab crashes is there, and gets its file", async () => {
+  const context = await launch(profile());
+  const page = await openApp(context, server.url);
+  // The folder never answers: everything after this waits behind it, as behind a long rename.
+  await page.evaluate(() => {
+    (FileSystemFileHandle.prototype as any).createWritable = () => new Promise(() => {});
+  });
+  await page.evaluate(() => {
+    const { host } = (window as any).__lydie;
+    const { workspaceId } = host.app.workspace;
+    for (const title of ["Stuck", "Behind it"])
+      void host.backend.execute("doc.create", { workspaceId, title, markdown: `In ${title}.` });
+  });
+  await treeItem(page, "Behind it").waitFor();
+  await untilSaved(page, "Behind it", "In Behind it.");
+  const crashed = page.waitForEvent("crash");
+  await page.goto("chrome://crash").catch(() => {});
+  await crashed;
+
+  const again = await openApp(context, server.url);
+  await until(
+    async () => {
+      const files = await folderFiles(again);
+      return ["Stuck", "Behind it"].every((t) => files[`${t}.md`]?.includes(`In ${t}.`) ?? false);
+    },
+    15_000,
+    "both pages' files",
+  );
+  for (const title of ["Stuck", "Behind it"]) await treeItem(again, title).waitFor();
 });
 
 test("a tab that takes over from one that is writing has every page that one saved", async () => {

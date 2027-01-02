@@ -1458,7 +1458,7 @@ describe("passwords", () => {
     await reset.getByRole("heading", { name: "Your password is changed" }).waitFor();
     expect(new URL(page.url()).search).toBe("");
     // A reset ends the devices only, says so, and links to where the rest is ended.
-    await reset.getByText("API tokens and connected apps were not ended.").waitFor();
+    await reset.getByText("API tokens and connected apps still work.").waitFor();
     expect(await passwordWorks(email, PASSWORD)).toBe(false);
     expect(await passwordWorks(email, "a brand new password")).toBe(true);
 

@@ -24,7 +24,7 @@ import type {
 } from "@lydie/contract";
 import { z } from "zod";
 
-import { activityDrafts, writeActivity } from "./activity.ts";
+import { activityDrafts, changedTitle, writeActivity } from "./activity.ts";
 import type { ActivityDraft, ActivityHint } from "./activity.ts";
 import {
   AUTOMATION_KEY,
@@ -580,9 +580,11 @@ export function createRuntime<R extends Registry = Operations>(
     const by = frame.automations.current?.by ?? replayed?.by;
     // Only this operation's own events: a composite's steps record theirs in their own `apply`.
     // Titles are read now; the rows are written together when the transaction's work is done.
+    let title: string | null = null;
     if (frame.activity) {
       const recorded = emitted.filter(({ hint }) => !hint?.quiet);
       const drafts = await activityDrafts(frame.tx, recorded);
+      title = changedTitle(drafts, input);
       frame.drafts.push(
         ...(by
           ? drafts.map((d) => ({ ...d, data: { ...d.data, automation: { ...by } } }))
@@ -605,16 +607,19 @@ export function createRuntime<R extends Registry = Operations>(
     parseInput(op, recorded);
     const workspaceId = firstWorkspace ?? workspaceOf(recorded, result);
     if (!remote) {
-      await frame.tx.oplog.append({
-        id: operationId,
-        operation: op.id,
-        input: recorded,
-        actor: frame.actor,
-        sessionId: frame.sessionId,
-        workspaceId,
-        createdAt: frame.now,
-        version: LYDIE_VERSION,
-      });
+      await frame.tx.oplog.append(
+        {
+          id: operationId,
+          operation: op.id,
+          input: recorded,
+          actor: frame.actor,
+          sessionId: frame.sessionId,
+          workspaceId,
+          createdAt: frame.now,
+          version: LYDIE_VERSION,
+        },
+        title,
+      );
     }
     const inverse =
       op.undo === "inverse"
@@ -806,6 +811,7 @@ export function createRuntime<R extends Registry = Operations>(
           "A step that makes or restores something cannot be undone by name",
         );
       await writeActivity(f.tx, f.drafts, () => ids.uuid());
+      if (f.events.length > 0) await config.events?.committing?.(tx, f.events);
       return value;
     });
     const done = frame!;

@@ -66,7 +66,7 @@ export function RejectedList({
           </li>
         ))}
       </ul>
-      <p className="text-xs text-gray-400">These pages show what the server has.</p>
+      <p className="text-xs text-gray-400">These pages were set back to what is in Lydie Cloud.</p>
     </div>
   );
 }
@@ -100,7 +100,9 @@ export function SyncDetailsBody({ details }: { details: SyncDetails }) {
       )}
       {details.retryAt && (
         <p className="text-xs text-gray-500">
-          Trying again {formatRelativeTime(details.retryAt, { now })}.
+          Trying again{" "}
+          {Date.parse(details.retryAt) > now ? formatRelativeTime(details.retryAt, { now }) : "now"}
+          .
         </p>
       )}
       <RejectedList

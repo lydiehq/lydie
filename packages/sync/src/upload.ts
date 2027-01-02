@@ -24,6 +24,9 @@ export type RejectedChange = {
   createdAt: string;
   reason: ErrorBody;
   rejectedAt: string;
+  // Of the page it was about, before the change. Null: that page no longer exists. Absent: not
+  // known, or not about one page.
+  pageTitle?: string | null | undefined;
 };
 
 export type UploadWarning = {
@@ -123,7 +126,7 @@ export function createUploader(options: UploaderOptions): Uploader {
       // The server answered for fewer entries than sent. Never spin on the remainder.
       throw new ApiError(
         "server",
-        `Upload answered ${outcome.done.length} of ${entries.length} operations`,
+        `Lydie Cloud handled ${outcome.done.length} of ${entries.length} changes. The rest are still waiting.`,
       );
     }
     return uploaded;
@@ -264,7 +267,7 @@ const TOO_LARGE: ErrorBody = {
 
 const CHANGE_FAILED: ErrorBody = {
   code: "change_failed",
-  message: "Lydie Cloud could not take this change.",
+  message: "Lydie Cloud did not accept this change.",
 };
 
 const CONFLICT: ErrorBody = {

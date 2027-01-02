@@ -192,6 +192,18 @@ export async function activityDrafts(
   });
 }
 
+// The title of the page an operation was about, as it was when the change was made; null where it was
+// about several pages, or a file.
+export function changedTitle(drafts: readonly ActivityDraft[], input: unknown): string | null {
+  const { id } = (input ?? {}) as { id?: unknown };
+  const isOnePage = new Set(drafts.map((d) => d.targetId)).size === 1;
+  const draft = drafts.find((d) => d.targetId === id) ?? (isOnePage ? drafts[0] : undefined);
+  if (!draft || draft.type.startsWith("attachment.")) return null;
+  return draft.type === "doc.renamed"
+    ? (draft.data.previousTitle ?? draft.targetTitle)
+    : draft.targetTitle;
+}
+
 // Coalesces drafts, in order, into the log: each one merges into the newest row with its key,
 // which may be one an earlier draft wrote, exactly as writing them one at a time would. The reads
 // and writes go in as few round trips as the port allows.

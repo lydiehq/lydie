@@ -85,7 +85,10 @@ export type BackendStatusShape = {
   lastSyncedAt: string | null;
   error: string | null;
   awaitingFirstSync: boolean;
-  rejected: Pick<RejectedChange, "operationId" | "operation" | "reason" | "rejectedAt">[];
+  rejected: Pick<
+    RejectedChange,
+    "operationId" | "operation" | "reason" | "rejectedAt" | "pageTitle"
+  >[];
 };
 
 export function toBackendStatus(
@@ -103,11 +106,12 @@ export function toBackendStatus(
     error: sync === "error" && status.state !== "error" ? status.state : status.error,
     awaitingFirstSync: status.awaitingFirstSync,
     // Without what was written, which can be a whole page.
-    rejected: rejected.map(({ operationId, operation, reason, rejectedAt }) => ({
+    rejected: rejected.map(({ operationId, operation, reason, rejectedAt, pageTitle }) => ({
       operationId,
       operation,
       reason,
       rejectedAt,
+      pageTitle,
     })),
   };
 }
@@ -400,7 +404,13 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
   const uploader = createUploader({
     api,
     oplog: store.oplog,
-    onRejected(changes) {
+    async onRejected(refused) {
+      const titles = await store.oplog.titles(refused.map((change) => change.operationId));
+      const changes = refused.map((change) => {
+        const title = titles.get(change.operationId) ?? null;
+        const isOfPage = title !== null || change.operation.startsWith("doc.");
+        return isOfPage ? { ...change, pageTitle: title } : change;
+      });
       // Not saved: this fails, the changes stay in the queue, and the server says the same once more.
       const ids = new Set(changes.map((change) => change.operationId));
       const others = rejected.get().filter((change) => !ids.has(change.operationId));

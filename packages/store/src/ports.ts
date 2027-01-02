@@ -24,6 +24,7 @@ import type {
   FavoritesWrite,
   HistoryRead,
   HistoryWrite,
+  LinkRow,
   LinksRead,
   LinksWrite,
   OperationLog,
@@ -532,6 +533,24 @@ function linksRead(tx: LockContext): LinksRead {
     outgoing: (sourceId) => run(outgoingLinks(sourceId)),
     unresolved: (workspaceId) => run(unresolvedLinks(workspaceId)),
   };
+}
+
+export async function linksAround(
+  db: Pick<CommonPowerSyncDatabase, "getAll">,
+  ids: readonly string[],
+): Promise<LinkRow[]> {
+  if (ids.length === 0) return [];
+  const rows = await db.getAll<Row>(
+    `WITH around(id) AS (SELECT value FROM json_each(?))
+     SELECT ${LINK_COLUMNS} FROM links WHERE id IN (
+       SELECT l.id FROM around CROSS JOIN links l ON l.source_id = around.id
+       UNION
+       SELECT l.id FROM around CROSS JOIN links l ON l.target_id = around.id
+         CROSS JOIN doc_props p ON p.id = l.source_id WHERE p.deleted_at IS NULL
+     ) ORDER BY source_id, id`,
+    [json(ids)],
+  );
+  return rows.map(toLinkRow);
 }
 
 function linksWrite(tx: LockContext): LinksWrite {
@@ -1185,12 +1204,12 @@ const pair = <T>(value: T): [T, T] => [value, value];
 
 function operationLog(tx: LockContext, enabled: boolean): OperationLog {
   return {
-    async append(entry) {
+    async append(entry, title) {
       // Without a sync peer nothing would ever take entries off the queue (LYD-169).
       if (!enabled) return;
       await tx.execute(
-        `INSERT INTO operation_log (id, operation, input, actor, session_id, workspace_id, created_at, version)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO operation_log (id, operation, input, actor, session_id, workspace_id, created_at, version, title)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           entry.id,
           entry.operation,
@@ -1200,6 +1219,7 @@ function operationLog(tx: LockContext, enabled: boolean): OperationLog {
           entry.workspaceId,
           entry.createdAt,
           entry.version,
+          title,
         ],
       );
     },
@@ -1230,6 +1250,9 @@ export type DbPortOptions = {
   // Views read before. For reads only: what a write sees may be rolled back.
   kept?: KeptViews;
 };
+
+// The SQL transaction behind a `DbTx`, for what only the store knows of.
+export const sqlOf = new WeakMap<DbTx, LockContext>();
 
 export function createDbPort(db: CommonPowerSyncDatabase, options: DbPortOptions = {}): Db {
   const uploadQueue = options.uploadQueue ?? true;
@@ -1266,6 +1289,7 @@ export function createDbPort(db: CommonPowerSyncDatabase, options: DbPortOptions
             }
           },
         };
+        sqlOf.set(api, tx);
         return fn(api);
       });
       return written.catch((error: unknown) => {

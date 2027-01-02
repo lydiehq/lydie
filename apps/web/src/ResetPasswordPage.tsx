@@ -161,7 +161,7 @@ function ChoosePassword({
 function AccessNote({ onOpen }: { onOpen?: () => void }) {
   return (
     <p className="text-sm text-gray-600">
-      API tokens and connected apps were not ended. Check them under{" "}
+      API tokens and connected apps still work. Check them under{" "}
       <a
         className="font-medium text-gray-900 underline underline-offset-2"
         href={`${webBase()}${SECURITY}`}

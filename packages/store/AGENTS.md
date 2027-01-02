@@ -65,7 +65,7 @@ type Store = {
                                            // re-runs on changes to `q.tables`; nothing is resolved at runtime
   status: { get(): StoreStatus; subscribe(fn) };   // StoreStatus below
   fileIndex: { list, putMany, remove, removeMany };
-  oplog: { list({ limit? }), remove(ids), isEmpty() };   // the upload queue (AppliedOperation, oldest first)
+  oplog: { list({ limit? }), remove(ids), isEmpty(), titles(ids) };   // the upload queue (AppliedOperation, oldest first)
   meta: { get(key), set(key, value) };              // small local values (lydie_meta, keys stored as
                                                     // `app:<key>`, apart from the store's own; never synced)
   uploads: { get(id), list({ state? }), set(id, state, error?), remove(id) };   // attachment byte
@@ -162,7 +162,7 @@ updated_at, deleted_at, created_by, updated_by)` (`status` hosted only: pending 
 
 Always local-only PowerSync tables: `document_bodies(id = doc id, workspace_id, markdown, version,
 updated_at)`, `operation_log(id UUID, operation, input, actor, session_id, workspace_id, created_at,
-version)` (the upload queue), `yjs_updates`, `yjs_snapshots`, `file_index(id = doc id, workspace_id, path,
+version, title)` (the upload queue; `title`, of the page before the change, is never uploaded), `yjs_updates`, `yjs_snapshots`, `file_index(id = doc id, workspace_id, path,
 mtime, size, hash, lca, indexed_at)`.
 
 Plain SQLite tables owned by the migrations (`PLAIN_TABLES`), device-only, never synced:

@@ -437,11 +437,23 @@ describe("collab provider", () => {
   test("typing that the server has is not unsafe, whatever the disk does", async () => {
     const s = await server();
     const { full, disk } = fullDisk();
-    const doc = client(s, "alice", full).open("page");
+    const collab = createCollab({
+      token: async () => ({
+        url: s.url,
+        token: "alice",
+        expiresAt: new Date(Date.now() + 900_000).toISOString(),
+      }),
+      persistence: full,
+      flushMs: 1,
+    });
+    cleanups.push(() => collab.close());
+    const doc = collab.open("page");
     await waitFor(() => status(doc) === "synced");
     doc.ydoc.getText("body").insert(0, "typed");
-    await waitFor(() => disk.refused >= 6 && !doc.state.get().unsent, { what: "refused writes" });
-    expect(doc.state.get().isUnsafe).toBe(false);
+    await waitFor(() => !doc.state.get().unsent, { what: "the server to have it" });
+    const before = disk.refused;
+    await waitFor(() => disk.refused >= before + 4, { what: "the disk to go on refusing" });
+    expect(doc.state.get()).toMatchObject({ unsent: false, isUnsafe: false });
   });
 
   test("text the server does not confirm is said to be unsent until it does, or the page closes", async () => {

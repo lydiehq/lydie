@@ -323,6 +323,8 @@ export function createSchema(mode: StoreMode = "local") {
         workspace_id: column.text,
         created_at: column.text,
         version: column.text,
+        // Of the page it changed, before the change. Not uploaded: it names what the server refuses.
+        title: column.text,
       },
       local,
     ),
