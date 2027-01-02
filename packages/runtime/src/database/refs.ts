@@ -1,7 +1,15 @@
 // References to a database's parts as people and agents write them: a property by id, frontmatter
 // key or name, a view by id or name, a row by id or unique id ("LYD-12"). One resolver for every
 // operation that takes them, so they all agree; ids are what gets stored.
-import { formatUniqueId, isUuid, LydieError, ownValue, parseUniqueId } from "@lydie/contract";
+import {
+  formatUniqueId,
+  isUuid,
+  LydieError,
+  ownValue,
+  parseUniqueId,
+  withOptionNames,
+  withSpelledOptionNames,
+} from "@lydie/contract";
 import type {
   DatabaseProperty,
   DatabaseView,
@@ -47,16 +55,27 @@ function propertyIdOf(properties: readonly DatabaseProperty[]): (ref: string) =>
   return (ref) => (isUuid(ref) ? ref : find(ref).id);
 }
 
+// Operators that compare with whole values, not with a part of their text.
+const NAMES_OPTIONS: ReadonlySet<string> = new Set([
+  ...["eq", "neq", "in", "notIn"],
+  ...["contains", "notContains"],
+]);
+
+// Given for settings to store, whose filters then call each option by its name; left out for a question,
+// which is about the values as they are. `madeAt`: as `findOption` has it. An undo's are read as spelled.
+type Stored = { madeAt: string; undoing: boolean };
+
 // The view settings of a patch with every property named by its id.
 export function resolveViewConfig<T extends ViewConfigPatch | undefined>(
   config: T,
   properties: readonly DatabaseProperty[],
+  stored?: Stored,
 ): T {
   if (!config) return config;
   const id = propertyIdOf(properties);
   const group = (g: GroupBy | null | undefined) => (g ? { ...g, propertyId: id(g.propertyId) } : g);
   const out: ViewConfigPatch = { ...config };
-  if (config.filter) out.filter = resolveFilter(config.filter, id);
+  if (config.filter) out.filter = resolveFilterRefs(config.filter, properties, stored) ?? null;
   if (config.sorts) out.sorts = config.sorts.map((s) => ({ ...s, propertyId: id(s.propertyId) }));
   if (config.groupBy !== undefined) out.groupBy = group(config.groupBy) ?? null;
   if (config.subGroupBy !== undefined) out.subGroupBy = group(config.subGroupBy) ?? null;
@@ -79,10 +98,27 @@ export function resolveViewConfig<T extends ViewConfigPatch | undefined>(
   return out as T;
 }
 
-export function resolveFilter(node: FilterNode, id: (ref: string) => string): FilterNode {
-  if (node.type === "condition") return { ...node, propertyId: id(node.propertyId) };
+function resolveFilter(
+  node: FilterNode,
+  id: (ref: string) => string,
+  properties: readonly DatabaseProperty[],
+  stored: Stored | undefined,
+): FilterNode {
+  if (node.type === "condition") {
+    const propertyId = id(node.propertyId);
+    const p = properties.find((x) => x.id === propertyId);
+    if (!stored || !p || node.value === undefined || !NAMES_OPTIONS.has(node.op))
+      return { ...node, propertyId };
+    const value = stored.undoing
+      ? withSpelledOptionNames(p, node.value)
+      : withOptionNames(p, node.value, stored.madeAt);
+    return { ...node, propertyId, value };
+  }
   if (node.type === "group") {
-    return { ...node, children: node.children.map((c) => resolveFilter(c, id)) };
+    return {
+      ...node,
+      children: node.children.map((c) => resolveFilter(c, id, properties, stored)),
+    };
   }
   return node;
 }
@@ -90,8 +126,9 @@ export function resolveFilter(node: FilterNode, id: (ref: string) => string): Fi
 export function resolveFilterRefs(
   node: FilterNode | null | undefined,
   properties: readonly DatabaseProperty[],
+  stored?: Stored,
 ): FilterNode | null | undefined {
-  return node ? resolveFilter(node, propertyIdOf(properties)) : node;
+  return node ? resolveFilter(node, propertyIdOf(properties), properties, stored) : node;
 }
 
 // Page layouts with every property named by its id. The property picking a page's layout holds
@@ -115,7 +152,13 @@ export function resolvePageLayouts(
       const pinned = [...new Set(layout.pinned.map(id))];
       // Pinned wins over hidden.
       const hidden = [...new Set(layout.hidden.map(id))].filter((p) => !pinned.includes(p));
-      return { ...layout, match: [...new Set(layout.match)], pinned, hidden };
+      const match = [...new Set(layout.match)];
+      return {
+        ...layout,
+        match: byProperty ? withOptionNames(byProperty, match) : match,
+        pinned,
+        hidden,
+      };
     }),
   };
 }

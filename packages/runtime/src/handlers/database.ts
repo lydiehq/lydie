@@ -1,27 +1,34 @@
 import {
   checkValue,
   convertValue,
+  findOption,
   formatsNumbers,
   formatUniqueId,
   fromFileValue,
   isPersonsOwn,
   isStoredType,
   isUuid,
+  keepFormerNames,
   linkKey,
   localTime,
   LydieError,
   NO_KEY,
+  OPTION_TYPES,
   optionIndex,
+  optionKey,
   ownedBy,
   ownedId,
   ownerRoleOf,
   ownValue,
   parseExpression,
   personBehind,
-  renameOptionInFilter,
-  renameOptionInView,
+  renameOptionsInFilter,
+  renameOptionsInView,
   sameOwner,
   ViewConfig,
+  withFormerNames,
+  withOptionNames,
+  withSpelledOptionNames,
 } from "@lydie/contract";
 import type {
   Automation,
@@ -247,7 +254,6 @@ const FILE_KEYS: Partial<Record<PropertyType, string>> = {
   createdTime: "ctime",
   updatedTime: "mtime",
 };
-const OPTION_TYPES: readonly PropertyType[] = ["select", "multiSelect", "status"];
 const COLOR_CYCLE: readonly Color[] = [
   "gray",
   "brown",
@@ -265,18 +271,96 @@ const STATUS_DEFAULTS: readonly [string, Color, SelectOption["group"]][] = [
   ["Done", "green", "complete"],
 ];
 
+// A list of options as it is stored. Each is one of `before` by its id, or without one by its name.
+// Another name for the same id is a rename, unless the list was made before the option got the name it has.
+function optionsFrom(
+  ctx: MutationContext,
+  type: PropertyType,
+  given: PropertyConfigInput["options"] & {},
+  before: readonly SelectOption[],
+): SelectOption[] {
+  const known = new Map<(typeof given)[number], SelectOption>();
+  const byId = new Map(before.map((o) => [o.id, o]));
+  for (const o of given) {
+    const found = o.id && byId.get(o.id);
+    if (found) known.set(o, found);
+  }
+  for (const as of [(name: string) => name, optionKey]) {
+    const taken = new Set(known.values());
+    const byName = new Map(before.filter((o) => !taken.has(o)).map((o) => [as(o.name), o]));
+    for (const o of given) {
+      if (o.id || known.has(o)) continue;
+      const found = byName.get(as(o.name));
+      if (found && byName.delete(as(o.name))) known.set(o, found);
+    }
+  }
+  // A new one that differs from another only in case is that one.
+  const spelled = new Map(
+    given
+      .filter((o) => o.id || known.has(o))
+      .map((o) => [optionKey(o.name), o.id ? o.name : known.get(o)!.name]),
+  );
+  const names = new Set<string>();
+  return given.flatMap((o) => {
+    const was = known.get(o);
+    if (!o.id && !was) {
+      const other = spelled.get(optionKey(o.name));
+      if (other !== undefined && other !== o.name) return [];
+      spelled.set(optionKey(o.name), o.name);
+    }
+    const isOld = was?.formerNames?.some((f) => f.name === o.name && f.until > ctx.madeAt);
+    const name = was && (!o.id || isOld) ? was.name : o.name.normalize("NFC");
+    if (names.has(name)) throw new LydieError("invalid_input", `Duplicate option "${name}"`);
+    names.add(name);
+    const option: SelectOption = {
+      ...o,
+      id: o.id ?? was?.id ?? ctx.ids.uuid(),
+      name,
+      color: o.color ?? "default",
+    };
+    if (type === "status") option.group = o.group ?? was?.group ?? "todo";
+    else delete option.group;
+    return [withFormerNames(option, was, ctx.madeAt)];
+  });
+}
+
+// The names options got, by the ones they had.
+function renamesIn(before: PropertyConfig, after: PropertyConfig): Map<string, string> {
+  const names = new Map((after.options ?? []).map((o) => [o.id, o.name]));
+  const renamed = new Map<string, string>();
+  for (const { id, name } of before.options ?? []) {
+    const now = names.get(id);
+    if (now !== undefined && now !== name) renamed.set(name, now);
+  }
+  return renamed;
+}
+
+// Settings an undo puts back: with the names its options got since, which an older app does not send either.
+// One that gets a name back has not been without it.
+function withKeptNames(config: PropertyConfig, before: PropertyConfig | undefined): PropertyConfig {
+  if (!config.options || !before?.options) return config;
+  const names = new Map(config.options.map((o) => [o.id, o.name]));
+  const since = before.options.map((o) => ({
+    ...o,
+    formerNames: o.formerNames?.filter((f) => f.name !== names.get(o.id)),
+  }));
+  return { ...config, options: keepFormerNames(config.options, since) };
+}
+
 // Fills in what a type needs (option ids, status defaults) and rejects what it cannot use.
 async function normaliseConfig(
   ctx: MutationContext,
   databaseId: string,
   type: PropertyType,
   config: PropertyConfigInput,
-  // The property this config is for, when it has an id yet: a rollup may not read itself.
-  selfId?: string,
+  // The property this config is for, when it has an id yet: a rollup may not read itself, and its
+  // options keep who they are.
+  self?: { id: string; config?: PropertyConfig },
 ): Promise<PropertyConfig> {
   const out = { ...config } as PropertyConfig;
+  const selfId = self?.id;
   if (OPTION_TYPES.includes(type)) {
-    let options = out.options ?? [];
+    let options = config.options ?? [];
     if (type === "status" && options.length === 0) {
       options = STATUS_DEFAULTS.map(([name, color, group]) => ({
         id: ctx.ids.uuid(),
@@ -285,19 +369,7 @@ async function normaliseConfig(
         group,
       }));
     }
-    const names = new Set<string>();
-    out.options = (options as PropertyConfigInput["options"] & {}).map((o) => {
-      if (names.has(o.name)) throw new LydieError("invalid_input", `Duplicate option "${o.name}"`);
-      names.add(o.name);
-      const option: SelectOption = {
-        ...o,
-        id: o.id ?? ctx.ids.uuid(),
-        color: o.color ?? "default",
-      };
-      if (type === "status") option.group = o.group ?? "todo";
-      else delete option.group;
-      return option;
-    });
+    out.options = optionsFrom(ctx, type, options, self?.config?.options ?? []);
   } else delete out.options;
   if (type === "relation") {
     const relation = out.relation;
@@ -307,7 +379,10 @@ async function normaliseConfig(
     // The filter limiting the choices names the other database's properties.
     if (relation.filter) {
       const targets = await dbs(ctx.tx).properties(relation.databaseId);
-      out.relation = { ...relation, filter: resolveFilterRefs(relation.filter, targets) ?? null };
+      out.relation = {
+        ...relation,
+        filter: resolveFilterRefs(relation.filter, targets, ctx) ?? null,
+      };
     }
   } else delete out.relation;
   if (type === "rollup") {
@@ -833,17 +908,25 @@ type SetValuesInput = {
 async function setValues(
   ctx: MutationContext,
   input: SetValuesInput,
-): Promise<{ updated: string[] }> {
+): Promise<{ updated: string[]; addedOptions?: AddedOption[] }> {
   const { database, doc: dbDoc } = await (input.exact ? anyDatabase : requireDatabase)(
     ctx.tx,
     input.databaseId,
   );
   const properties = new Map((await dbs(ctx.tx).properties(database.id)).map((p) => [p.id, p]));
+  const named = !input.exact
+    ? nameOptions(ctx, input, properties)
+    : ctx.undoing && !ctx.rewrite
+      ? renamedSince(input, properties)
+      : null;
+  if (named?.changed)
+    ctx.pin(input.updates ? { updates: named.updates, rowIds: undefined } : { set: named.set });
   const updates =
+    named?.updates ??
     input.updates ??
     (input.rowIds ?? []).map((rowId) => ({
       rowId,
-      set: input.set,
+      set: named?.set ?? input.set,
       unset: input.unset,
       linkTargets: undefined,
     }));
@@ -852,7 +935,7 @@ async function setValues(
     updates.map((u) => u.rowId),
   );
   const pending: Pending = new Map();
-  const newOptions = new Map<string, SelectOption[]>();
+  const newOptions = named?.added ?? new Map<string, SelectOption[]>();
   const relationChanges: RelationChange[] = [];
 
   const propertyFor = (id: string) => {
@@ -885,28 +968,6 @@ async function setValues(
         const check = checkValue(p, raw);
         if (!check.ok) throw new LydieError("invalid_input", `${p.name}: ${check.message}`);
         value = check.value;
-        if (OPTION_TYPES.includes(p.type) && value !== null) {
-          const known = new Set(
-            [...(p.config.options ?? []), ...(newOptions.get(p.id) ?? [])].map((o) => o.name),
-          );
-          for (const name of listOf(value)) {
-            if (known.has(name)) continue;
-            const pinned = input.newOptions?.[p.id]?.find((o) => o.name === name);
-            const added = newOptions.get(p.id) ?? [];
-            const color =
-              COLOR_CYCLE[((p.config.options?.length ?? 0) + added.length) % COLOR_CYCLE.length]!;
-            added.push(
-              pinned ?? {
-                id: ctx.ids.uuid(),
-                name,
-                color,
-                ...(p.type === "status" ? { group: "todo" as const } : {}),
-              },
-            );
-            newOptions.set(p.id, added);
-            known.add(name);
-          }
-        }
       }
       const next = track(pending, row, p);
       if (p.type === "relation" && !input.exact) {
@@ -961,7 +1022,108 @@ async function setValues(
     !input.exact && !activeRewrites.has(ctx),
   );
   recordValuesInverse(ctx, pending, (id) => reassigned.get(id) ?? ctx.rewrite);
-  return { updated };
+  const addedOptions = [...newOptions].flatMap(([id, added]) =>
+    added.map(({ name }) => ({ propertyId: id, property: properties.get(id)!.name, option: name })),
+  );
+  return { updated, ...(addedOptions.length > 0 ? { addedOptions } : {}) };
+}
+
+// What an undo puts back names options as they were: one that got another name since is called that. Not
+// the undo of a schema change, whose options get their old names back with it.
+function renamedSince(input: SetValuesInput, properties: ReadonlyMap<string, DatabaseProperty>) {
+  const named = (set: Record<string, PropertyValue>) =>
+    Object.fromEntries(
+      Object.entries(set).map(([id, value]) => {
+        const p = properties.get(id);
+        return [id, p ? withSpelledOptionNames(p, value) : value];
+      }),
+    );
+  const updates = input.updates?.map((u) => ({ ...u, set: named(u.set) }));
+  const set = named(input.set);
+  const changed = JSON.stringify([updates, set]) !== JSON.stringify([input.updates, input.set]);
+  return { updates, set, added: new Map<string, SelectOption[]>(), changed };
+}
+
+type AddedOption = { propertyId: string; property: string; option: string };
+
+// The values to set with every option called by its name, and the options to add for names of none. A name
+// this device made an option for (`newOptions`) is a new one, also where an option was called that once.
+function nameOptions(
+  ctx: MutationContext,
+  input: SetValuesInput,
+  properties: ReadonlyMap<string, DatabaseProperty>,
+) {
+  const added = new Map<string, SelectOption[]>();
+  const known = new Map<string, string>();
+  let changed = false;
+  const nameOf = (p: DatabaseProperty, written: string): string => {
+    const key = `${p.id} ${written}`;
+    const found = known.get(key);
+    if (found !== undefined) return found;
+    const more = added.get(p.id) ?? [];
+    const options = [...(p.config.options ?? []), ...more];
+    const made = input.newOptions?.[p.id]?.find((o) => optionKey(o.name) === optionKey(written));
+    let option = made
+      ? findOption(
+          options.map(({ id, name }) => ({ id, name })),
+          written,
+        )
+      : findOption(options, written, ctx.madeAt);
+    if (!option) {
+      const created: SelectOption = made ?? {
+        id: ctx.ids.uuid(),
+        name: written.normalize("NFC"),
+        color: COLOR_CYCLE[options.length % COLOR_CYCLE.length]!,
+        ...(p.type === "status" ? { group: "todo" as const } : {}),
+      };
+      added.set(p.id, [...more, created]);
+      option = created;
+    }
+    known.set(key, option.name);
+    return option.name;
+  };
+  const named = (set: Record<string, PropertyValue>, unset: readonly string[]) => {
+    const out = { ...set };
+    for (const [id, raw] of Object.entries(set)) {
+      const p = properties.get(id);
+      if (!p || !OPTION_TYPES.includes(p.type) || unset.includes(id)) continue;
+      const check = checkValue(p, raw);
+      if (!check.ok || check.value === null) continue;
+      const names = [...new Set(listOf(check.value).map((name) => nameOf(p, name)))];
+      const value = Array.isArray(check.value) ? names : names[0]!;
+      if (JSON.stringify(value) === JSON.stringify(raw)) continue;
+      out[id] = value;
+      changed = true;
+    }
+    return out;
+  };
+  const updates = input.updates?.map((u) => ({ ...u, set: named(u.set, u.unset) }));
+  const set = input.updates ? input.set : named(input.set, input.unset);
+  return { updates, set, added, changed };
+}
+
+// doc.create and doc.setProperties on a row: options called by their names, as database.setValues does. A
+// name of none stays text: these write a page's own properties, and change no collection. What the file
+// bridge reads is left as the file has it.
+export async function nameRowOptions(
+  ctx: MutationContext,
+  parentId: string | null,
+  properties: Document["properties"],
+): Promise<Document["properties"]> {
+  if (!parentId || !ctx.tx.databases || ctx.undoing || ctx.actor.type === "system")
+    return properties;
+  if (!Object.values(properties).some((v) => typeof v === "string" || Array.isArray(v)))
+    return properties;
+  const database = await ctx.tx.databases.get(parentId);
+  if (!database || database.deletedAt) return properties;
+  let out = properties;
+  for (const p of await ctx.tx.databases.properties(parentId)) {
+    const value = ownValue(properties, p.key);
+    if (value === undefined || !OPTION_TYPES.includes(p.type)) continue;
+    const next = withOptionNames(p, value, ctx.madeAt);
+    if (next !== value) out = { ...out, [p.key]: next };
+  }
+  return out;
 }
 
 type RelationChange = { row: Document; p: DatabaseProperty; before: string[]; after: string[] };
@@ -1187,13 +1349,14 @@ async function changePropertyType(
   // Options for the new type: kept from a select-like type, built from the values otherwise.
   let config: PropertyConfigInput = input.config ?? { ...p.config };
   if (!input.config && OPTION_TYPES.includes(input.type) && !OPTION_TYPES.includes(p.type)) {
-    const names: string[] = [];
+    const byKey = new Map<string, string>();
     if (convert) {
       for (const row of rows) {
         const v = convertValue(source(ownValue(row.properties, p.key)), from, input.type);
-        for (const n of listOf(v)) if (!names.includes(n)) names.push(n);
+        for (const n of listOf(v)) if (!byKey.has(optionKey(n))) byKey.set(optionKey(n), n);
       }
     }
+    const names = [...byKey.values()];
     config = {
       ...config,
       options: names.map((name, i) => ({
@@ -1212,8 +1375,10 @@ async function changePropertyType(
   const exact = input.exact && input.config !== undefined;
   const normalised =
     exact || restoring
-      ? (input.config as PropertyConfig)
-      : await normaliseConfig(ctx, p.databaseId, input.type, config, p.id);
+      ? withKeptNames(input.config as PropertyConfig, p.config)
+      : await normaliseConfig(ctx, p.databaseId, input.type, config, p);
+  const renames = exact || restoring ? new Map() : renamesIn(p.config, normalised);
+  if (renames.size > 0) await replaceOptions(ctx, p, renames);
   const taken = takenKeys(await store.properties(p.databaseId), input.type, p.id);
   const given = input.exact ? input.key : undefined;
   if (given !== undefined && taken.has(given) && !FILE_KEYS[input.type])
@@ -1237,9 +1402,10 @@ async function changePropertyType(
     // Record the exact values first so undo restores them after the type is back.
     converted = await rewriteRows(ctx, p, "type", (value) => {
       const given = target ? (resolveRelationValue(value, byKey) as PropertyValue) : value;
-      const next = convertValue(source(given), from, input.type, {
+      const converted = convertValue(source(given), from, input.type, {
         titleOf: (id) => titles.get(id) ?? null,
       });
+      const next = withOptionNames({ type: input.type, config: normalised }, converted);
       return JSON.stringify(next) === JSON.stringify(value ?? null) ? null : { value: next };
     });
   }
@@ -1428,7 +1594,8 @@ export const databaseHandlers: Handlers<Operations> = {
     const { database } = await (input.exact ? anyDatabase : requireDatabase)(ctx.tx, input.id);
     const properties = await dbs(ctx.tx).properties(database.id);
     const { exact } = input;
-    const filter = exact ? input.filter : resolveFilterRefs(input.filter, properties);
+    const filter =
+      exact && !ctx.undoing ? input.filter : resolveFilterRefs(input.filter, properties, ctx);
     if (filter !== input.filter) ctx.pin({ filter });
     const pageLayouts = exact
       ? input.pageLayouts
@@ -1678,7 +1845,9 @@ export const databaseHandlers: Handlers<Operations> = {
     const normalised: PropertyInput[] = [];
     for (const [i, p] of input.definition.properties.entries()) {
       const existing = all.find((x) => x.id === p.id);
-      const config = restore ? p.config : await normaliseConfigLoose(ctx, database.id, p);
+      const config = restore
+        ? withKeptNames(p.config, existing?.config)
+        : await normaliseConfigLoose(ctx, database.id, p, existing);
       normalised.push({ ...p, config });
       const fields = {
         name: p.name,
@@ -1770,6 +1939,19 @@ export const databaseHandlers: Handlers<Operations> = {
         trashed: partsOf(trashed),
       },
     });
+    if (!restore) {
+      for (const p of await store.properties(database.id)) {
+        const was = all.find((x) => x.id === p.id);
+        if (!was || !OPTION_TYPES.includes(p.type)) continue;
+        // The rows may be from a copy of the folder that has the new names already: a name an option has
+        // now means that one.
+        const names = new Set(p.config.options?.map((o) => o.name));
+        const renames = new Map(
+          [...renamesIn(was.config, p.config)].filter(([name]) => !names.has(name)),
+        );
+        if (renames.size > 0) await replaceOptions(ctx, p, renames);
+      }
+    }
     changed(ctx, ws, database.id, "database");
     return definitionOf(ctx.tx, database.id);
   },
@@ -1817,7 +1999,7 @@ export const databaseHandlers: Handlers<Operations> = {
     if (input.key && taken.has(input.key))
       throw new LydieError("conflict", `Another property uses the key "${input.key}"`);
     if (FILE_KEYS[input.type]) key = FILE_KEYS[input.type]!;
-    let config = await normaliseConfig(ctx, database.id, input.type, input.config, id);
+    let config = await normaliseConfig(ctx, database.id, input.type, input.config, { id });
     const { sortKey } = await placeWithRoom(ctx, "properties", all, input);
     const base = {
       workspaceId: doc.workspaceId,
@@ -1905,10 +2087,12 @@ export const databaseHandlers: Handlers<Operations> = {
     let config = !given
       ? p.config
       : input.exact
-        ? (given as PropertyConfig)
-        : await normaliseConfig(ctx, p.databaseId, p.type, given, p.id);
+        ? withKeptNames(given as PropertyConfig, p.config)
+        : await normaliseConfig(ctx, p.databaseId, p.type, given, p);
     // With the ids it gave new options, and what a button names.
     if (given && !input.exact) ctx.pin({ config });
+    const renames = input.exact ? new Map() : renamesIn(p.config, config);
+    if (renames.size > 0) await replaceOptions(ctx, p, renames);
     const was = p.config.relation;
     const aimed = config.relation;
     // Aimed at another collection, a two-way relation gets its other side there. The one it had
@@ -2137,17 +2321,21 @@ export const databaseHandlers: Handlers<Operations> = {
     const name = input.name ?? option.name;
     if (name !== option.name && options.some((o) => o.name === name))
       throw new LydieError("conflict", `Option "${name}" exists`);
-    const updated: SelectOption = {
-      ...option,
-      name,
-      color: input.color ?? option.color,
-      ...(p.type === "status" && input.group ? { group: input.group } : {}),
-    };
+    const updated = withFormerNames(
+      {
+        ...option,
+        name,
+        color: input.color ?? option.color,
+        ...(p.type === "status" && input.group ? { group: input.group } : {}),
+      },
+      option,
+      ctx.madeAt,
+    );
     // Nothing to do, and nothing to undo.
     if (JSON.stringify(updated) === JSON.stringify(option)) return { property: p, rewritten: 0 };
     let rewritten = 0;
     if (name !== option.name) {
-      rewritten = await replaceOption(ctx, p, option.name, name);
+      rewritten = await replaceOptions(ctx, p, new Map([[option.name, name]]));
     }
     await setOptions(
       ctx,
@@ -2180,7 +2368,7 @@ export const databaseHandlers: Handlers<Operations> = {
     const options = p.config.options ?? [];
     const option = options.find((o) => o.id === input.optionId);
     if (!option) throw new LydieError("not_found", `Option ${input.optionId} not found`);
-    const rewritten = await replaceOption(ctx, p, option.name, null);
+    const rewritten = await replaceOptions(ctx, p, new Map([[option.name, null]]));
     const next = options.filter((o) => o.id !== option.id);
     await setOptions(ctx, p, next);
     return { property: { ...p, config: { ...p.config, options: next } }, rewritten };
@@ -2196,7 +2384,7 @@ export const databaseHandlers: Handlers<Operations> = {
     const properties = await store.properties(database.id);
     const config = completeView(
       input.type,
-      resolveViewConfig(input.config, properties),
+      resolveViewConfig(input.config, properties, ctx),
       properties,
     );
     const view: DatabaseView = {
@@ -2269,7 +2457,8 @@ export const databaseHandlers: Handlers<Operations> = {
   async "database.updateView"(ctx, input) {
     const v = await requireView(ctx.tx, input.id);
     const type = input.type ?? v.type;
-    const patch = resolveViewConfig(input.config, await dbs(ctx.tx).properties(v.databaseId));
+    const properties = await dbs(ctx.tx).properties(v.databaseId);
+    const patch = resolveViewConfig(input.config, properties, ctx);
     if (patch !== input.config) ctx.pin({ config: patch });
     input = { ...input, config: patch };
     const merged = ViewConfig.parse({ ...v.config, ...input.config });
@@ -2570,6 +2759,12 @@ export const databaseHandlers: Handlers<Operations> = {
       }
       written.push({ id: docId, action: id ? "updated" : "created" });
     }
+    const had = new Set(def.properties.flatMap((p) => p.config.options ?? []).map((o) => o.id));
+    const addedOptions = (await dbs(ctx.tx).properties(input.databaseId)).flatMap((p) =>
+      (p.config.options ?? [])
+        .filter((o) => !had.has(o.id))
+        .map((o) => ({ propertyId: p.id, property: p.name, option: o.name })),
+    );
     const unique = def.properties.find((p) => p.type === "uniqueId");
     const rows: WrittenRow[] = [];
     for (const { id, action } of written) {
@@ -2582,7 +2777,7 @@ export const databaseHandlers: Handlers<Operations> = {
         action,
       });
     }
-    return { rows };
+    return { rows, ...(addedOptions.length > 0 ? { addedOptions } : {}) };
   },
 
   async "database.changeSchema"(ctx, input) {
@@ -2620,7 +2815,13 @@ export const databaseHandlers: Handlers<Operations> = {
       }
     }
     for (const p of removed) await ctx.exec("database.deleteProperty", { id: p.id });
-    return outlineOf(await definitionOf(ctx.tx, input.databaseId));
+    const after = await definitionOf(ctx.tx, input.databaseId);
+    const renamedOptions = after.properties.flatMap((p) => {
+      const was = def.properties.find((x) => x.id === p.id);
+      const renames = was ? [...renamesIn(was.config, p.config)] : [];
+      return renames.map(([from, to]) => ({ property: p.name, from, to }));
+    });
+    return { ...outlineOf(after), ...(renamedOptions.length > 0 ? { renamedOptions } : {}) };
   },
 
   async "database.changeViews"(ctx, input) {
@@ -2685,11 +2886,12 @@ async function normaliseConfigLoose(
   ctx: MutationContext,
   databaseId: string,
   p: PropertyInput,
+  existing?: DatabaseProperty,
 ): Promise<PropertyConfig> {
   // Definitions from files may point at databases or properties this workspace does not have
   // (yet); keep such relation/rollup settings instead of rejecting the file.
   try {
-    return await normaliseConfig(ctx, databaseId, p.type, p.config);
+    return await normaliseConfig(ctx, databaseId, p.type, p.config, existing);
   } catch (error) {
     if (p.type === "relation" || p.type === "rollup" || p.type === "formula") return p.config;
     throw error;
@@ -2703,37 +2905,47 @@ async function optionProperty(ctx: MutationContext, id: string): Promise<Databas
   return p;
 }
 
-// What a value naming an option is once that is called `to`, or is gone (null); null when nothing of
-// it is left, the same value when it does not name the option.
-function withoutOption<T>(value: T, from: string, to: string | null): T | string | string[] | null {
-  if (value === from) return to;
-  if (!Array.isArray(value) || !value.includes(from)) return value;
-  const next = new Set((value as string[]).flatMap((v) => (v === from ? (to ?? []) : v)));
+// What options are called from now on, by the names they had; null for one that is gone.
+type Replaced = ReadonlyMap<string, string | null>;
+
+// What a value naming options is once they are replaced; null when nothing of it is left, the same value
+// when it names none of them.
+function withoutOptions<T>(value: T, replaced: Replaced): T | string | string[] | null {
+  if (typeof value === "string") return replaced.has(value) ? replaced.get(value)! : value;
+  if (!Array.isArray(value) || !value.some((v) => replaced.has(v))) return value;
+  const next = new Set(
+    (value as string[]).flatMap((v) => (replaced.has(v) ? (replaced.get(v) ?? []) : v)),
+  );
   return next.size > 0 ? [...next] : null;
 }
 
-// An option was renamed, or deleted (`to` is null): so it is in the rows and in every setting of the
-// collection that names it. Returns how many rows changed.
-async function replaceOption(
+// Options were renamed, or one was deleted: so it is in the rows and in every setting of the collection
+// that names them. Returns how many rows changed.
+async function replaceOptions(
   ctx: MutationContext,
   p: DatabaseProperty,
-  from: string,
-  to: string | null,
+  replaced: Replaced,
 ): Promise<number> {
+  const gone = [...replaced].filter(([, to]) => to === null).map(([from]) => from);
+  const renamed = new Map([...replaced].flatMap(([from, to]) => (to === null ? [] : [[from, to]])));
   const rewritten = await rewriteRows(ctx, p, "option", (value) => {
-    const next = withoutOption(value, from, to);
+    const next = withoutOptions(value, replaced);
     return next === value ? null : { value: next as PropertyValue };
   });
   const filter = (node: FilterNode | null) =>
-    to === null ? removeOptionInFilter(node, p, from) : renameOptionInFilter(node, p.id, from, to);
-  await replaceInLayouts(ctx, p, from, to);
-  await replaceInRules(ctx, p, from, to, filter);
+    gone.reduce(
+      (kept, name) => removeOptionInFilter(kept, p, name),
+      renameOptionsInFilter(node, p.id, renamed),
+    );
+  await replaceInLayouts(ctx, p, replaced);
+  await replaceInRules(ctx, p, replaced, filter);
   await rewriteViewSettings(ctx, p, {
     filter,
     view: (config) =>
-      to === null
-        ? removeOptionInView(config, p, from)
-        : renameOptionInView(config, p.id, from, to),
+      gone.reduce(
+        (kept, name) => removeOptionInView(kept, p, name),
+        renameOptionsInView(config, p.id, renamed),
+      ),
   });
   return rewritten;
 }
@@ -2741,12 +2953,7 @@ async function replaceOption(
 // Page layouts name the options of the property picking them: a renamed option keeps its pages'
 // layout. A layout keeps the last option it names, also a deleted one: with none it would become the
 // layout of every page that no other matches.
-async function replaceInLayouts(
-  ctx: MutationContext,
-  p: DatabaseProperty,
-  from: string,
-  to: string | null,
-) {
+async function replaceInLayouts(ctx: MutationContext, p: DatabaseProperty, replaced: Replaced) {
   const database = await dbs(ctx.tx).get(p.databaseId);
   const layouts = database?.config.pageLayouts;
   if (!database || layouts?.by !== p.id) return;
@@ -2754,7 +2961,7 @@ async function replaceInLayouts(
     ...layouts,
     layouts: layouts.layouts.map((l) => ({
       ...l,
-      match: (withoutOption(l.match, from, to) as string[] | null) ?? l.match,
+      match: (withoutOptions(l.match, replaced) as string[] | null) ?? l.match,
     })),
   };
   if (JSON.stringify(pageLayouts) === JSON.stringify(layouts)) return;
@@ -2784,12 +2991,11 @@ function rewriteTrigger(
 function replaceInAction(
   action: AutomationAction,
   p: DatabaseProperty,
-  from: string,
-  to: string | null,
+  replaced: Replaced,
 ): AutomationAction | [] {
   const { [p.id]: value, ...others } = action.values ?? {};
   if (value === undefined) return action;
-  const next = withoutOption(value, from, to);
+  const next = withoutOptions(value, replaced);
   if (next === value) return action;
   if (next !== null) return { ...action, values: { ...action.values, [p.id]: next } };
   return action.type === "addPage" || Object.keys(others).length > 0
@@ -2804,13 +3010,12 @@ function replaceInAction(
 async function replaceInRules(
   ctx: MutationContext,
   p: DatabaseProperty,
-  from: string,
-  to: string | null,
+  replaced: Replaced,
   filter: (node: FilterNode | null) => FilterNode | null,
 ) {
   const store = dbs(ctx.tx);
   const rewrite = (actions: readonly AutomationAction[]) =>
-    actions.flatMap((action) => replaceInAction(action, p, from, to));
+    actions.flatMap((action) => replaceInAction(action, p, replaced));
   const all = await store.list(p.workspaceId);
   const editable = await ctx.tx.docs.editable?.(all.map((d) => d.id));
   for (const database of all) {
@@ -2827,7 +3032,8 @@ async function replaceInRules(
       const actions = button && rewrite(button.actions);
       // Without a deleted option a relation's limited choices would let more pages in.
       const limit = relation?.filter ?? null;
-      const kept = to !== null && relation?.databaseId === p.databaseId ? filter(limit) : limit;
+      const isRename = [...replaced.values()].every((to) => to !== null);
+      const kept = isRename && relation?.databaseId === p.databaseId ? filter(limit) : limit;
       // By the button's own list: an action with nothing left to do is gone from the new one.
       const changes = button?.actions.some((action, i) => action !== actions?.[i]) ?? false;
       if (kept === limit && !changes) continue;

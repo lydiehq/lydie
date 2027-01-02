@@ -1,4 +1,4 @@
-import { checkValue, clipProperty, isUuid, LydieError } from "@lydie/contract";
+import { checkValue, clipProperty, findOption, isUuid, LydieError } from "@lydie/contract";
 import type {
   CaptureType,
   ClipRule,
@@ -61,7 +61,7 @@ async function ensureTypeOption(ctx: MutationContext, inboxId: string, type: Cap
   const property = (await ctx.tx.databases?.properties(inboxId))?.find(
     (p) => p.key === "Type" && p.type === "select",
   );
-  if (!property || property.config.options?.some((o) => o.name === type)) return;
+  if (!property || findOption(property.config.options ?? [], type)) return;
   await ctx.exec(
     "database.addOption",
     { propertyId: property.id, option: { name: type, color: TYPE_COLORS[type] } },

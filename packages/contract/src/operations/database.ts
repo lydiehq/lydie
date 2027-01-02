@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { ClipRules } from "../capture.ts";
 import {
+  AddedOptions,
   Automation,
   Database,
   DatabaseDefinition,
@@ -78,7 +79,9 @@ export const DatabaseForAgents = z
         name: z.string(),
         type: PropertyType,
         key: z.string(),
-        config: PropertyConfig.optional(),
+        config: PropertyConfig.extend({
+          options: z.array(SelectOption.omit({ formerNames: true })).optional(),
+        }).optional(),
       }),
     ),
     views: z.array(
@@ -103,7 +106,10 @@ export function definitionForAgents({ database, properties, views }: DatabaseDef
       name,
       type,
       key,
-      ...configForAgents(config),
+      ...configForAgents({
+        ...config,
+        options: config.options?.map(({ formerNames: _, ...option }) => option),
+      }),
     })),
     views: views.map(({ id, name, type, config }) => ({
       id,
@@ -764,7 +770,8 @@ export const databaseSetValues = defineOperation({
   description:
     "Sets property values on one or many rows in one step: rowIds with set/unset applies the " +
     "same values to every row; updates gives each row its own. Values are checked against the " +
-    "property type; unknown select options are added. A two-way relation's other side gets " +
+    "property type. An option is found by its name whatever the case and outer spaces, or by a name " +
+    "it had before; a name no option has becomes one (addedOptions). A two-way relation's other side gets " +
     "the links added and loses the ones removed, and a page this writes that the other side " +
     "lacks is added there too (writing the same value repairs it). " +
     'uniqueId values are positive whole numbers: pass 12 or "LYD-12".',
@@ -790,7 +797,7 @@ export const databaseSetValues = defineOperation({
     .refine((v) => (v.rowIds === undefined) !== (v.updates === undefined), {
       message: "Pass exactly one of `rowIds` or `updates`",
     }),
-  output: z.object({ updated: z.array(Uuid) }),
+  output: z.object({ updated: z.array(Uuid), addedOptions: AddedOptions }),
   scopes: ["docs:write"],
   destructive: false,
   idempotent: true,
@@ -943,7 +950,7 @@ export const databaseWriteRows = defineOperation({
     "Creates, updates and deletes rows in one step. A row without id is created; with id it is " +
     "updated (title renames it); delete: true moves it to the trash. values are keyed by property " +
     "id, frontmatter key or name; relation values are row ids; select values are option names " +
-    '(new names become options); uniqueId values are numbers (pass 12 or "LYD-12"; new rows ' +
+    '(any case; new names become options: addedOptions); uniqueId values are numbers (pass 12 or "LYD-12"; new rows ' +
     "get the next number). unset clears properties. markdown sets the row's page content.",
   input: z.object({
     databaseId: Uuid,
@@ -961,7 +968,10 @@ export const databaseWriteRows = defineOperation({
       .min(1)
       .max(1000),
   }),
-  output: z.object({ rows: z.array(WrittenRow).describe("One per input row, in order.") }),
+  output: z.object({
+    rows: z.array(WrittenRow).describe("One per input row, in order."),
+    addedOptions: AddedOptions,
+  }),
   scopes: ["docs:write"],
   destructive: true,
   idempotent: false,
@@ -1005,7 +1015,12 @@ export const databaseChangeSchema = defineOperation({
       .default([]),
     remove: z.array(PropertyRef).default([]),
   }),
-  output: DatabaseOutline,
+  output: DatabaseOutline.extend({
+    renamedOptions: z
+      .array(z.object({ property: z.string(), from: z.string(), to: z.string() }))
+      .optional()
+      .describe("Options that got another name, in rows and filters too. Absent when none did."),
+  }).meta({ id: "ChangedSchema", description: "A database's properties and views, in order." }),
   scopes: ["docs:write"],
   destructive: true,
   idempotent: false,

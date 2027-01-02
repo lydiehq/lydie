@@ -50,11 +50,21 @@ export {
 } from "./filters.ts";
 export type { BaseFilter, FilterMapping, RefProperty } from "./filters.ts";
 export {
+  findOption,
+  findSpelledOption,
+  keepFormerNames,
+  OPTION_TYPES,
   optionIndex,
+  optionKey,
   renameOptionInFilter,
   renameOptionInView,
+  renameOptionsInFilter,
+  renameOptionsInView,
   STATUS_GROUPS,
   statusGroupOf,
+  withFormerNames,
+  withOptionNames,
+  withSpelledOptionNames,
 } from "./options.ts";
 export { rollupFormula } from "./rollup-formula.ts";
 export { engineSummarizes, SUMMARY_NAMES, summaryValue } from "./summaries.ts";

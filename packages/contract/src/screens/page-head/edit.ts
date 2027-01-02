@@ -68,8 +68,13 @@ export function editPropertyScreen(
           found.ask(relationParams(property, other, values.asking(), typed, everything));
       }
 
-      const write = ({ property }: Open, value: PropertyValue, closes: boolean) => {
-        values.write(property, value).then(
+      const write = (
+        { property }: Open,
+        value: PropertyValue,
+        closes: boolean,
+        created?: string,
+      ) => {
+        values.write(property, value, created).then(
           () => {
             if (closes) send({ type: "close" });
           },
@@ -205,7 +210,13 @@ export function editPropertyScreen(
               pick(open, action.choice);
             return;
           case "createChoice":
-            if (list?.create) pick(open, typed.trim());
+            if (!list?.create) return;
+            write(
+              open,
+              pickOption(property, value, typed.trim()),
+              property.type !== "multiSelect",
+              typed.trim(),
+            );
             return;
           case "pickDay": {
             if (!date) return;

@@ -2822,7 +2822,7 @@
       "patch": {
         "operationId": "database.setValues",
         "summary": "Set row values",
-        "description": "Sets property values on one or many rows in one step: rowIds with set/unset applies the same values to every row; updates gives each row its own. Values are checked against the property type; unknown select options are added. A two-way relation's other side gets the links added and loses the ones removed, and a page this writes that the other side lacks is added there too (writing the same value repairs it). uniqueId values are positive whole numbers: pass 12 or \"LYD-12\".",
+        "description": "Sets property values on one or many rows in one step: rowIds with set/unset applies the same values to every row; updates gives each row its own. Values are checked against the property type. An option is found by its name whatever the case and outer spaces, or by a name it had before; a name no option has becomes one (addedOptions). A two-way relation's other side gets the links added and loses the ones removed, and a page this writes that the other side lacks is added there too (writing the same value repairs it). uniqueId values are positive whole numbers: pass 12 or \"LYD-12\".",
         "tags": ["database"],
         "parameters": [
           {
@@ -2943,6 +2943,26 @@
                       "type": "array",
                       "items": {
                         "$ref": "#/components/schemas/Uuid"
+                      }
+                    },
+                    "addedOptions": {
+                      "description": "Options added for names no option had; absent without any.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "propertyId": {
+                            "$ref": "#/components/schemas/Uuid"
+                          },
+                          "property": {
+                            "type": "string"
+                          },
+                          "option": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["propertyId", "property", "option"],
+                        "additionalProperties": false
                       }
                     }
                   },
@@ -3227,7 +3247,7 @@
       "post": {
         "operationId": "database.writeRows",
         "summary": "Write database rows",
-        "description": "Creates, updates and deletes rows in one step. A row without id is created; with id it is updated (title renames it); delete: true moves it to the trash. values are keyed by property id, frontmatter key or name; relation values are row ids; select values are option names (new names become options); uniqueId values are numbers (pass 12 or \"LYD-12\"; new rows get the next number). unset clears properties. markdown sets the row's page content.",
+        "description": "Creates, updates and deletes rows in one step. A row without id is created; with id it is updated (title renames it); delete: true moves it to the trash. values are keyed by property id, frontmatter key or name; relation values are row ids; select values are option names (any case; new names become options: addedOptions); uniqueId values are numbers (pass 12 or \"LYD-12\"; new rows get the next number). unset clears properties. markdown sets the row's page content.",
         "tags": ["database"],
         "parameters": [
           {
@@ -3331,6 +3351,26 @@
                         "additionalProperties": false
                       },
                       "description": "One per input row, in order."
+                    },
+                    "addedOptions": {
+                      "description": "Options added for names no option had; absent without any.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "propertyId": {
+                            "$ref": "#/components/schemas/Uuid"
+                          },
+                          "property": {
+                            "type": "string"
+                          },
+                          "option": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["propertyId", "property", "option"],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": ["rows"],
@@ -3456,7 +3496,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DatabaseOutline"
+                  "$ref": "#/components/schemas/ChangedSchema"
                 }
               }
             }
@@ -5412,6 +5452,26 @@
                       "type": "array",
                       "items": {
                         "$ref": "#/components/schemas/Warning"
+                      }
+                    },
+                    "addedOptions": {
+                      "description": "Options added for names no option had; absent without any.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "propertyId": {
+                            "$ref": "#/components/schemas/Uuid"
+                          },
+                          "property": {
+                            "type": "string"
+                          },
+                          "option": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["propertyId", "property", "option"],
+                        "additionalProperties": false
                       }
                     }
                   },
@@ -13056,6 +13116,78 @@
         "type": "string",
         "enum": ["article", "selection", "bookmark", "recipe", "video", "post"]
       },
+      "ChangedSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "properties": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "$ref": "#/components/schemas/Uuid"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "type": {
+                  "$ref": "#/components/schemas/PropertyType"
+                },
+                "key": {
+                  "type": "string"
+                }
+              },
+              "required": ["id", "name", "type", "key"],
+              "additionalProperties": false
+            }
+          },
+          "views": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "$ref": "#/components/schemas/Uuid"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "type": {
+                  "$ref": "#/components/schemas/ViewType"
+                }
+              },
+              "required": ["id", "name", "type"],
+              "additionalProperties": false
+            }
+          },
+          "renamedOptions": {
+            "description": "Options that got another name, in rows and filters too. Absent when none did.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "property": {
+                  "type": "string"
+                },
+                "from": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                }
+              },
+              "required": ["property", "from", "to"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["id", "properties", "views"],
+        "additionalProperties": false,
+        "description": "A database's properties and views, in order."
+      },
       "ChartKind": {
         "type": "string",
         "enum": ["bar", "line", "donut", "number", "heatmap"]
@@ -14473,6 +14605,35 @@
           "isNotEmpty"
         ]
       },
+      "FormerName": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "until": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        },
+        "required": ["name", "until"],
+        "additionalProperties": false
+      },
+      "FormerNameInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "until": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        },
+        "required": ["name", "until"]
+      },
       "GroupBy": {
         "type": "object",
         "properties": {
@@ -15240,7 +15401,7 @@
         "type": "object",
         "properties": {
           "options": {
-            "description": "select, multiSelect, status",
+            "description": "select, multiSelect, status: all of them, in order. Another name for an option's id renames it, in rows and filters too; without an id, the name says which option it is.",
             "type": "array",
             "items": {
               "type": "object",
@@ -15378,7 +15539,7 @@
         "type": "object",
         "properties": {
           "options": {
-            "description": "select, multiSelect, status",
+            "description": "select, multiSelect, status: all of them, in order. Another name for an option's id renames it, in rows and filters too; without an id, the name says which option it is.",
             "type": "array",
             "items": {
               "type": "object",
@@ -15397,6 +15558,13 @@
                 },
                 "group": {
                   "$ref": "#/components/schemas/StatusGroup"
+                },
+                "formerNames": {
+                  "description": "Names it had before, kept by Lydie: a list without them does not remove them.",
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FormerNameInput"
+                  }
                 }
               },
               "required": ["name"]
@@ -16082,6 +16250,13 @@
           },
           "group": {
             "$ref": "#/components/schemas/StatusGroup"
+          },
+          "formerNames": {
+            "description": "Names it had before, kept by Lydie: a list without them does not remove them.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FormerName"
+            }
           }
         },
         "required": ["id", "name", "color"],
@@ -16104,6 +16279,13 @@
           },
           "group": {
             "$ref": "#/components/schemas/StatusGroup"
+          },
+          "formerNames": {
+            "description": "Names it had before, kept by Lydie: a list without them does not remove them.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FormerNameInput"
+            }
           }
         },
         "required": ["id", "name"]

@@ -4,10 +4,11 @@ import {
   isStoredType,
   LydieError,
   PropertyConfig,
+  renameOptionsInView,
   ViewConfig,
   viewTypeOf,
 } from "@lydie/contract";
-import type { InverseStep, SchemaRewrite } from "@lydie/contract";
+import type { DatabaseProperty, InverseStep, SchemaRewrite } from "@lydie/contract";
 
 import { automationMarkOf } from "./database/automations.ts";
 import { touchesOf } from "./history.ts";
@@ -26,6 +27,7 @@ import {
   plain,
   rowsOf,
   WHOLE,
+  withoutFormerNames,
 } from "./places.ts";
 import type { Marked, Notes, Table, Written } from "./places.ts";
 import type { DbRead, DbTx, HistoryRow } from "./ports.ts";
@@ -70,7 +72,7 @@ function read<T extends object>(kind: Kind, row: T | null | undefined): Input | 
   return {
     ...(row as Input),
     ...(kind === "view" ? { type: viewTypeOf(type) } : {}),
-    config: settings(SCHEMAS[kind], config),
+    config: withoutFormerNames(settings(SCHEMAS[kind], config)),
   };
 }
 
@@ -319,6 +321,59 @@ async function checkColumns(tx: DbRead, { left }: InverseStep) {
   }
 }
 
+// Names options lose when a step puts their property back as it was. Redoing a change that left options out,
+// those are not counted: the change itself took them from the rows that had them.
+async function namesLost(tx: DbRead, { op, input }: InverseStep, redoes: boolean) {
+  type Back = { id: string; config?: PropertyConfig };
+  const { definition, ...one } = input as Back & { definition?: { properties: Back[] } };
+  const back =
+    op === "database.updateProperty"
+      ? [one]
+      : op === "database.setDefinition"
+        ? (definition?.properties ?? [])
+        : [];
+  const lost: { property: DatabaseProperty; names: Set<string> }[] = [];
+  for (const { id, config } of back) {
+    const property = config?.options && (await tx.databases?.property(id));
+    if (!property || property.deletedAt) continue;
+    const kept = new Set(config.options!.map((o) => o.name));
+    const ids = new Set(config.options!.map((o) => o.id));
+    const gone = (property.config.options ?? []).filter(
+      (o) => !kept.has(o.name) && (!redoes || ids.has(o.id)),
+    );
+    if (gone.length > 0) lost.push({ property, names: new Set(gone.map((o) => o.name)) });
+  }
+  return lost;
+}
+
+// Refuses to take an option, or the name it got, away from what someone else gave it to since. `later`: the
+// steps still to come, which put their own rows and views back.
+async function checkOptions(tx: DbRead, step: InverseStep, later: Steps, redoes: boolean) {
+  const store = tx.databases;
+  if (!store) return;
+  for (const { property: p, names } of await namesLost(tx, step, redoes)) {
+    const rows = new Set<string>();
+    const views = new Set<string>();
+    for (const { op, input } of later) {
+      const { id, updates } = input as { id?: string; updates?: { rowId: string }[] };
+      if (op === "database.setValues") for (const { rowId } of updates ?? []) rows.add(rowId);
+      if (op === "database.updateView") views.add(id!);
+      if (op === "doc.delete") rows.add(id!);
+    }
+    for (const row of await tx.docs.children(p.workspaceId, p.databaseId))
+      if (
+        !rows.has(row.id) &&
+        [own(row.properties, p.key)].flat().some((v) => names.has(String(v)))
+      )
+        throw newer("cells ");
+    if (step.op === "database.setDefinition") continue;
+    const other = new Map([...names].map((name) => [name, ""]));
+    for (const view of await store.views(p.databaseId))
+      if (!views.has(view.id) && renameOptionsInView(view.config, p.id, other) !== view.config)
+        throw newer("views ");
+  }
+}
+
 // Refuses the step of an undo that would take away, or bring back, what someone else wrote to since.
 // Right before it runs: what is inside a page by then is what goes with it.
 export async function checkTaken(
@@ -330,8 +385,10 @@ export async function checkTaken(
   later: readonly { inverse: Steps }[] = [],
   // The journal entry `step` undoes; known for one made since the app started.
   since: string | undefined = madeIn.get(step),
+  redoes = false,
 ): Promise<void> {
   await checkColumns(tx, step);
+  await checkOptions(tx, step, steps.slice(steps.indexOf(step) + 1), redoes);
   if (!(step.op in TAKEN)) return;
   const left = recorded(steps).find((known) => known.step === step);
   if (!left) return;

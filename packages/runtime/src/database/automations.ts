@@ -18,6 +18,7 @@ import {
   MAX_AUTOMATIONS,
   operatorsFor,
   ownValue,
+  withOptionNames,
 } from "@lydie/contract";
 import type {
   Automation,
@@ -117,7 +118,7 @@ function resolveValue(
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     const check = checkValue(target, value);
     if (!check.ok) fail(`${target.name}: ${check.message}`);
-    return check.value;
+    return withOptionNames(target, check.value);
   }
   if ("now" in value || "today" in value) {
     if (target.type !== "date") fail(`${target.name}: only a date can be set to a day`);
@@ -228,6 +229,10 @@ function resolveTrigger(
     fail(`${p.name} (${p.type}) is computed: it does not change by itself`);
   if (trigger.to && !operatorsFor(p.type).includes(trigger.to.op)) {
     fail(`${p.name}: "${trigger.to.op}" does not apply to a ${p.type}`);
+  }
+  if (trigger.to?.value !== undefined) {
+    const to = { ...trigger.to, value: withOptionNames(p, trigger.to.value) };
+    return { ...trigger, propertyId: p.id, to };
   }
   return { ...trigger, propertyId: p.id };
 }

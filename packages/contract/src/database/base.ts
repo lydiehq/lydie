@@ -44,6 +44,7 @@ import {
   MAX_AUTOMATIONS,
   PageLayouts as PageLayoutsSchema,
   PROPERTY_TYPES,
+  SelectOption as SelectOptionSchema,
   ViewConfig as ViewConfigSchema,
 } from "./entities.ts";
 import { parseRefString, printExpression, refString } from "./expression.ts";
@@ -216,6 +217,18 @@ export function toBaseObject(def: BaseDefinition, options: ToBaseOptions = {}): 
   });
   out.lydie = lydie;
   return out;
+}
+
+// Former names a hand edit broke are none, rather than failing the whole file.
+function readFormerNames(config: PropertyConfig): PropertyConfig {
+  if (!Array.isArray(config.options)) return config;
+  const options = config.options.map((option) => {
+    if (!isObj(option) || option.formerNames === undefined) return option;
+    const { formerNames, ...rest } = option;
+    const parsed = SelectOptionSchema.shape.formerNames.safeParse(formerNames);
+    return parsed.success && parsed.data?.length ? option : rest;
+  });
+  return { ...config, options };
 }
 
 // `lydie.source` as written by `toBase`; anything else (a hand edit gone wrong) disconnects
@@ -398,7 +411,7 @@ export function fromBaseObject(base: Obj, options: FromBaseOptions): FromBaseRes
       name: ref.ns === "file" ? (ownValue(FILE_NAMES, ref.name) ?? ref.name) : ref.name,
       type,
       key: ref.ns === "file" ? keyForFileRef(ref.name) : ref.name,
-      config: clone(config) as PropertyConfig,
+      config: readFormerNames(clone(config) as PropertyConfig),
     });
   }
 

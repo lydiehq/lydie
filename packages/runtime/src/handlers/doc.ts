@@ -4,6 +4,7 @@ import type {
   Document,
   DocumentVersion,
   Operations,
+  OutputOf,
   Properties,
   Warning,
 } from "@lydie/contract";
@@ -22,7 +23,7 @@ import type { Handlers, MutationContext, Prepares } from "../runtime.ts";
 import { sharedEnds } from "../shared-ends.ts";
 import { applyEdits, bodyVersion } from "../text.ts";
 import type { Extracted, ExtractedLink } from "../text.ts";
-import { syncRowRelations } from "./database.ts";
+import { nameRowOptions, syncRowRelations } from "./database.ts";
 import { openThreads } from "./thread.ts";
 
 export async function requireDoc(tx: DbRead, id: string): Promise<Document> {
@@ -432,13 +433,15 @@ export const docHandlers: Handlers<Operations> = {
     }
     if (input.parentId) await requireParent(ctx.tx, input.workspaceId, input.parentId);
     const { sortKey } = await placePage(ctx, input.workspaceId, input.parentId, input);
+    const properties = await nameRowOptions(ctx, input.parentId, input.properties);
+    if (properties !== input.properties) ctx.pin({ properties });
     const doc: Document = {
       id,
       workspaceId: input.workspaceId,
       parentId: input.parentId,
       title: input.title,
       sortKey,
-      properties: input.properties,
+      properties,
       createdAt: ctx.now,
       updatedAt: ctx.now,
       deletedAt: null,
@@ -631,7 +634,9 @@ export const docHandlers: Handlers<Operations> = {
 
   async "doc.setProperties"(ctx, input) {
     const doc = await requireLive(ctx.tx, input.id);
-    const properties: Properties = { ...doc.properties, ...input.set };
+    const set = await nameRowOptions(ctx, doc.parentId, input.set);
+    if (set !== input.set) ctx.pin({ set });
+    const properties: Properties = { ...doc.properties, ...set };
     for (const key of input.unset) delete properties[key];
     const changed = [...new Set([...Object.keys(input.set), ...input.unset])].filter(
       (key) =>
@@ -655,15 +660,20 @@ export const docHandlers: Handlers<Operations> = {
     // A row's two-way relation values also change the other end, and are restored exactly by the
     // inverses that records.
     const covered = await syncRowRelations(ctx, doc, { ...doc, ...patch });
-    const set: Properties = {};
+    const before: Properties = {};
     const unset: string[] = [];
     for (const key of changed) {
       if (covered.has(key)) continue;
-      if (Object.hasOwn(doc.properties, key)) set[key] = ownValue(doc.properties, key)!;
+      if (Object.hasOwn(doc.properties, key)) before[key] = ownValue(doc.properties, key)!;
       else unset.push(key);
     }
-    if (Object.keys(set).length > 0 || unset.length > 0) {
-      ctx.inverse("doc.setProperties", { id: doc.id, set, unset, ...withTargets(unlinked) });
+    if (Object.keys(before).length > 0 || unset.length > 0) {
+      ctx.inverse("doc.setProperties", {
+        id: doc.id,
+        set: before,
+        unset,
+        ...withTargets(unlinked),
+      });
     }
     return { ...doc, ...patch };
   },
@@ -749,27 +759,30 @@ export const docHandlers: Handlers<Operations> = {
     }
     const set = input.properties ?? {};
     const unset = input.unset ?? [];
+    let added: Pick<OutputOf<Operations["database.writeRows"]>, "addedOptions"> = {};
     if (Object.keys(set).length > 0 || unset.length > 0) {
       // A row's values are checked against its database, as write_database_rows does.
       const database = doc.parentId ? await ctx.tx.databases?.get(doc.parentId) : null;
       if (database && !database.deletedAt) {
-        await ctx.exec("database.writeRows", {
+        const { addedOptions } = (await ctx.exec("database.writeRows", {
           databaseId: database.id,
           rows: [{ id: doc.id, values: set, unset }],
-        });
+        })) as OutputOf<Operations["database.writeRows"]>;
+        if (addedOptions) added = { addedOptions };
         doc = await requireLive(ctx.tx, doc.id);
       } else {
         doc = (await ctx.exec("doc.setProperties", { id: doc.id, set, unset })) as Document;
       }
     }
     if (input.markdown === undefined && input.edits === undefined) {
-      return { document: doc, version: null, warnings: [] };
+      return { document: doc, version: null, warnings: [], ...added };
     }
-    return (await ctx.exec("doc.updateBody", {
+    const written = (await ctx.exec("doc.updateBody", {
       id: doc.id,
       ...(input.markdown !== undefined ? { markdown: input.markdown } : { edits: input.edits }),
       ...(input.expectedVersion !== undefined ? { expectedVersion: input.expectedVersion } : {}),
     })) as { document: Document; version: string; warnings: Warning[] };
+    return { ...written, ...added };
   },
 
   // The version operations read the `Versions` port in their prepare step (`docPrepares`),

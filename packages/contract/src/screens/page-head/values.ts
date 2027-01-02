@@ -15,7 +15,7 @@ import {
   withSearch,
 } from "../../collection/index.ts";
 import type { ViewParams } from "../../collection/index.ts";
-import { STATUS_GROUPS, statusGroupOf } from "../../database/index.ts";
+import { optionKey, STATUS_GROUPS, statusGroupOf } from "../../database/index.ts";
 import type { Color, DatabaseDefinition, DatabaseProperty, ViewRow } from "../../database/index.ts";
 import type { Document, PropertyValue } from "../../entities.ts";
 import type { Asking } from "../collection/query.ts";
@@ -132,7 +132,7 @@ export function optionChoices(
           : {}),
       };
     }),
-    create: name && !options.some((o) => o.name.toLowerCase() === query) ? name : null,
+    create: name && !options.some((o) => optionKey(o.name) === optionKey(name)) ? name : null,
   };
 }
 

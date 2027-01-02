@@ -7,6 +7,7 @@ import {
   todayIso,
 } from "../../collection/index.ts";
 import type { TemplateRef } from "../../collection/index.ts";
+import { findOption } from "../../database/index.ts";
 import type {
   DatabaseDefinition,
   DatabaseProperty,
@@ -141,10 +142,17 @@ export async function moveRow(
 
 export async function setValue(
   writer: Pick<Writer, "execute">,
-  property: Pick<DatabaseProperty, "id" | "databaseId">,
+  property: Pick<DatabaseProperty, "id" | "databaseId"> & Partial<Pick<DatabaseProperty, "config">>,
   rowId: string,
   value: PropertyValue,
+  // The option someone asked to create for it. The value makes it, unless one was called that before.
+  created?: string,
 ): Promise<void> {
+  if (created && findOption(property.config?.options ?? [], created))
+    await writer.execute("database.addOption", {
+      propertyId: property.id,
+      option: { name: created },
+    });
   await writer.execute("database.setValues", {
     databaseId: property.databaseId,
     rowIds: [rowId],
