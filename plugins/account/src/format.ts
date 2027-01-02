@@ -1,3 +1,4 @@
+import { cutText } from "@lydie/plugin-api";
 import type { RejectedChange } from "@lydie/plugin-api";
 import type { AuthProvider, HostedApiError } from "@lydie/plugin-api/hosted";
 
@@ -123,25 +124,34 @@ export function providerNames(methods: readonly string[]): string | null {
   return names.length > 0 ? names.join(" and ") : null;
 }
 
-const VERBS: Record<string, string> = {
-  "doc.create": "create a page",
-  "doc.rename": "rename a page",
-  "doc.move": "move a page",
-  "doc.delete": "delete a page",
-  "doc.restore": "restore a page",
-  "doc.purge": "delete a page permanently",
-  "doc.updateBody": "save a page",
-  "doc.setProperties": "change a page's properties",
+const ATTEMPTS: Record<string, (page: string) => string> = {
+  "doc.create": (page) => `create ${page}`,
+  "doc.rename": (page) => `rename ${page}`,
+  "doc.move": (page) => `move ${page}`,
+  "doc.delete": (page) => `delete ${page}`,
+  "doc.restore": (page) => `restore ${page}`,
+  "doc.purge": (page) => `delete ${page} permanently`,
+  "doc.updateBody": (page) => `save ${page}`,
+  "doc.setProperties": (page) => `change the properties of ${page}`,
 };
 
-// "Your rename of a page could not be saved: no edit access".
+function pageOf({ pageTitle }: RejectedChange): string {
+  if (pageTitle === undefined) return "a page";
+  if (pageTitle === null) return "a page that no longer exists";
+  const title = pageTitle.trim() || "Untitled";
+  return `“${title.length > 60 ? `${cutText(title, 59)}…` : title}”`;
+}
+
+// "Could not rename “Plan”: you no longer have access".
 export function describeRejected(change: RejectedChange): string {
   // A file's says it all, with the file's name.
   if (change.operation === "attachment.upload") return change.reason.message;
-  const verb = VERBS[change.operation] ?? change.operation;
+  const attempt =
+    ATTEMPTS[change.operation]?.(pageOf(change)) ??
+    (change.pageTitle ? `save a change to ${pageOf(change)}` : "save a change");
   const reason =
     change.reason.code === "forbidden" ? "you no longer have access" : change.reason.message;
-  return `Could not ${verb}: ${reason}`;
+  return `Could not ${attempt}: ${reason}`;
 }
 
 // Deleting the account, in plain words. The server names the workspaces in a conflict.

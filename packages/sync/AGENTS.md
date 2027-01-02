@@ -144,7 +144,8 @@ createUploader({ api, oplog, batchSize? (≤500), batchBytes? (MAX_BATCH_BYTES, 
   .{ send(entries), drain() }; settle(entries, results), bySize(entries, maxBytes)
 OplogPort { list({ limit? }), remove(ids), isEmpty?() }   // isEmpty: the connector's check
   // between CRUD batches without reading an entry (falls back to list({ limit: 1 }))
-RejectedChange { operationId, operation, input, workspaceId, createdAt, reason, rejectedAt }
+RejectedChange { operationId, operation, input, workspaceId, createdAt, reason, rejectedAt,
+  pageTitle? /* before the change; null: the page is gone */ }
 
 // Collab
 createCollab({ api | token, persistence, url?, user?, reconnect?, compactEvery?, flushMs? (500),

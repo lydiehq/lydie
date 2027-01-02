@@ -254,6 +254,8 @@ export type RejectedChange = {
   operation: string;
   reason: { code: string; message: string };
   rejectedAt: string;
+  // Of the page it was about, before the change. Null: that page no longer exists. Absent: not known.
+  pageTitle?: string | null | undefined;
 };
 
 export type BackendStatus = {

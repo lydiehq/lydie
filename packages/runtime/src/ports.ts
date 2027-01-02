@@ -344,7 +344,8 @@ export type ActivityWrite = {
 
 // The upload queue: applied operations waiting for the sync peer.
 export type OperationLog = {
-  append(entry: AppliedOperation): Promise<void>;
+  // `title`: of the page it changed, before the change. For this device only, never sent.
+  append(entry: AppliedOperation, title: string | null): Promise<void>;
 };
 
 export type DatabasePatch = Partial<

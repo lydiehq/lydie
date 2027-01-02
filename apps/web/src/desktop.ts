@@ -102,6 +102,7 @@ function toDetails(wire: SyncWire): SyncDetails {
       operation: r.operation,
       reason: r.reason,
       rejectedAt: r.rejectedAt,
+      pageTitle: r.pageTitle,
     })),
     lastSyncedAt: wire.lastSyncedAt,
     error: wire.error,

@@ -136,6 +136,9 @@ export type Store = {
     // Whether the queue is empty, without reading an entry (the sync connector asks between
     // batches).
     isEmpty(): Promise<boolean>;
+    // By entry, the title of the page it changed: as it was then, else as it is now. Null for a page
+    // that is not there any more, or an entry about several.
+    titles(ids: readonly string[]): Promise<ReadonlyMap<string, string | null>>;
   };
 
   // Small values kept with the database, such as which extractor indexed its bodies. Local to
@@ -566,6 +569,15 @@ export async function createStore(
       },
       async isEmpty() {
         return (await db.getOptional("SELECT 1 FROM operation_log LIMIT 1")) === null;
+      },
+      async titles(ids) {
+        const rows = await db.getAll<{ id: string; title: string | null }>(
+          `SELECT l.id, coalesce(l.title, d.title) AS title
+           FROM operation_log l LEFT JOIN documents d ON d.id = json_extract(l.input, '$.id')
+           WHERE l.id IN (SELECT value FROM json_each(?))`,
+          [JSON.stringify(ids)],
+        );
+        return new Map(rows.map((row) => [row.id, row.title]));
       },
     },
 

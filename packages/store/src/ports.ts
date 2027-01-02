@@ -1185,12 +1185,12 @@ const pair = <T>(value: T): [T, T] => [value, value];
 
 function operationLog(tx: LockContext, enabled: boolean): OperationLog {
   return {
-    async append(entry) {
+    async append(entry, title) {
       // Without a sync peer nothing would ever take entries off the queue (LYD-169).
       if (!enabled) return;
       await tx.execute(
-        `INSERT INTO operation_log (id, operation, input, actor, session_id, workspace_id, created_at, version)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO operation_log (id, operation, input, actor, session_id, workspace_id, created_at, version, title)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           entry.id,
           entry.operation,
@@ -1200,6 +1200,7 @@ function operationLog(tx: LockContext, enabled: boolean): OperationLog {
           entry.workspaceId,
           entry.createdAt,
           entry.version,
+          title,
         ],
       );
     },

@@ -24,6 +24,9 @@ export type RejectedChange = {
   createdAt: string;
   reason: ErrorBody;
   rejectedAt: string;
+  // Of the page it was about, before the change. Null: that page no longer exists. Absent: not
+  // known, or not about one page.
+  pageTitle?: string | null | undefined;
 };
 
 export type UploadWarning = {
