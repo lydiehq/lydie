@@ -65,6 +65,15 @@ export const ALLOWED_INTERNAL: Record<string, readonly string[]> = {
     "@lydie/plume",
     "@lydie/plume-yjs",
   ],
+  // A cloud workspace as a folder on this computer.
+  "@lydie/live-folder": [
+    "@lydie/contract",
+    "@lydie/runtime",
+    "@lydie/store",
+    "@lydie/markdown",
+    "@lydie/bridge-fs",
+    "@lydie/sync",
+  ],
   "@lydie/sdk": ["@lydie/contract"],
   // The core of a native app. The editor is for its tests only (TESTS_ONLY).
   "@lydie/host": [
