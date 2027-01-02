@@ -69,8 +69,20 @@ const row = (i: number): ViewRow => ({
   computed: {},
 });
 
+// A test that ran out of time goes on by itself, and an `act` of its that is still open takes in what the next test
+// renders. So the next one waits for that step, and the old one ends after it.
+let run = {};
+let step: Promise<void> = Promise.resolve();
+const acting = async (work: () => Promise<void>) => {
+  const mine = run;
+  // What `act` gives has only a `then`, which it wants called at once.
+  step = new Promise((done, failed) => act(work).then(done, failed));
+  await step;
+  if (run !== mine) throw new Error("The test this belongs to is over");
+};
+
 const frames = () =>
-  act(async () => {
+  acting(async () => {
     for (let i = 0; i < 4; i++) await new Promise((done) => requestAnimationFrame(done));
   });
 
@@ -143,7 +155,7 @@ function collection(initial: number, inClosed?: number) {
       closed = nextClosed;
       const shown = [...windows.values()].filter((w) => w.listeners.size > 0);
       const left = [...windows.values()].filter((w) => w.listeners.size === 0);
-      await act(async () => {
+      await acting(async () => {
         for (const w of shown) w.answer();
         await new Promise((done) => setTimeout(done, 40));
         for (const w of left) w.answer();
@@ -199,7 +211,11 @@ function page(
 const show = (backend: Backend, View: ComponentType, shown = view, store?: Store) =>
   render(page(backend, View, shown, store));
 
-afterEach(cleanup);
+afterEach(async () => {
+  run = {};
+  await step.catch(() => {});
+  cleanup();
+});
 
 // Table: header and "New" beside the rows. List: a line of 34 or more px each, and "New".
 const shownTotal = {
@@ -217,7 +233,7 @@ for (const [name, View] of [
   test(`the ${name} follows 1,200 pages streaming in, and leaving again`, async () => {
     const { backend, resize } = collection(3);
     show(backend, () => <View />);
-    await act(async () => {});
+    await acting(async () => {});
     const start = shownTotal[name]();
     for (const total of [600, 1200, 150, 3, 0, 120, 1200]) await resize(total);
     const full = shownTotal[name]();
@@ -225,7 +241,8 @@ for (const [name, View] of [
     expect(screen.getByText("Page 0")).toBeTruthy();
     await resize(3);
     expect(shownTotal[name]()).toBe(start);
-  });
+    // Waits for some fifty frames and timers, each of them late where every package's tests run at once.
+  }, 20_000);
 }
 
 test("a list scrolled far down survives its pages leaving and coming back", async () => {

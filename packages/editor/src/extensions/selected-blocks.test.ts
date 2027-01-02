@@ -798,16 +798,15 @@ test("a caret is found again after several changes that come at once", () => {
 });
 
 // y-prosemirror writes lines that change places by the words that differ, each in the line that was there.
-test("a caret goes with its line when lines change places, whatever they have in common", () => {
-  const LINES: Record<string, string[]> = {
-    "the same end": ["First item", "Second item"],
-    "the same start": ["Item one", "Item two"],
-    "all but one word the same": ["Buy red apples today", "Buy green apples today"],
-    "one is the end of the other": ["one two", "two"],
-    "one is the start of the other": ["one", "one two"],
-    "three, turned round": ["First item", "Second item", "Third item"],
-    "three, the last one first": ["Buy red apples", "Buy ripe apples", "Buy apples"],
-  };
+test.each([
+  ["the same end", ["First item", "Second item"]],
+  ["the same start", ["Item one", "Item two"]],
+  ["all but one word the same", ["Buy red apples today", "Buy green apples today"]],
+  ["one is the end of the other", ["one two", "two"]],
+  ["one is the start of the other", ["one", "one two"]],
+  ["three, turned round", ["First item", "Second item", "Third item"]],
+  ["three, the last one first", ["Buy red apples", "Buy ripe apples", "Buy apples"]],
+])("a caret goes with its line when lines change places: %s", (_, words) => {
   // What a line says, by as few letters as it takes.
   const say = (text: Y.XmlText, words: string) => {
     const old = text.toString();
@@ -820,29 +819,28 @@ test("a caret goes with its line when lines change places, whatever they have in
     text.insert(start, words.slice(start, words.length - end));
   };
   const lost: string[] = [];
-  for (const [name, words] of Object.entries(LINES))
-    for (const inList of [false, true])
-      for (const by of name.startsWith("three") ? [1, 2] : [1])
-        for (const [index, own] of words.entries())
-          for (let offset = 0; offset <= own.length; offset++) {
-            const { page, putCaret, caretNow } = shared(
-              line("top"),
-              ...(inList
-                ? [element("bulletList", ...words.map((each) => element("listItem", line(each))))]
-                : lines(...words)),
-              line("end"),
-            );
-            putCaret(1 + index, offset);
-            page.doc!.transact(() => {
-              words.forEach((_, place) => {
-                const holder = inList ? at(page, 1, place, 0) : at(page, 1 + place);
-                say(holder.get(0) as unknown as Y.XmlText, words[(place + by) % words.length]!);
-              });
+  for (const inList of [false, true])
+    for (const by of words.length > 2 ? [1, 2] : [1])
+      for (const [index, own] of words.entries())
+        for (let offset = 0; offset <= own.length; offset++) {
+          const { page, putCaret, caretNow } = shared(
+            line("top"),
+            ...(inList
+              ? [element("bulletList", ...words.map((each) => element("listItem", line(each))))]
+              : lines(...words)),
+            line("end"),
+          );
+          putCaret(1 + index, offset);
+          page.doc!.transact(() => {
+            words.forEach((_, place) => {
+              const holder = inList ? at(page, 1, place, 0) : at(page, 1 + place);
+              say(holder.get(0) as unknown as Y.XmlText, words[(place + by) % words.length]!);
             });
-            const place = (index - by + words.length) % words.length;
-            const want = `${own}|${offset}, ${1 + place}`;
-            const is = caretNow();
-            if (is !== want) lost.push(`${name}, ${inList ? "list" : "page"}: ${is}, not ${want}`);
-          }
+          });
+          const place = (index - by + words.length) % words.length;
+          const want = `${own}|${offset}, ${1 + place}`;
+          const is = caretNow();
+          if (is !== want) lost.push(`${inList ? "list" : "page"}: ${is}, not ${want}`);
+        }
   expect(lost).toEqual([]);
 });

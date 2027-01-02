@@ -96,7 +96,8 @@ test("choosing a collection sends the type there and takes it from the other, in
       update("cooking", [{ type: "recipe" }]),
     ]),
   );
-});
+  // Opens the first menu of the file: 5.5 s where every package's tests run at once.
+}, 20_000);
 
 test("choosing the inbox leaves no collection taking the type", async () => {
   const { calls } = show({ reading: [{ type: "recipe" }], cooking: [{ type: "recipe" }] });
