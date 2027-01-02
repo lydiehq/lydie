@@ -100,7 +100,9 @@ export function SyncDetailsBody({ details }: { details: SyncDetails }) {
       )}
       {details.retryAt && (
         <p className="text-xs text-gray-500">
-          Trying again {formatRelativeTime(details.retryAt, { now })}.
+          Trying again{" "}
+          {Date.parse(details.retryAt) > now ? formatRelativeTime(details.retryAt, { now }) : "now"}
+          .
         </p>
       )}
       <RejectedList
