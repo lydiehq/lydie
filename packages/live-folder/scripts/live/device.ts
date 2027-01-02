@@ -25,6 +25,9 @@ export type DeviceState = {
   pending: number;
   settled: boolean;
   rejected: number;
+  error: string | null;
+  // Requests without an answer yet, with how long they have taken.
+  asking: string[];
 };
 export type ToDevice =
   { type: "online" } | { type: "offline" } | { type: "state" } | { type: "stop" };
@@ -55,6 +58,13 @@ const saveSecrets = () => {
   chmodSync(secretsPath, 0o600);
 };
 let isOnline = true;
+const asking = new Map<symbol, { url: string; from: number }>();
+async function ask(input: string, init?: RequestInit): Promise<Response> {
+  if (!isOnline) throw new TypeError("This device is offline");
+  const key = Symbol(input);
+  asking.set(key, { url: input, from: performance.now() });
+  return fetch(input, init).finally(() => asking.delete(key));
+}
 const session = createSession({
   baseUrl: config.api,
   version: LYDIE_VERSION,
@@ -64,8 +74,7 @@ const session = createSession({
     set: async (key, value) => (secrets.set(key, value), saveSecrets()),
     delete: async (key) => (secrets.delete(key), saveSecrets()),
   },
-  fetch: (input, init) =>
-    isOnline ? fetch(input, init) : Promise.reject(new TypeError("This device is offline")),
+  fetch: ask,
 });
 if ((await session.load()).status !== "signed-in") {
   await session.signIn({ email: config.email, password: PASSWORD });
@@ -144,6 +153,10 @@ process.on("message", (message: ToDevice) => {
         pending: status.pendingOperations,
         settled: peer.settled,
         rejected: status.rejected,
+        error: status.error,
+        asking: [...asking.values()].map(
+          ({ url, from: since }) => `${url} ${Math.round(performance.now() - since)} ms`,
+        ),
       });
     } else {
       await peer.stop();

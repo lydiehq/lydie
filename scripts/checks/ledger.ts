@@ -178,6 +178,7 @@ export const NOT_IN_CI: Readonly<Record<string, string>> = {
   "apps/web/e2e/apple.e2e.ts": "needs a hosted server with a stand-in for Apple",
   "packages/host/test/hosted.live.ts": "needs a hosted server",
   "packages/host/test/hosted-body.live.ts": "needs a hosted server",
+  "packages/live-folder/test/live/folder.live.ts": "needs a hosted server",
   "packages/sync/test/sync.live.ts": "needs a hosted server",
 };
 
