@@ -7,6 +7,8 @@ import {
   contentTypeOfFile,
   convertValue,
   describeSkippedFiles,
+  findOption,
+  optionKey,
   STATUS_GROUPS,
   statusGroupOf,
 } from "@lydie/contract";
@@ -381,6 +383,7 @@ function PickList({
 }
 
 function OptionsEditor({ property, value, initialText, onChange, onClose }: PropertyEditorProps) {
+  const ops = useOps();
   const multi = property.type === "multiSelect";
   const selected = useMemo(
     () =>
@@ -409,7 +412,7 @@ function OptionsEditor({ property, value, initialText, onChange, onClose }: Prop
     root.current?.querySelector<HTMLElement>("[role=combobox]")?.focus();
     setEditingId(null);
   };
-  const exact = options.some((o) => o.name.toLowerCase() === q);
+  const exact = options.some((o) => optionKey(o.name) === optionKey(query));
   const items: ListItem[] = ordered.map((o) => ({
     id: o.id,
     text: o.name,
@@ -443,16 +446,27 @@ function OptionsEditor({ property, value, initialText, onChange, onClose }: Prop
       ),
     });
   }
+  // Setting a value with a new name makes the option, except for a name one had before: that means that
+  // one still, and who asks for a new option gets one.
+  const create = async (name: string, next: PropertyValue) => {
+    if (property.databaseId && findOption(optionsOf(property), name))
+      await ops.database
+        .addOption({ propertyId: property.id, option: { name } })
+        .catch(() => undefined);
+    onChange(next);
+  };
   const pick = (item: ListItem) => {
     const name = item.text;
+    const change = (next: PropertyValue) =>
+      item.id === "create" ? void create(name, next) : onChange(next);
     if (multi) {
       const next = selected.includes(name)
         ? selected.filter((n) => n !== name)
         : [...selected, name];
-      onChange(next.length > 0 ? next : null);
+      change(next.length > 0 ? next : null);
       setQuery("");
     } else {
-      onChange(selected[0] === name ? null : name);
+      change(selected[0] === name ? null : name);
       onClose("commit");
     }
   };

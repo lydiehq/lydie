@@ -168,6 +168,22 @@ describe("option editors", () => {
     expect(onChange).toHaveBeenLastCalledWith("Blocked");
   });
 
+  test("creating an option called as another was before makes a new one", async () => {
+    const [todo, done] = select.config.options!;
+    const formerNames = [{ name: "Waiting", until: "2026-03-01T10:00:00.000Z" }];
+    const config = { options: [{ ...todo!, formerNames }, done!] };
+    const { getByRole, onChange } = setup({ ...select, config }, null);
+    fireEvent.change(getByRole("combobox"), { target: { value: "Waiting" } });
+    fireEvent.click(getByRole("option", { name: /Create/ }));
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith("Waiting"));
+    expect(executed).toEqual([
+      {
+        id: "database.addOption",
+        input: { propertyId: select.id, option: { name: "Waiting" } },
+      },
+    ]);
+  });
+
   test("select: an option's name, colour and deletion are operations", () => {
     const { getByLabelText, getByRole, onClose } = setup(select, "Todo");
     const optionId = "01JO0000000000000000000002";
