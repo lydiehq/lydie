@@ -587,6 +587,9 @@ export type RestoredVersion = {
 };
 
 export type Events = {
+  // The last thing in the transaction: what it writes commits with the change, or not at all.
+  // `publish` gets the same array.
+  committing?(tx: DbTx, events: readonly LydieEvent[]): Promise<void>;
   // Called after the transaction commits.
   publish(events: readonly LydieEvent[]): void | Promise<void>;
 };

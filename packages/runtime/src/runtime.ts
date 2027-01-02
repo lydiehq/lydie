@@ -811,6 +811,7 @@ export function createRuntime<R extends Registry = Operations>(
           "A step that makes or restores something cannot be undone by name",
         );
       await writeActivity(f.tx, f.drafts, () => ids.uuid());
+      if (f.events.length > 0) await config.events?.committing?.(tx, f.events);
       return value;
     });
     const done = frame!;

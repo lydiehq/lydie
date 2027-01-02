@@ -10,8 +10,8 @@ import type {
 } from "@lydie/contract";
 import { uuidFloor } from "@lydie/contract";
 import type { ViewParams } from "@lydie/contract/collection";
-import type { Db, Search, VersionStore } from "@lydie/runtime";
-import type { CommonPowerSyncDatabase } from "@powersync/common";
+import type { Db, DbTx, Search, VersionStore } from "@lydie/runtime";
+import type { CommonPowerSyncDatabase, LockContext } from "@powersync/common";
 
 import type { KeptViews } from "./arranged.ts";
 import { createChanges } from "./changes.ts";
@@ -20,7 +20,7 @@ import { createViews } from "./live-view.ts";
 import type { LiveView } from "./live-view.ts";
 import { migrate } from "./migrations.ts";
 import { indexPlainText } from "./plain-text.ts";
-import { createDbPort, createSearchPort } from "./ports.ts";
+import { createDbPort, createSearchPort, sqlOf } from "./ports.ts";
 import { queries } from "./queries.ts";
 import type { StoreQuery, TreeOptions } from "./queries.ts";
 import { toAppliedOperation } from "./rows.ts";
@@ -120,10 +120,12 @@ export type Store = {
   fileIndex: {
     list(workspaceId: string): Promise<FileIndexEntry[]>;
     // Many entries in one transaction (an index of a whole folder).
-    putMany(entries: readonly FileIndexEntry[]): Promise<void>;
+    // A function is called inside the transaction, so it sees what committed before.
+    putMany(entries: readonly FileIndexEntry[] | (() => readonly FileIndexEntry[])): Promise<void>;
     // Puts `mark` in place of what stands before the first ":" of these entries' hashes, and adds
     // those that are not there. Their texts are not written again.
-    markMany(entries: readonly FileIndexEntry[], mark: string): Promise<void>;
+    // With `within`, in that transaction.
+    markMany(entries: readonly FileIndexEntry[], mark: string, within?: DbTx): Promise<void>;
     remove(id: string): Promise<void>;
     removeMany(ids: readonly string[]): Promise<void>;
   };
@@ -489,9 +491,9 @@ export async function createStore(
         return rows.map(toFileIndexEntry);
       },
       async putMany(entries) {
-        if (entries.length === 0) return;
-        const rows = JSON.stringify(entries);
+        if (typeof entries !== "function" && entries.length === 0) return;
         await db.writeTransaction(async (tx) => {
+          const rows = JSON.stringify(typeof entries === "function" ? entries() : entries);
           await tx.execute(
             "DELETE FROM file_index WHERE id IN (SELECT value ->> 'id' FROM json_each(?))",
             [rows],
@@ -505,10 +507,10 @@ export async function createStore(
           );
         });
       },
-      async markMany(entries, mark) {
+      async markMany(entries, mark, within) {
         if (entries.length === 0) return;
         const rows = JSON.stringify(entries);
-        await db.writeTransaction(async (tx) => {
+        const write = async (tx: LockContext) => {
           await tx.execute(
             `UPDATE file_index SET hash = ? || substr(hash, instr(hash, ':'))
              WHERE id IN (SELECT value ->> 'id' FROM json_each(?))`,
@@ -522,7 +524,8 @@ export async function createStore(
              WHERE value ->> 'id' NOT IN (SELECT id FROM file_index)`,
             [rows],
           );
-        });
+        };
+        await (within ? write(sqlOf.get(within)!) : db.writeTransaction(write));
       },
       async remove(id) {
         await db.execute("DELETE FROM file_index WHERE id = ?", [id]);

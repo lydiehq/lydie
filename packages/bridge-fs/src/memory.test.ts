@@ -1477,8 +1477,12 @@ describe("external changes", () => {
       expect(await marked()).toEqual([]);
     });
 
-    test("a page the app ended on before it was marked is written by the next one", async () => {
-      const files = memoryVaultFiles({ "Note.md": "old\n" });
+    test("what the app ended on right after the commit is written by the next one", async () => {
+      const files = memoryVaultFiles({
+        "Note.md": "old\n",
+        "Moves.md": "m\n",
+        "Folder/A.md": "a\n",
+      });
       const options = { files, databasePath: join(tempDir("lydie-db-"), "workspace.sqlite") };
       const folder = join(tempDir(), "not-on-disk");
       const first = await openTestVault(folder, options);
@@ -1488,10 +1492,21 @@ describe("external changes", () => {
         title: "Made",
         markdown: "made\n",
       });
+      const { ops } = first.runtime;
+      const note = (await idOf(first, "Note"))!;
+      await ops.doc.rename({ id: note, title: "Renamed" });
+      await ops.doc.setProperties({ id: note, set: { a: 1 } });
+      const parentId = (await idOf(first, "Folder"))!;
+      await ops.doc.move({ id: (await idOf(first, "Moves"))!, parentId });
       handle.mockRestore();
       await first.close();
       await openTestVault(folder, options);
-      expect(await text(files, "Made.md")).toBe(`---\nid: ${id}\n---\nmade\n`);
+      expect(files.snapshot()).toEqual({
+        "Made.md": `---\nid: ${id}\n---\nmade\n`,
+        "Renamed.md": "---\na: 1\n---\nold\n",
+        "Folder/A.md": "a\n",
+        "Folder/Moves.md": "m\n",
+      });
     });
 
     test("the reason is said so that a person can act on it", () => {

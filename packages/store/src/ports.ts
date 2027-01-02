@@ -1232,6 +1232,9 @@ export type DbPortOptions = {
   kept?: KeptViews;
 };
 
+// The SQL transaction behind a `DbTx`, for what only the store knows of.
+export const sqlOf = new WeakMap<DbTx, LockContext>();
+
 export function createDbPort(db: CommonPowerSyncDatabase, options: DbPortOptions = {}): Db {
   const uploadQueue = options.uploadQueue ?? true;
   return {
@@ -1267,6 +1270,7 @@ export function createDbPort(db: CommonPowerSyncDatabase, options: DbPortOptions
             }
           },
         };
+        sqlOf.set(api, tx);
         return fn(api);
       });
       return written.catch((error: unknown) => {

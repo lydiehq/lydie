@@ -40,7 +40,7 @@ import {
   targetKey,
   uuid,
 } from "@lydie/runtime";
-import type { BlobEntry, DbRead, Extracted, LinkRow, Runtime } from "@lydie/runtime";
+import type { BlobEntry, DbRead, DbTx, Extracted, LinkRow, Runtime } from "@lydie/runtime";
 import type { DocWithBody, FileIndexEntry, Store } from "@lydie/store";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 
@@ -213,14 +213,7 @@ type Session = {
 
 // Operations whose files are written together (see handleEvents). `ids` has each operation's
 // documents, repeats included: one `pending` count each (`bases`: its databases, `pendingBases`).
-// `marked`: the file index says that they are ahead of the folder (`markAhead`).
-type WriteBatch = {
-  events: LydieEvent[];
-  ids: string[];
-  bases: string[];
-  marked: Promise<void>[];
-  done: Promise<void>;
-};
+type WriteBatch = { events: LydieEvent[]; ids: string[]; bases: string[]; done: Promise<void> };
 
 // A document and its body (null: none; undefined: not read).
 type Row = { document: Document; body?: DocumentBody | null };
@@ -349,6 +342,8 @@ export class Bridge {
   private readonly unwritten = new Map<string, string>();
   // The same for the write that is running: `unwritten` holds its documents until it is done.
   private failed: Map<string, string> | null = null;
+  // Operations between the end of their transaction and `handleEvents`, with their documents.
+  private readonly arriving = new Map<readonly LydieEvent[], string[]>();
   // Documents marked in the file index.
   private readonly marked = new Set<string>();
   private retry: { timer: ReturnType<typeof setTimeout> | null; after: number };
@@ -535,17 +530,20 @@ export class Bridge {
   private async persist(entries: Iterable<Entry>): Promise<void> {
     // One transaction, not one per file (a first open records every file).
     const all = [...entries];
-    const rows = all.map((e) => this.indexRow(e));
-    // As the rows say; an operation may come while they are written.
-    for (const { id } of all) {
-      if (this.isAhead(id)) this.marked.add(id);
-      else this.marked.delete(id);
-    }
-    await this.store.fileIndex.putMany(rows);
+    if (all.length === 0) return;
+    // In the transaction: an operation that commits before it has marked these (`committing`).
+    await this.store.fileIndex.putMany(() => {
+      for (const { id } of all) {
+        if (this.isAhead(id)) this.marked.add(id);
+        else this.marked.delete(id);
+      }
+      return all.map((e) => this.indexRow(e));
+    });
   }
 
   // Whether the database holds a change of this document that the write running now does not cover.
   private isAhead(id: string): boolean {
+    for (const ids of this.arriving.values()) if (ids.includes(id)) return true;
     const now = (this.pending.get(id) ?? 0) + (this.unwritten.has(id) ? 1 : 0);
     return (
       now > (this.writing?.get(id) ?? 0) ||
@@ -568,15 +566,16 @@ export class Bridge {
 
   // An operation changed these and their files wait their turn, behind a rename of many pages for
   // instance: closed or killed before that, the next open writes them.
-  private async markAhead(ids: readonly string[]): Promise<void> {
-    const fresh = [...new Set(ids)].filter((id) => !this.marked.has(id));
-    for (const id of fresh) this.marked.add(id);
-    await this.store.fileIndex
-      .markMany(
-        fresh.map((id) => this.noFileRow(id)),
-        INDEX_VERSION + AHEAD,
-      )
-      .catch((error: unknown) => this.onError(error));
+  async committing(tx: DbTx, events: readonly LydieEvent[]): Promise<void> {
+    if (this.closed || events.every(isOwn)) return;
+    const ids = [...new Set([...idsOf(events), ...basesOf(events)])];
+    await this.markAhead(ids, tx);
+    this.arriving.set(events, ids);
+  }
+
+  private async markAhead(ids: readonly string[], tx?: DbTx): Promise<void> {
+    const rows = ids.filter((id) => !this.marked.has(id)).map((id) => this.noFileRow(id));
+    await this.store.fileIndex.markMany(rows, INDEX_VERSION + AHEAD, tx);
   }
 
   private async forget(ids: Iterable<string>): Promise<void> {
@@ -2840,33 +2839,32 @@ export class Bridge {
   // Operations that commit while earlier ones wait for the queue share their write: a burst of
   // renames (typing a title) renames the file and rewrites the links to it once.
   async handleEvents(events: readonly LydieEvent[]): Promise<void> {
+    const marked = this.arriving.get(events) ?? [];
+    this.arriving.delete(events);
     if (events.length === 0 || this.closed) return;
     this.trackRowLinks(events);
-    const own = (e: LydieEvent) => e.actor.type === "system" && e.actor.id === BRIDGE_ACTOR.id;
     for (const e of events) {
-      if (own(e) && e.type === "doc.propertiesChanged")
+      if (isOwn(e) && e.type === "doc.propertiesChanged")
         this.synced.set(e.data.id, e.data.properties);
     }
-    if (events.every(own)) return;
+    if (events.every(isOwn)) return;
+    for (const id of marked) this.marked.add(id);
     const ids = idsOf(events);
-    const bases = events.flatMap((e) => (e.type === "database.changed" ? [e.data.id] : []));
+    const bases = basesOf(events);
     // Until their files are written, these documents are ahead of the folder: a watcher batch must
     // not overwrite them from disk (it would undo the operation).
     for (const id of ids) this.pending.set(id, (this.pending.get(id) ?? 0) + 1);
     for (const id of bases) this.pendingBases.set(id, (this.pendingBases.get(id) ?? 0) + 1);
-    const marked = this.markAhead([...ids, ...bases]);
     let batch = this.waiting;
     if (batch) {
       batch.events.push(...events);
       batch.ids.push(...ids);
       batch.bases.push(...bases);
-      batch.marked.push(marked);
     } else {
       const next: WriteBatch = {
         events: [...events],
         ids: [...ids],
         bases: [...bases],
-        marked: [marked],
         done: Promise.resolve(),
       };
       this.waiting = batch = next;
@@ -2874,7 +2872,6 @@ export class Bridge {
         async () => {
           // Operations from now on wait for the next batch.
           if (this.waiting === next) this.waiting = null;
-          await Promise.all(next.marked);
           const counts = new Map<string, number>();
           for (const id of next.ids) counts.set(id, (counts.get(id) ?? 0) + 1);
           this.writingBases = new Map();
@@ -2946,7 +2943,10 @@ export class Bridge {
   private async settleUnwritten(): Promise<void> {
     const now = [...this.unwritten.keys()];
     if (now.length === 0 && this.marked.size === 0 && !this._unsaved) return;
-    await this.markAhead(now);
+    await this.markAhead(now).then(
+      () => now.forEach((id) => this.marked.add(id)),
+      (error: unknown) => this.onError(error),
+    );
     const without = now.filter((id) => !this.entries.has(id));
     if (without.length > 0) {
       await this.store.fileIndex.putMany(without.map((id) => this.noFileRow(id)));
@@ -4211,6 +4211,11 @@ function exclusions(attachmentsFolder: string, exclude: readonly string[]) {
 function definitionKey(def: DatabaseDefinition): string {
   return JSON.stringify(baseDefinitionOf(def));
 }
+
+const isOwn = (e: LydieEvent) => e.actor.type === "system" && e.actor.id === BRIDGE_ACTOR.id;
+
+const basesOf = (events: readonly LydieEvent[]) =>
+  events.flatMap((e) => (e.type === "database.changed" ? [e.data.id] : []));
 
 // Documents an operation's events touched, in order.
 function idsOf(events: readonly LydieEvent[]): string[] {

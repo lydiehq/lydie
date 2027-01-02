@@ -466,9 +466,8 @@ watcher) and checks that every edit is on disk and that database and folder agre
 - A first index parses Markdown on up to 4 threads, but the database writes stay in one: the full
   multilingual help vault (6.5k files, 35 MB) takes ~8 s cold; 10k small notes ~2.2 s; warm
   reopen <0.4 s. Watcher batches and rescans extract in the calling thread.
-- What an operation changed is marked in the file index before its file waits for the queue
-  (`markAhead`), so an app that ends meanwhile writes it on the next open. One that ends in the
-  instant between the commit and the mark loses a rename, a move or a value; a new page it finds.
+- What an operation changed is marked in the file index in the operation's own transaction
+  (`committing`), so an app that ends before the files are written writes them on the next open.
 - Another process (the CLI) on the same folder has its own database; both see each other's writes
   as external changes.
 

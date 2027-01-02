@@ -285,6 +285,7 @@ export async function openVaultWith(setup: VaultSetup): Promise<Vault> {
     timeZone: deviceTimeZone,
     extract: extractBody,
     events: {
+      committing: (tx, events) => bridge.committing(tx, events),
       async publish(events) {
         await bridge.handleEvents(events);
         // Git versions the whole folder: renames, moves and properties count as changes too.
