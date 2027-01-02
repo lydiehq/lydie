@@ -66,7 +66,8 @@ type Store = {
   status: { get(): StoreStatus; subscribe(fn) };   // StoreStatus below
   fileIndex: { list, putMany, remove, removeMany };
   oplog: { list({ limit? }), remove(ids), isEmpty() };   // the upload queue (AppliedOperation, oldest first)
-  meta: { get(key), set(key, value) };              // small local values (lydie_meta, keys stored as
+  meta: { get(key), set(key, value), list(prefix) };  // `DbTx.meta.set` is the same in a transaction
+                                                    // small local values (lydie_meta, keys stored as
                                                     // `app:<key>`, apart from the store's own; never synced)
   uploads: { get(id), list({ state? }), set(id, state, error?), remove(id) };   // attachment byte
     // upload state: local | uploading | uploaded | failed (retried) | rejected (never retried, not
@@ -100,6 +101,7 @@ queries.listTree(ws, { rootId?, includeDeleted?, expanded? }) | children(ws, par
   databaseViews(id, { includeDeleted? }) | workspace(ws) (0/1 WorkspaceRow) | workspaceMembers(ws) | teamspaces(ws) |
   teamspaceMembers(teamspaceId) |
   teamspaceMemberships(ws, userId) (one person's rows: the teamspaces they are in) | grants(docId) | myAccess(docId) (DocumentAccess) |
+  pageCopies(ws) (every page with its access and body version) | pendingOperations() | bodies(ws) |
   publicPages(ws) (pages with a live public link) | publicAccess(docId) (0/1: the nearest page
   whose link reaches it, through live, unrestricted pages; expiry checked when the query runs) |
   outgoingLinks(sourceId) (each target with `icon`, its `icon` property, or null)
@@ -151,6 +153,8 @@ deleted_at, created_by, updated_by, teamspace_id, private_owner_id, restricted, 
 created_by, updated_by)`, `database_properties(id, workspace_id, database_id, name, type, key, config
 JSON, sort_key, …authorship, deleted_at)`, `database_views(id, workspace_id, database_id, name, type,
 config JSON, sort_key, …authorship, deleted_at)` — see @lydie/contract's database entities.
+- `body_versions(id = document id, workspace_id, version)`: which version each page's body is at on the server. Only
+  a client that subscribes to the `body_versions` stream gets it (`@lydie/live-folder`); empty everywhere else.
 - `favorites(id, workspace_id, document_id, created_at)`: one person's favorites, read by id
   (version 7: the order added). No user column: the core syncs each user only theirs and a
   hosted database is per user. Migration 13 is an empty step for it. `queries.favorites(ws)`;

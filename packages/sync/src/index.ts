@@ -93,7 +93,13 @@ export type {
   WindowScope,
   WorkspaceSummary,
 } from "./session.ts";
-export { createHostedSync, deriveStatus, toBackendStatus, withPageText } from "./sync.ts";
+export {
+  createHostedSync,
+  deriveStatus,
+  REJECTED_KEY,
+  toBackendStatus,
+  withPageText,
+} from "./sync.ts";
 export type {
   BackendStatusShape,
   HostedSync,

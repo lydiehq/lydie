@@ -470,6 +470,8 @@ export type DbTx = {
   databases?: DatabasesRead & DatabasesWrite;
   workspaces?: WorkspacesRead & WorkspacesWrite;
   search?: Search;
+  // `Store.meta`, in this transaction. null removes the value.
+  meta?: { set(key: string, value: string | null): Promise<void> };
   oplog: OperationLog;
   // Runs `fn` so that its writes roll back on its own if it throws, without failing the whole
   // transaction (SQL SAVEPOINT). Used to skip one step of a session undo.

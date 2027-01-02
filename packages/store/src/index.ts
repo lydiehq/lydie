@@ -54,6 +54,7 @@ export type {
   Guard,
   PathEntry,
   Space,
+  PendingOperation,
   StoreQuery,
   TreeOptions,
 } from "./queries.ts";
@@ -61,7 +62,7 @@ export { assignedTo, saidTo } from "./inbox.ts";
 export type { AssignedToMe, SaidToMe } from "./inbox.ts";
 export { createPageTexts } from "./page-texts.ts";
 export type { PageTexts } from "./page-texts.ts";
-export type { DocWithBody } from "./rows.ts";
+export type { DocWithBody, PageCopy } from "./rows.ts";
 export { DERIVED_TABLES } from "./derived.ts";
 export {
   MIGRATIONS,

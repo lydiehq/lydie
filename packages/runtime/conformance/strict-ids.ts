@@ -12,7 +12,7 @@ type Methods<T> = {
 };
 type Checked = Omit<
   { [T in keyof Required<DbTx>]: Methods<Required<DbTx>[T]> },
-  "savepoint" | "oplog" | "search" | "activity" | "workspaces" | "history"
+  "savepoint" | "oplog" | "search" | "activity" | "workspaces" | "history" | "meta"
 >;
 
 const one = (id: string) => [id];

@@ -61,6 +61,7 @@ bridge.onExternalChange(fn)           // { ids } changed by another program
 bridge.onConflict(fn)                 // FileConflict { id, path, conflictPath, conflictId, conflicts, at }
 bridge.openDocument(id, handle)       // S2, see below → { source, save(doc), close() }
 bridge.rescan(paths = [""]), bridge.idle(), bridge.pathOf(id), bridge.idOf(path)
+bridge.attachPeer(onSettled, { mayEdit? })   // see "Sync peer" → { run(task), detach() }
 BRIDGE_ACTOR                          // { type: "system", id: "file-bridge" }
 extractBody                           // @lydie/markdown's extract in the runtime's Extract shape
 readContent(source), prefixLength(source), deriveId(workspaceId, key)
@@ -109,6 +110,8 @@ VaultFiles = {
   replace(path, data): Promise<{ … } | null>        // `write`, but never makes a file: null
   move(from, to): Promise<boolean>                  // refuses to overwrite (case-only renames
                                                     // allowed); false: nothing at `from`
+  replace?(path, data, seen): Promise<… | null>     // write, only while the file is as `seen`; null
+                                                    // when it is not. Without it: stat, then write
   remove(path, { recursive? }?): Promise<void>      // nothing there is fine
   removeIfEmpty(dir): Promise<boolean>              // ignores .DS_Store; true when gone
   mkdir(path): Promise<void>                        // with parents
@@ -379,6 +382,42 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
   `rewriteLinks`, touching only link bytes, after rows' relation values were written from their
   ids (see "Databases"). Body links are not rewritten after a move by another program (as in
   Obsidian); relation values are.
+
+- **A move that finds nothing** (`relocate`, `moveToTrash` return false): another program moved the
+  file since it was last looked for. The folder is scanned, the document is where that says, and
+  the operation is placed again; what a whole scan does not find is written again.
+- **A file is replaced only as it was read** (`writeIfUnchanged`): when another program wrote it
+  meanwhile, it is read and merged again. Properties both sides changed merge by key, the body as
+  text; only a property both changed differently falls back to merging the frontmatter's lines.
+
+## Sync peer (`peer.ts`)
+
+`bridge.attachPeer(onSettled, { mayEdit? })` is how a peer that keeps the workspace elsewhere shares the folder:
+through the bridge, never beside it. `onSettled` hears the ids whose files, places or definitions
+were just brought in step, whoever changed them. Links in documents `mayEdit` says no to are left
+as they are when what they name moves. `run(task)` holds the queue and gives the task:
+
+- `read(ids?)`: documents as the folder and the database last agreed on them, with the file's exact
+  text. `busy`: an operation's files are not written yet.
+- `apply(documents)`: makes documents be exactly as given (created, renamed, moved, written,
+  trashed, restored), parents first. Files are written before the database, so text the database
+  did not take is never mistaken for an operation's. Nothing is derived: no links, no relation
+  paths in other files. It answers `busy`, `changed` (another program was first; its change is in
+  the database now) or `applied`, and per document what landed.
+- `setOrder(documents)`: sort keys for documents just indexed, directly. `keepConflict(...)`: a
+  conflict copy, as for local conflicts; it resolves the copy's id. With a `title`, a document without files
+  here has one too, at the top level.
+
+While a peer is attached, or the folder was opened with `hasPeer` (which one that will have a peer needs,
+since it is indexed before one can attach), and only then:
+
+- A note another program moved while its folder stayed is still that note, by its `id:`; the folder
+  it left becomes a new document (`splitNotes`). In local mode the file is the new document.
+- What goes into the trash is looked at first, and after: edits, deletions and moves another
+  program made in it that no rescan has seen (`absorbTrashed`, `adoptTrashed`), since none looks
+  into the trash.
+
+`@lydie/live-folder` is the peer; its fuzz is the test of all this.
 
 ## Open documents (S2)
 

@@ -1,7 +1,7 @@
 // The files port on a directory of this disk: `node:fs` and @parcel/watcher (FSEvents, inotify,
 // ReadDirectoryChangesW). The default for `openVault`.
 import { randomBytes } from "node:crypto";
-import { realpathSync } from "node:fs";
+import { lstatSync, realpathSync, renameSync } from "node:fs";
 import type { BigIntStats } from "node:fs";
 import {
   lstat,
@@ -17,6 +17,7 @@ import {
 } from "node:fs/promises";
 import path, { basename, dirname, join } from "node:path";
 
+import { mayReplace } from "./files.ts";
 import type { VaultChange, VaultDirEntry, VaultFiles, VaultPath } from "./files.ts";
 import { watchNative, watchSurely } from "./native-watch.ts";
 import { isPlainRelativePath, TEMP_MARKER } from "./paths.ts";
@@ -101,7 +102,15 @@ export function nodeVaultFiles(root: string, options: NodeVaultFilesOptions = {}
       await rootIsThere();
       return atomicWrite(abs(path), data, options.hooks);
     },
-    replace: (path, data) => atomicReplace(abs(path), data, options.hooks),
+    async replace(path, data, seen) {
+      if (seen === null) await rootIsThere();
+      const target = abs(path);
+      const isRight = () => {
+        const info = lstatSync(target, { bigint: true, throwIfNoEntry: false });
+        return mayReplace(info ? shapeOf(info, true) : null, seen);
+      };
+      return writeOver(target, data, isRight, options.hooks);
+    },
     move: (from, to) => move(abs(from), abs(to)),
     remove: (path, removeOptions) => remove(abs(path), removeOptions),
     removeIfEmpty: (dir) => removeIfEmpty(abs(dir)),
@@ -163,22 +172,20 @@ export async function atomicWrite(
   data: Uint8Array | string,
   hooks?: WriteHooks,
 ): Promise<{ mtime: number; size: number; id?: string }> {
-  return (await writeOver(target, data, false, hooks))!;
+  return (await writeOver(target, data, null, hooks))!;
 }
 
-// null, and nothing written, when there is no file at `target` by the time the new one is ready.
-// The flush takes milliseconds; between the look and the rename are none.
-const atomicReplace = (target: string, data: Uint8Array | string, hooks?: WriteHooks) =>
-  writeOver(target, data, true, hooks);
-
+// null, and nothing written, when `isRight` says no, asked at once and again when the new file is ready.
+// The last look and the rename are one step of this process: with an `await` between them, what another
+// program saved meanwhile was written over.
 async function writeOver(
   target: string,
   data: Uint8Array | string,
-  existing: boolean,
+  isRight: (() => boolean) | null,
   hooks?: WriteHooks,
 ): Promise<{ mtime: number; size: number; id?: string } | null> {
   const dir = dirname(target);
-  if (existing && !(await lstatOrNull(target))) return null;
+  if (isRight && !isRight()) return null;
   await mkdir(dir, { recursive: true });
   const temp = join(dir, `.${basename(target)}${TEMP_MARKER}${randomBytes(4).toString("hex")}`);
   let mode = 0o644;
@@ -203,11 +210,15 @@ async function writeOver(
   }
   try {
     await hooks?.beforeRename?.(temp, target);
-    if (existing && !(await lstatOrNull(target))) {
+    const isDone = await retryLocked(async () => {
+      if (isRight && !isRight()) return false;
+      renameSync(temp, target);
+      return true;
+    });
+    if (!isDone) {
       await rm(temp, { force: true });
       return null;
     }
-    await retryLocked(() => rename(temp, target));
   } catch (error) {
     await rm(temp, { force: true });
     throw error;

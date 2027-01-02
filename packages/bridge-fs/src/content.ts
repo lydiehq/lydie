@@ -3,7 +3,7 @@
 // live in `documents.properties`, and the file is `prefix + body`.
 import { normalizeId } from "@lydie/contract";
 import type { Properties, PropertyValue } from "@lydie/contract";
-import { extract as extractMarkdown, splitFrontmatter } from "@lydie/markdown";
+import { extract as extractMarkdown, parse, save, splitFrontmatter } from "@lydie/markdown";
 import type { Extract, Extracted, ExtractedLink } from "@lydie/runtime";
 
 // What the bridge asks for when it has many bodies to extract: a pool, or null to extract them in
@@ -49,6 +49,23 @@ export function readContent(source: string): FileContent {
   };
 }
 
+// `source` with `id:` in its frontmatter, nothing else touched: a note then keeps its id through a
+// change and a move the bridge cannot pair by content. As it is when it has the id, an `id` of its
+// own that is not ours, or frontmatter that is not a mapping.
+export function withId(source: string, id: string): string {
+  const { prefix, frontmatter, frontmatterError, id: has } = readContent(source);
+  if (has === id || frontmatterError) return source;
+  if (frontmatter && Object.hasOwn(frontmatter, "id") && !has) return source;
+  const eol = dominantEol(source);
+  let next: string;
+  if (has) next = prefix.replace(/^(id[ \t]*:)[^\r\n]*/m, (_line, key: string) => `${key} ${id}`);
+  else if (prefix.replace(/^\uFEFF/, "") === "")
+    next = `${prefix}---${eol}id: ${id}${eol}---${eol}`;
+  else next = prefix.replace(/^(\uFEFF?[^\r\n]*)(\r?\n)/, `$1$2id: ${id}$2`);
+  const stamped = next + source.slice(prefix.length);
+  return readContent(stamped).id === id ? stamped : source;
+}
+
 function representable(value: unknown): value is PropertyValue {
   if (value === null || typeof value === "string" || typeof value === "boolean") return true;
   if (typeof value === "number") return Number.isFinite(value);
@@ -86,6 +103,15 @@ export function mergeFrontmatter(
     if (!Object.hasOwn(out, key)) out[key] = value;
   }
   return out;
+}
+
+// The frontmatter block (with BOM) that makes `prefix` hold `frontmatter`. @lydie/markdown's save
+// rewrites only the keys that changed, keeping comments, quoting and order; the body is not part of
+// the source it edits, so it is never re-serialised.
+export function headFor(prefix: string, frontmatter: Record<string, unknown>, eol: string): string {
+  const head = save({ original: prefix, doc: parse(prefix).doc, properties: frontmatter }).source;
+  const hadFrontmatter = prefix.replace(/^\uFEFF/, "") !== "";
+  return !hadFrontmatter && eol === "\r\n" ? head.replace(/\r?\n/g, "\r\n") : head;
 }
 
 export type Eol = "\n" | "\r\n";

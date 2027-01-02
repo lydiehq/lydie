@@ -55,11 +55,13 @@ export type VaultFiles = {
     path: VaultPath,
     data: Uint8Array | string,
   ): Promise<{ mtime: number; size: number; id?: string }>;
-  // `write` over a file that is there: null, and nothing written, when it is gone. Looked at last
-  // of all, so a file another program deletes meanwhile is not made again.
+  // `write`, only while the file is as `seen` (null: not there), or as long as there is one when nothing
+  // is said. null, and nothing written, when it is not. Looked at last of all, so that what another
+  // program writes or deletes meanwhile is not undone.
   replace(
     path: VaultPath,
     data: Uint8Array | string,
+    seen?: { mtime: number; size: number; id?: string } | null,
   ): Promise<{ mtime: number; size: number; id?: string } | null>;
   // Moves a file or folder, creating the destination's parent. Refuses to overwrite (a case-only
   // rename is not an overwrite). false when there is nothing at `from`.
@@ -101,6 +103,35 @@ export async function readFileState(files: VaultFiles, path: VaultPath): Promise
     size: data.size,
     ...(data.id !== undefined ? { id: data.id } : {}),
   };
+}
+
+export async function writeIfUnchanged(
+  files: VaultFiles,
+  path: VaultPath,
+  data: Uint8Array | string,
+  seen: { mtime: number; size: number; id?: string } | null,
+): Promise<{ mtime: number; size: number; id?: string } | null> {
+  return files.replace(path, data, seen);
+}
+
+// For `replace`: whether a file is as it has to be.
+export const mayReplace = (
+  now: { mtime: number; size: number; id?: string } | null,
+  seen: { mtime: number; size: number; id?: string } | null | undefined,
+): boolean => {
+  if (seen === undefined) return now !== null;
+  // Another file of the same size, saved in the same millisecond.
+  if (now?.id !== undefined && seen?.id !== undefined && now.id !== seen.id) return false;
+  return isAsSeen(now, seen);
+};
+
+export function isAsSeen(
+  now: { mtime: number; size: number } | null,
+  seen: { mtime: number; size: number } | null,
+): boolean {
+  return now === null || seen === null
+    ? now === seen
+    : now.mtime === seen.mtime && now.size === seen.size;
 }
 
 export async function exists(files: VaultFiles, path: VaultPath): Promise<boolean> {

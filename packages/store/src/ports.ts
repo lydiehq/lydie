@@ -1231,6 +1231,20 @@ export type DbPortOptions = {
   kept?: KeptViews;
 };
 
+export async function setMeta(
+  tx: Pick<LockContext, "execute">,
+  key: string,
+  value: string | null,
+): Promise<void> {
+  if (value === null) await tx.execute("DELETE FROM lydie_meta WHERE key = ?", [`app:${key}`]);
+  else {
+    await tx.execute("INSERT OR REPLACE INTO lydie_meta(key, value) VALUES (?, ?)", [
+      `app:${key}`,
+      value,
+    ]);
+  }
+}
+
 export function createDbPort(db: CommonPowerSyncDatabase, options: DbPortOptions = {}): Db {
   const uploadQueue = options.uploadQueue ?? true;
   return {
@@ -1252,6 +1266,7 @@ export function createDbPort(db: CommonPowerSyncDatabase, options: DbPortOptions
           workspaces: workspaces(tx),
           search: createSearchPort(tx),
           oplog: operationLog(tx, uploadQueue),
+          meta: { set: (key, value) => setMeta(tx, key, value) },
           async savepoint(inner) {
             const name = `lydie_sp_${++savepoints}`;
             await tx.execute(`SAVEPOINT ${name}`);

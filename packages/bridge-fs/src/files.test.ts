@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 import { fakeDirectoryHandle } from "./fake-handles.ts";
 import type { VaultChange, VaultFiles } from "./files.ts";
-import { readFileState } from "./files.ts";
+import { readFileState, writeIfUnchanged } from "./files.ts";
 import { handleVaultFiles } from "./handle-files.ts";
 import { memoryVaultFiles } from "./memory-files.ts";
 import { nodeVaultFiles } from "./node-files.ts";
@@ -62,6 +62,16 @@ describe.each(implementations)("%s files", (_name, make) => {
     const bin = await readFileState(files, "bin.md");
     expect(bin?.text).toBeNull();
     expect([...bin!.bytes]).toEqual([0xff, 0xfe, 0x00]);
+  });
+
+  test("a file is replaced only while it is as it was seen", async () => {
+    const files = make();
+    expect(await writeIfUnchanged(files, "A.md", "new", null)).not.toBeNull();
+    const seen = (await files.stat("A.md"))!;
+    expect(await writeIfUnchanged(files, "A.md", "over a file", null)).toBeNull();
+    await files.write("A.md", "by another program");
+    expect(await writeIfUnchanged(files, "A.md", "lost", seen)).toBeNull();
+    expect(await files.readText("A.md")).toBe("by another program");
   });
 
   test("replace writes over a file, and makes none", async () => {
