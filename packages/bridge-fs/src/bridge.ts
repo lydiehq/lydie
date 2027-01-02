@@ -3706,42 +3706,43 @@ export class Bridge {
   // touching only the link bytes (@lydie/markdown's rewriteLinks), as Obsidian does on rename.
   private async rewriteLinksTo(movedIds: string[], oldKeys: Map<string, string>): Promise<void> {
     const moved = new Set(movedIds);
-    const sources = new Set<string>(movedIds);
-    for (const id of movedIds) {
-      for (const b of await this.store.backlinks(id)) sources.add(b.source.id);
+    // What a link of `source` says now; undefined: as it did.
+    const renamed = (source: Entry, syntax: LinkRow["syntax"], ref: string, targetId: string) => {
+      const target = this.entries.get(targetId);
+      if (!target || target.trashed) return undefined;
+      // An embed of a database by a file kept elsewhere names that file, which did not move.
+      if (this.basePaths.has(targetId) && /\.base$/i.test(ref.trim())) return undefined;
+      const relative = syntax === "markdown" && /^\.\.?\//.test(ref);
+      if (!moved.has(targetId) && !(moved.has(source.id) && relative)) return undefined;
+      return newLinkTarget(ref, syntax, source.key, target.key, oldKeys.get(targetId));
+    };
+    const sources = new Map<string, LinkRow[]>();
+    for (const link of await this.store.linksAround(movedIds)) {
+      const links = sources.get(link.sourceId);
+      if (links) links.push(link);
+      else sources.set(link.sourceId, [link]);
     }
-    for (const sourceId of sources) {
+    for (const [sourceId, links] of sources) {
       const entry = this.entries.get(sourceId);
       if (!entry || entry.trashed || !entry.file) continue;
-      const links = await this.store.ports.db.read(
-        async (tx) => (await tx.links.from?.(sourceId)) ?? [],
-      );
       const targets = new Map<string, string>();
       for (const l of links)
         if (l.targetId) targets.set(`${l.syntax}\u0000${l.targetRef}`, l.targetId);
+      // Most links name a page that keeps its name, in a folder that got another: no need to read.
+      const changes = links.some(({ syntax, targetRef, targetId }) => {
+        const ref = targetId ? renamed(entry, syntax, targetRef, targetId) : undefined;
+        return ref !== undefined && ref !== targetRef;
+      });
+      if (!changes) continue;
       const state = await readFileState(this.files, filePath(entry.key));
       if (!state?.text) continue;
-      const sourceMoved = moved.has(sourceId);
       // Rewritten links (syntax and new text) and the documents they point at.
       const rewritten = new Map<string, string>();
       const next = rewriteLinks(state.text, (link) => {
         const syntax = link.kind === "wikilink" || link.kind === "embed" ? "wikilink" : "markdown";
         const targetId = targets.get(`${syntax}\u0000${link.target.trim()}`);
-        if (!targetId) return undefined;
-        const targetEntry = this.entries.get(targetId);
-        if (!targetEntry || targetEntry.trashed) return undefined;
-        // An embed of a database by a file kept elsewhere names that file, which did not move.
-        if (this.basePaths.has(targetId) && /\.base$/i.test(link.target.trim())) return undefined;
-        const relative = syntax === "markdown" && /^\.\.?\//.test(link.target);
-        if (!moved.has(targetId) && !(sourceMoved && relative)) return undefined;
-        const ref = newLinkTarget(
-          link.target,
-          syntax,
-          entry.key,
-          targetEntry.key,
-          oldKeys.get(targetId),
-        );
-        if (ref !== undefined) rewritten.set(`${syntax}\u0000${ref.trim()}`, targetId);
+        const ref = targetId ? renamed(entry, syntax, link.target, targetId) : undefined;
+        if (ref !== undefined) rewritten.set(`${syntax}\u0000${ref.trim()}`, targetId!);
         return ref;
       });
       if (next === state.text) continue;

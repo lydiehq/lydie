@@ -203,6 +203,36 @@ describe("operations → files", () => {
     expect(await files.stat("A")).toMatchObject({ kind: "dir" });
   });
 
+  test("a folder's rename opens only the files whose links say something else", async () => {
+    const memory = memoryVaultFiles({
+      "Area/One.md": "To [[Two]].\n",
+      "Area/Two.md": "To [[One]] and [up](../Out.md).\n",
+      "By name.md": "See [[One]] and [[Two|2]].\n",
+      "By path.md": "See [[Area/One]] and [two](Area/Two.md).\n",
+      "Folder.md": "See [[Area]].\n",
+      "Out.md": "out\n",
+    });
+    const read: string[] = [];
+    const files = {
+      ...memory,
+      read: (path: string) => {
+        if (!path.startsWith(".")) read.push(path);
+        return memory.read(path);
+      },
+    };
+    const vault = await openTestVault(join(tempDir(), "not-on-disk"), { files });
+    const id = (await idOf(vault, "Area"))!;
+    read.length = 0;
+    await vault.runtime.ops.doc.rename({ id, title: "Zone" });
+    expect([...new Set(read)].sort()).toEqual(["By path.md", "Folder.md"]);
+    expect(await text(memory, "By path.md")).toBe("See [[Zone/One]] and [two](Zone/Two.md).\n");
+    expect(await text(memory, "Folder.md")).toBe("See [[Zone]].\n");
+    expect(await text(memory, "Zone/Two.md")).toBe("To [[One]] and [up](../Out.md).\n");
+    const one = (await idOf(vault, "One"))!;
+    const from = async () => (await vault.store.backlinks(one)).map((b) => b.source.title).sort();
+    expect(await from()).toEqual(["By name", "By path", "Two"]);
+  });
+
   test("delete moves to .trash, restore moves back, purge deletes", async () => {
     const files = memoryVaultFiles({ "Keep.md": "k\n", "Gone.md": "g\n", "Gone/Kid.md": "kid\n" });
     const vault = await openMemoryVault(files);

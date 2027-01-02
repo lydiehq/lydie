@@ -10,7 +10,7 @@ import type {
 } from "@lydie/contract";
 import { uuidFloor } from "@lydie/contract";
 import type { ViewParams } from "@lydie/contract/collection";
-import type { Db, DbTx, Search, VersionStore } from "@lydie/runtime";
+import type { Db, DbTx, LinkRow, Search, VersionStore } from "@lydie/runtime";
 import type { CommonPowerSyncDatabase, LockContext } from "@powersync/common";
 
 import type { KeptViews } from "./arranged.ts";
@@ -20,7 +20,7 @@ import { createViews } from "./live-view.ts";
 import type { LiveView } from "./live-view.ts";
 import { migrate } from "./migrations.ts";
 import { indexPlainText } from "./plain-text.ts";
-import { createDbPort, createSearchPort, sqlOf } from "./ports.ts";
+import { createDbPort, createSearchPort, linksAround, sqlOf } from "./ports.ts";
 import { queries } from "./queries.ts";
 import type { StoreQuery, TreeOptions } from "./queries.ts";
 import { toAppliedOperation } from "./rows.ts";
@@ -100,6 +100,8 @@ export type Store = {
   backlinks(id: string): Promise<Backlink[]>;
   // Links out of a document with what they resolve to (live: `live(queries.outgoingLinks(id))`).
   outgoingLinks(sourceId: string): Promise<OutgoingLink[]>;
+  // The links from or to any of these documents, without those of other documents in the trash.
+  linksAround(ids: readonly string[]): Promise<LinkRow[]>;
 
   query<T>(query: StoreQuery<T>): Promise<T[]>;
   // A live query. Unchanged rows keep their object identity between emissions. Call `close()`.
@@ -470,6 +472,7 @@ export async function createStore(
       run(queries.search(workspaceId, text, searchOptions)),
     backlinks: (id) => run(queries.backlinks(id)),
     outgoingLinks: (sourceId) => run(queries.outgoingLinks(sourceId)),
+    linksAround: (ids) => linksAround(db, ids),
 
     query: run,
     live,

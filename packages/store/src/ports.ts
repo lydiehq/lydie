@@ -24,6 +24,7 @@ import type {
   FavoritesWrite,
   HistoryRead,
   HistoryWrite,
+  LinkRow,
   LinksRead,
   LinksWrite,
   OperationLog,
@@ -532,6 +533,24 @@ function linksRead(tx: LockContext): LinksRead {
     outgoing: (sourceId) => run(outgoingLinks(sourceId)),
     unresolved: (workspaceId) => run(unresolvedLinks(workspaceId)),
   };
+}
+
+export async function linksAround(
+  db: Pick<CommonPowerSyncDatabase, "getAll">,
+  ids: readonly string[],
+): Promise<LinkRow[]> {
+  if (ids.length === 0) return [];
+  const rows = await db.getAll<Row>(
+    `WITH around(id) AS (SELECT value FROM json_each(?))
+     SELECT ${LINK_COLUMNS} FROM links WHERE id IN (
+       SELECT l.id FROM around CROSS JOIN links l ON l.source_id = around.id
+       UNION
+       SELECT l.id FROM around CROSS JOIN links l ON l.target_id = around.id
+         CROSS JOIN doc_props p ON p.id = l.source_id WHERE p.deleted_at IS NULL
+     ) ORDER BY source_id, id`,
+    [json(ids)],
+  );
+  return rows.map(toLinkRow);
 }
 
 function linksWrite(tx: LockContext): LinksWrite {
