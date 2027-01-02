@@ -1,7 +1,7 @@
 // The sync engine for connectors (`./types.ts`): plans what a source's items change in a
 // collection (pure, tested), then writes it through operations in one transaction, so a sync is
 // one undo step.
-import { checkValue, titleOf } from "@lydie/contract";
+import { checkValue, titleOf, withOptionNames } from "@lydie/contract";
 import type { DatabaseProperty, PropertyValue } from "@lydie/contract";
 import { allPagesView } from "@lydie/contract/collection";
 
@@ -82,8 +82,10 @@ function changedValues(
     if (value === null || value === undefined) continue;
     const p = keys.get(fieldKey);
     if (!p) continue;
-    const next = stored(p, value);
-    if (next === undefined || next === null) continue;
+    const given = stored(p, value);
+    if (given === undefined || given === null) continue;
+    // The source goes on calling a renamed option what it was.
+    const next = withOptionNames(p, given);
     const now = stored(p, current[p.key] as PropertyValue) ?? current[p.key];
     // The page was matched by its Link: one written another way (case, a trailing slash) stays.
     if (fieldKey === LINK_FIELD.key && typeof now === "string" && now) continue;

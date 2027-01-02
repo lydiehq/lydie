@@ -59,6 +59,18 @@ export const isWhole = (table: Table, field: string) => field === WHOLE && PARTS
 // Called for each place that gets another value, before it does. A cell's field is its property's key.
 export type Wrote = (table: Table, id: string, field: string, was: unknown, now: unknown) => void;
 
+// The names options had are kept for what is written later, and differ with how new an app is: they are
+// no value of the property.
+export function withoutFormerNames<T>(config: T): T {
+  const { options } = (config ?? {}) as { options?: unknown };
+  if (!Array.isArray(options) || !options.some((o) => (o as Row | null)?.formerNames))
+    return config;
+  return {
+    ...config,
+    options: options.map(({ formerNames: _, ...option }: Row) => option),
+  } as T;
+}
+
 function eachPlace(table: Table, id: string, was: Row, patch: Row, wrote: Wrote) {
   const nested = NESTED[table];
   const note = (field: string, before: unknown, after: unknown, of = table) => {
@@ -75,7 +87,9 @@ function eachPlace(table: Table, id: string, was: Row, patch: Row, wrote: Wrote)
       const [old, next] = [(before ?? {}) as Row, (after ?? {}) as Row];
       for (const key of new Set([...Object.keys(old), ...Object.keys(next)]))
         note(key, own(old, key), own(next, key), nested.as);
-    } else if (field === "resolvedAt") note("resolved", Boolean(before), Boolean(after));
+    } else if (table === "properties" && field === "config")
+      note(field, withoutFormerNames(before), withoutFormerNames(after));
+    else if (field === "resolvedAt") note("resolved", Boolean(before), Boolean(after));
     else note(field, before, after);
   }
 }
@@ -229,7 +243,10 @@ export function noteWrites(tx: DbTx, wrote: Wrote, touched: Touched): Notes {
       }
       if (field === "there") return { value: !row.deletedAt };
       if (field === "resolved") return { value: Boolean(row.resolvedAt) };
-      return { value: row[field] };
+      const value = row[field];
+      return {
+        value: table === "properties" && field === "config" ? withoutFormerNames(value) : value,
+      };
     },
   };
 }

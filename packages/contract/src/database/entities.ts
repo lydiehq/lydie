@@ -86,6 +86,13 @@ export type StatusGroup = z.infer<typeof StatusGroup>;
 
 // Rows store the option's name (readable in frontmatter); the id keeps an option's identity in the
 // schema across renames, which rewrite the rows that use it.
+// A name an option had, and when it got another: what was written before then under it is this option.
+export const FormerName = z
+  .object({ name: z.string().min(1).max(200), until: Timestamp })
+  .meta({ id: "FormerName" });
+export type FormerName = z.infer<typeof FormerName>;
+export const MAX_FORMER_NAMES = 20;
+
 export const SelectOption = z
   .object({
     id: Uuid,
@@ -93,9 +100,18 @@ export const SelectOption = z
     color: Color.default("default"),
     // Status options only.
     group: StatusGroup.optional(),
+    formerNames: z
+      .array(FormerName)
+      .optional()
+      .describe("Names it had before, kept by Lydie: a list without them does not remove them."),
   })
   .meta({ id: "SelectOption" });
 export type SelectOption = z.infer<typeof SelectOption>;
+
+export const AddedOptions = z
+  .array(z.object({ propertyId: Uuid, property: z.string(), option: z.string() }))
+  .optional()
+  .describe("Options added for names no option had; absent without any.");
 
 export const NUMBER_FORMATS = ["number", "integer", "commas", "percent", "currency"] as const;
 export const NumberFormat = z.enum(NUMBER_FORMATS);
@@ -377,20 +393,29 @@ export const PropertyConfig = z
   .meta({ id: "PropertyConfig" });
 export type PropertyConfig = z.infer<typeof PropertyConfig>;
 
+const OPTIONS =
+  "select, multiSelect, status: all of them, in order. Another name for an option's id renames it, " +
+  "in rows and filters too; without an id, the name says which option it is.";
+const OptionSpec = SelectOption.extend({ id: Uuid.optional() });
+
 // What operations accept: option ids may be left out (the handler mints and records them).
 export const PropertyConfigInput = PropertyConfig.extend({
-  options: z
-    .array(SelectOption.extend({ id: Uuid.optional() }))
-    .optional()
-    .describe("select, multiSelect, status"),
+  options: z.array(OptionSpec).optional().describe(OPTIONS),
 }).meta({ id: "PropertyConfigSpec" });
 export type PropertyConfigInput = z.input<typeof PropertyConfigInput>;
 
 // What the agent-sized schema change takes: a button's actions are set in the app (or with
 // database.updateProperty), which keeps the MCP tool list small.
-export const PropertyConfigAgentInput = PropertyConfigInput.omit({ button: true }).meta({
-  id: "PropertyConfigAgentSpec",
-});
+export const PropertyConfigAgentInput = PropertyConfigInput.omit({ button: true })
+  .extend({
+    options: z
+      .array(OptionSpec.omit({ formerNames: true }))
+      .optional()
+      .describe(OPTIONS),
+  })
+  .meta({
+    id: "PropertyConfigAgentSpec",
+  });
 
 // Frontmatter keys may not be empty or start with "file." / "formula." (Bases namespaces).
 export const PropertyKeyName = z

@@ -118,6 +118,10 @@ export type MutationContext = BaseContext & {
   ranRemotely?(): void;
   // One timestamp per transaction, so every row it touches agrees.
   now: string;
+  // When the change was made: earlier than `now` for one a device uploads later.
+  madeAt: string;
+  // An undo or redo, on the device or replayed: it puts back what was there, as it was.
+  undoing: boolean;
   // `actorRef(actor)`, for `createdBy`/`updatedBy`.
   actorRef: string;
   // Id of the operation log entry; events carry it.
@@ -237,6 +241,8 @@ export type ExecuteOptions = {
   // what its input says automations did on the device that made it is trusted, and they are not
   // run again (their steps are entries of the log too).
   replay?: boolean;
+  // When that entry was made (its `createdAt`). Default: now.
+  madeAt?: string;
   // The host putting in order what was just written, for a reason of its own (a title no file can have):
   // the row keeps its author and the time it was changed, and an undo of the change before still knows
   // it. Not for what comes from elsewhere, which an undo must not take away.
@@ -301,6 +307,7 @@ export type Runtime<R extends Registry = Operations> = {
 type Frame = {
   tx: DbTx;
   now: string;
+  madeAt: string;
   groupId: string;
   actor: Actor;
   sessionId: string | null;
@@ -492,6 +499,8 @@ export function createRuntime<R extends Registry = Operations>(
     const changes: RowChange[] = [];
     // A replayed entry says what automations did where it was made.
     const replayed = frame.replay ? automationMarkOf(rawInput) : null;
+    // The device that undid it says so (`undo`), and set off no automations.
+    const isUndo = Boolean(applyOptions.undo) || (frame.replay && isUndone(rawInput));
     const ctx: MutationContext = {
       ...base(frame.actor, frame.sessionId),
       tx: frame.tx,
@@ -500,6 +509,8 @@ export function createRuntime<R extends Registry = Operations>(
         remote = true;
       },
       now: frame.now,
+      madeAt: frame.madeAt,
+      undoing: isUndo,
       actorRef: actorRef(frame.actor),
       operationId,
       groupId: frame.groupId,
@@ -590,8 +601,6 @@ export function createRuntime<R extends Registry = Operations>(
       );
     }
     let mark: AutomationMark | null = null;
-    // The device that undid it says so (`undo`), and set off none.
-    const isUndo = applyOptions.undo || (frame.replay && isUndone(rawInput));
     if (changes.length > 0 && !isUndo && !replayed && frame.actor.type !== "system") {
       mark = await offerToAutomations(frame, changes);
     }
@@ -759,9 +768,11 @@ export function createRuntime<R extends Registry = Operations>(
 
   function newFrame(tx: DbTx, options: ExecuteOptions | undefined): Frame {
     const actor = options?.actor ?? config.actor;
+    const now = clock.now().toISOString();
     const frame: Frame = {
       tx,
-      now: clock.now().toISOString(),
+      now,
+      madeAt: earlier(options?.madeAt, now),
       groupId: ids.uuid(),
       actor,
       sessionId: options?.sessionId ?? null,
@@ -848,7 +859,7 @@ export function createRuntime<R extends Registry = Operations>(
   const history = createHistory({
     limit: config.historyLimit ?? 200,
     coalesceMs: config.coalesceMs ?? 1500,
-    async run(step, scope, later) {
+    async run(step, scope, later, redoes) {
       // Inverses with a prepare step (a hosted restore) do it before the transaction, in order.
       const prepared: Prepared[] = [];
       for (const s of step.inverse) {
@@ -861,7 +872,7 @@ export function createRuntime<R extends Registry = Operations>(
         f.guard.begin(step.inverse);
         for (const [i, s] of step.inverse.entries()) {
           f.guard.expect(s);
-          await checkTaken(f.tx, step.inverse, s, actorRef(f.actor), later);
+          await checkTaken(f.tx, step.inverse, s, actorRef(f.actor), later, undefined, redoes);
           await apply(f, s.op, s.input, { rewrite: s.rewrite, undo: true, prepared: prepared[i] });
         }
         f.guard.begin([]);
@@ -1063,6 +1074,12 @@ function parseOutput(op: AnyOperation, output: unknown): unknown {
     });
   }
   return result.data;
+}
+
+// A device's clock may be ahead.
+function earlier(madeAt: string | undefined, now: string): string {
+  const at = madeAt === undefined ? Number.NaN : Date.parse(madeAt);
+  return at < Date.parse(now) ? new Date(at).toISOString() : now;
 }
 
 // The day an automation runs, on the device that runs it.

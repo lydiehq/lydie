@@ -278,6 +278,14 @@ export type CaptureAttachmentInput = {
 
 export type CaptureType = "article" | "selection" | "bookmark" | "recipe" | "video" | "post";
 
+// A database's properties and views, in order.
+export type ChangedSchema = {
+  id: Uuid;
+  properties: { id: Uuid; name: string; type: PropertyType; key: string }[];
+  views: { id: Uuid; name: string; type: ViewType }[];
+  renamedOptions?: { property: string; from: string; to: string }[];
+};
+
 export type ChartKind = "bar" | "line" | "donut" | "number" | "heatmap";
 
 export type ChartMeasure = "count" | "sum" | "average" | "min" | "max" | "checked";
@@ -574,6 +582,10 @@ export type FilterOp =
   | "isEmpty"
   | "isNotEmpty";
 
+export type FormerName = { name: string; until: Timestamp };
+
+export type FormerNameInput = { name: string; until: Timestamp };
+
 export type GroupBy = {
   propertyId: PropertyRef;
   direction: "asc" | "desc";
@@ -766,7 +778,13 @@ export type PropertyConfigInput = {
 };
 
 export type PropertyConfigSpecInput = {
-  options?: { id?: Uuid; name: string; color?: Color; group?: StatusGroup }[];
+  options?: {
+    id?: Uuid;
+    name: string;
+    color?: Color;
+    group?: StatusGroup;
+    formerNames?: FormerNameInput[];
+  }[];
   numberFormat?: "number" | "integer" | "commas" | "percent" | "currency";
   decimals?: number;
   currency?: string;
@@ -943,9 +961,21 @@ export type SchemaRewrite = {
 
 export type SearchHit = { id: Uuid; title: string; snippet: string; score: number };
 
-export type SelectOption = { id: Uuid; name: string; color: Color; group?: StatusGroup };
+export type SelectOption = {
+  id: Uuid;
+  name: string;
+  color: Color;
+  group?: StatusGroup;
+  formerNames?: FormerName[];
+};
 
-export type SelectOptionInput = { id: Uuid; name: string; color?: Color; group?: StatusGroup };
+export type SelectOptionInput = {
+  id: Uuid;
+  name: string;
+  color?: Color;
+  group?: StatusGroup;
+  formerNames?: FormerNameInput[];
+};
 
 export type ShareLink = {
   id: string;
@@ -1401,7 +1431,7 @@ export type ApiOperations = {
       }[];
       remove?: PropertyRef[];
     };
-    output: DatabaseOutline;
+    output: ChangedSchema;
   };
   // POST /databases/{databaseId}/views/change: Change a database's views
   "database.changeViews": {
@@ -1602,7 +1632,10 @@ export type ApiOperations = {
       exact?: boolean;
       newOptions?: Record<string, SelectOptionInput[]>;
     };
-    output: { updated: Uuid[] };
+    output: {
+      updated: Uuid[];
+      addedOptions?: { propertyId: Uuid; property: string; option: string }[];
+    };
   };
   // PATCH /databases/{id}: Update database settings
   "database.update": {
@@ -1656,6 +1689,7 @@ export type ApiOperations = {
         uniqueId: string | null;
         action: "created" | "updated" | "deleted";
       }[];
+      addedOptions?: { propertyId: Uuid; property: string; option: string }[];
     };
   };
   // GET /documents/{id}/backlinks: List backlinks
@@ -1790,7 +1824,12 @@ export type ApiOperations = {
       edits?: BodyEditInput[];
       expectedVersion?: string;
     };
-    output: { document: Document; version: string | null; warnings: Warning[] };
+    output: {
+      document: Document;
+      version: string | null;
+      warnings: Warning[];
+      addedOptions?: { propertyId: Uuid; property: string; option: string }[];
+    };
   };
   // PATCH /documents/{id}/body: Update a document body
   "doc.updateBody": {

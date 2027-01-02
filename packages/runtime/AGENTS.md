@@ -440,6 +440,16 @@ properties) are operations and do go on the stack; typing in a title should pass
   exact inverses. Row operations (`createRow`, `moveRow`, `duplicateRows`, `deleteRows`, `restoreRows`)
   are composite: they run `doc.*` and `database.setValues`, so the log holds only those (the core
   replays them without a database view engine).
+- **Options** (LYD-803): a name is found with the contract's `findOption` on every path that stores one:
+  `database.setValues` (`nameOptions`; a name of none becomes an option, said in `addedOptions`),
+  `doc.create` and `doc.setProperties` on a row (`nameRowOptions`; a name of none stays text), saved filters,
+  page layouts and automations. `database.query` takes a filter as it is given. A list of options
+  (`optionsFrom`) says which it means by id, else by name; the same id with another name is a rename, and runs
+  what `database.updateOption` runs (`replaceOptions`). Names are read as of `ctx.madeAt`, which the hosted
+  core sets to an upload's `createdAt`. `newOptions` in the input are options someone made: never an old one.
+  An undo is refused where it would take an option, or its new name, from a value someone else gave it to
+  (`checkOptions`). What the system actor (the file bridge) writes to a page is left as it is. Tests:
+  `database/options.test.ts`, with a random one (`OPTION_RUNS`).
 - `database.setValues` is the one bulk write: checks values by type (`checkValue`), adds unknown select
   options (pinned as `newOptions`), keeps two-way relations consistent (see "Two-way relations"),
   writes all rows with `docs.updateMany`, and records one `setValues { exact: true }` inverse per

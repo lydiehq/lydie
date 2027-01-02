@@ -264,6 +264,13 @@ Property values by type:
 | title, createdTime, updatedTime, createdBy, updatedBy | document columns                                                                | not stored                  |
 | formula, rollup                                       | computed                                                                        | (formula in the .base file) |
 
+Rows, filters and rules hold an option's name, not its id. Every write finds the option with one function
+(`src/database/options.ts`): `findOption` for what a person, an agent or the API writes (spelled so, else
+whatever the case, outer spaces and composition; then a name it had before; `madeAt` reads a name as of then)
+and `findSpelledOption` for files and undo (exactly the name, or the last to have it). `SelectOption.formerNames`
+(`{ name, until }`, the last 20) is kept by the runtime: a list without them, as an older app sends, loses
+none. It is in the `.base` file's `lydie` block, not in what an agent reads (`definitionForAgents`).
+
 `config.source` (`DatabaseSource { connector, settings }`, null by default) is the connector a
 collection's pages are synced from (plugins/connectors: "letterboxd", "rss", "open-library",
 "wikipedia-films"). Set and cleared with `database.update({ source })` (undoable); written to the

@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { AddedOptions } from "../database/entities.ts";
 import { defineOperation, defineQuery } from "../define.ts";
 import {
   Backlink,
@@ -344,6 +345,7 @@ export const docUpdate = defineOperation({
         "The body's version after the update (for expectedVersion); null when not written.",
       ),
     warnings: z.array(Warning),
+    addedOptions: AddedOptions,
   }),
   scopes: ["docs:write"],
   destructive: false,

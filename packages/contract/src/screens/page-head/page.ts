@@ -109,14 +109,14 @@ export function createPageValues(id: string, ports: PageValuesPorts, changed: ()
       return last;
     },
     // Rejects when it was refused, and then what is stored shows again.
-    async write(property: DatabaseProperty, value: PropertyValue): Promise<void> {
+    async write(property: DatabaseProperty, value: PropertyValue, created?: string): Promise<void> {
       const stored = (left ? last?.page : page().document)?.properties[property.key];
       const own = { value, was: said(stored) };
       if (own.was === said(value)) ahead.delete(property.id);
       else ahead.set(property.id, own);
       changed();
       try {
-        await setValue(writer, property, id, value);
+        await setValue(writer, property, id, value, created);
       } catch (error) {
         if (ahead.get(property.id) === own) ahead.delete(property.id);
         changed();

@@ -265,6 +265,11 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
   them, or with links to nothing in their place (another program's stale edit merged into the
   write), keeps the ids and the file is written again (`staleLinks`). Files edited elsewhere are
   read as written. Tests: `relations.test.ts`.
+- **Options by name** (LYD-803, `options.test.ts`): a word in a row's file that is no option stays text and
+  adds none. One that an option had before is read as that option, and the file keeps it until the row is
+  next written. An option renamed in the `.base` (same id, another name) is renamed in rows, their files and
+  filters. Options an older app wrote without `formerNames` keep those of the database; an index built from
+  such a file has none.
 - **Two-way relations** (lydiehq/lydie#124): both ends of a pair agree in the database and in
   both files, whatever wrote the value. The rule is the runtime's ("Two-way relations" in
   @lydie/runtime's AGENTS.md); the bridge only feeds it what files say and writes the files it
