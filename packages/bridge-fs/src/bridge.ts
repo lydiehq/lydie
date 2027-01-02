@@ -213,7 +213,14 @@ type Session = {
 
 // Operations whose files are written together (see handleEvents). `ids` has each operation's
 // documents, repeats included: one `pending` count each (`bases`: its databases, `pendingBases`).
-type WriteBatch = { events: LydieEvent[]; ids: string[]; bases: string[]; done: Promise<void> };
+// `marked`: the file index says that they are ahead of the folder (`markAhead`).
+type WriteBatch = {
+  events: LydieEvent[];
+  ids: string[];
+  bases: string[];
+  marked: Promise<void>[];
+  done: Promise<void>;
+};
 
 // A document and its body (null: none; undefined: not read).
 type Row = { document: Document; body?: DocumentBody | null };
@@ -351,6 +358,7 @@ export class Bridge {
   private waiting: WriteBatch | null = null;
   // The `pending` counts of the batch being written: what goes beyond them committed after it.
   private writing: Map<string, number> | null = null;
+  private writingBases: Map<string, number> | null = null;
   private readonly unpersisted = new Set<Entry>();
   // Counts syncPaths runs: what was read before one may be out of date.
   private rescans = 0;
@@ -518,7 +526,7 @@ export class Bridge {
       path: entry.file ? filePath(entry.key) : `${entry.key}/`,
       mtime: entry.mtime,
       size: entry.size,
-      hash: `${INDEX_VERSION}${this.unwritten.has(entry.id) ? AHEAD : ""}:${entry.fmId ? "f" : "-"}:${entry.hash}${entry.fileId ? `:${entry.fileId}` : ""}`,
+      hash: `${INDEX_VERSION}${this.isAhead(entry.id) ? AHEAD : ""}:${entry.fmId ? "f" : "-"}:${entry.hash}${entry.fileId ? `:${entry.fileId}` : ""}`,
       lca: entry.lca,
       indexedAt: new Date().toISOString(),
     };
@@ -526,7 +534,49 @@ export class Bridge {
 
   private async persist(entries: Iterable<Entry>): Promise<void> {
     // One transaction, not one per file (a first open records every file).
-    await this.store.fileIndex.putMany([...entries].map((e) => this.indexRow(e)));
+    const all = [...entries];
+    const rows = all.map((e) => this.indexRow(e));
+    // As the rows say; an operation may come while they are written.
+    for (const { id } of all) {
+      if (this.isAhead(id)) this.marked.add(id);
+      else this.marked.delete(id);
+    }
+    await this.store.fileIndex.putMany(rows);
+  }
+
+  // Whether the database holds a change of this document that the write running now does not cover.
+  private isAhead(id: string): boolean {
+    const now = (this.pending.get(id) ?? 0) + (this.unwritten.has(id) ? 1 : 0);
+    return (
+      now > (this.writing?.get(id) ?? 0) ||
+      (this.pendingBases.get(id) ?? 0) > (this.writingBases?.get(id) ?? 0)
+    );
+  }
+
+  private noFileRow(id: string): FileIndexEntry {
+    return {
+      id,
+      workspaceId: this.workspaceId,
+      path: NO_FILE + id,
+      mtime: 0,
+      size: 0,
+      hash: `${INDEX_VERSION}${AHEAD}:-:`,
+      lca: null,
+      indexedAt: new Date().toISOString(),
+    };
+  }
+
+  // An operation changed these and their files wait their turn, behind a rename of many pages for
+  // instance: closed or killed before that, the next open writes them.
+  private async markAhead(ids: readonly string[]): Promise<void> {
+    const fresh = [...new Set(ids)].filter((id) => !this.marked.has(id));
+    for (const id of fresh) this.marked.add(id);
+    await this.store.fileIndex
+      .markMany(
+        fresh.map((id) => this.noFileRow(id)),
+        INDEX_VERSION + AHEAD,
+      )
+      .catch((error: unknown) => this.onError(error));
   }
 
   private async forget(ids: Iterable<string>): Promise<void> {
@@ -639,7 +689,7 @@ export class Bridge {
           : null;
         const done = await this.index();
         this.indexed = true;
-        if (this.unwritten.size > 0) await this.writeNow().catch((e: unknown) => this.fail(e));
+        if (this.unwritten.size > 0) await this.writeAgain();
         return [done, failed] as const;
       });
     } catch (error) {
@@ -814,6 +864,26 @@ export class Bridge {
 
     if (trashPlan.removed.length > 0 && !(await this.isHere())) throw FOLDER_GONE;
 
+    // Pages made here that never got a file or a row: an app that ended right after making them.
+    const known = new Set(rows.map((row) => row.id));
+    const onDisk = new Set(plan.created.map((c) => c.id));
+    for (const doc of docs) {
+      if (known.has(doc.id) || onDisk.has(doc.id) || doc.createdBy === BRIDGE_REF) continue;
+      ahead.add(doc.id);
+      this.unwritten.set(doc.id, "");
+    }
+    // A browser makes a file before it has what goes into it.
+    for (const id of ahead) {
+      const doc = dbDocs.get(id)!;
+      const parent = doc.parentId ? this.entries.get(doc.parentId)?.key : "";
+      if (this.entries.has(id) || onDisk.has(id) || parent === undefined) continue;
+      const key = joinKey(parent, fileNameFor(doc.title));
+      const at = plan.created.findIndex(({ obs }) => obs.key === key && obs.read?.text === "");
+      if (at === -1 || plan.created[at]!.obs.dir) continue;
+      await this.files.remove(filePath(key));
+      plan.created.splice(at, 1);
+    }
+
     // Apply the plans to the in-memory entries.
     const contents = new Map<string, FileContent>();
     const removed = [...plan.removed, ...trashPlan.removed].filter((e) => !ahead.has(e.id));
@@ -829,7 +899,7 @@ export class Bridge {
       entry.dir = obs.dir;
       entry.trashed = isTrashKey(obs.key);
       entry.stale = false;
-      if (ahead.has(entry.id)) {
+      if (ahead.has(entry.id) && !onDisk.has(entry.id)) {
         // What both last agreed on stays the base its write merges from.
       } else if (obs.file && read) {
         entry.file = true;
@@ -1816,7 +1886,7 @@ export class Bridge {
         await this.baseToDisk(id, previous);
       } catch (error) {
         this.baseDirty.set(id, previous);
-        this.couldNotWrite(id, error);
+        await this.couldNotWrite(id, error);
       }
     }
   }
@@ -2784,16 +2854,19 @@ export class Bridge {
     // not overwrite them from disk (it would undo the operation).
     for (const id of ids) this.pending.set(id, (this.pending.get(id) ?? 0) + 1);
     for (const id of bases) this.pendingBases.set(id, (this.pendingBases.get(id) ?? 0) + 1);
+    const marked = this.markAhead([...ids, ...bases]);
     let batch = this.waiting;
     if (batch) {
       batch.events.push(...events);
       batch.ids.push(...ids);
       batch.bases.push(...bases);
+      batch.marked.push(marked);
     } else {
       const next: WriteBatch = {
         events: [...events],
         ids: [...ids],
         bases: [...bases],
+        marked: [marked],
         done: Promise.resolve(),
       };
       this.waiting = batch = next;
@@ -2801,11 +2874,16 @@ export class Bridge {
         async () => {
           // Operations from now on wait for the next batch.
           if (this.waiting === next) this.waiting = null;
+          await Promise.all(next.marked);
           const counts = new Map<string, number>();
           for (const id of next.ids) counts.set(id, (counts.get(id) ?? 0) + 1);
+          this.writingBases = new Map();
+          for (const id of next.bases)
+            this.writingBases.set(id, (this.writingBases.get(id) ?? 0) + 1);
           try {
             await this.writeNow(next.events, counts);
           } finally {
+            this.writingBases = null;
             for (const [ids, pending] of [
               [next.ids, this.pending],
               [next.bases, this.pendingBases],
@@ -2816,6 +2894,7 @@ export class Bridge {
                 else pending.delete(id);
               }
             }
+            await this.settleUnwritten();
           }
         },
         { urgent: true },
@@ -2845,42 +2924,40 @@ export class Bridge {
       this.failed = null;
       for (const id of again) if (!failed.has(id)) this.unwritten.delete(id);
       for (const [id, why] of failed) this.unwritten.set(id, why);
-      await this.settleUnwritten();
     }
   }
 
-  private couldNotWrite(id: string, error: unknown): void {
+  private async writeAgain(): Promise<void> {
+    await this.writeNow().catch((error: unknown) => this.fail(error));
+    await this.settleUnwritten();
+  }
+
+  private async couldNotWrite(id: string, error: unknown): Promise<void> {
     (this.failed ?? this.unwritten).set(id, whyUnsaved(error));
-    // It never got a file: made anew by the next try.
-    const entry = this.entries.get(id);
-    if (entry && !entry.file && !entry.dir) this.dropEntry(id);
     this.fail(error);
+    // It never got a file: made anew by the next try. Its folder may only have been counted on, for
+    // a page inside it.
+    const entry = this.entries.get(id);
+    if (!entry || entry.file) return;
+    if (!(await isDirectory(this.files, entry.key).catch(() => false))) this.dropEntry(id);
   }
 
   // Marks what is unwritten in the file index, tells the windows, and sets the next try.
   private async settleUnwritten(): Promise<void> {
     const now = [...this.unwritten.keys()];
-    if (now.length === 0 && this.marked.size === 0) return;
-    const saved = [...this.marked].filter((id) => !this.unwritten.has(id));
-    const rows = [...now.filter((id) => !this.marked.has(id)), ...saved].flatMap((id) => {
-      const entry = this.entries.get(id);
-      if (entry) return this.indexRow(entry);
-      if (!this.unwritten.has(id)) return [];
-      return {
-        id,
-        workspaceId: this.workspaceId,
-        path: NO_FILE + id,
-        mtime: 0,
-        size: 0,
-        hash: `${INDEX_VERSION}${AHEAD}:-:`,
-        lca: null,
-        indexedAt: new Date().toISOString(),
-      };
-    });
-    await this.store.fileIndex.putMany(rows);
-    await this.forget(saved.filter((id) => !this.entries.has(id)));
-    this.marked.clear();
-    for (const id of now) this.marked.add(id);
+    if (now.length === 0 && this.marked.size === 0 && !this._unsaved) return;
+    await this.markAhead(now);
+    const without = now.filter((id) => !this.entries.has(id));
+    if (without.length > 0) {
+      await this.store.fileIndex.putMany(without.map((id) => this.noFileRow(id)));
+    }
+    // Marked, and their files need no write after all.
+    const settled = [...this.marked].filter((id) => !this.isAhead(id));
+    const entries = settled.flatMap((id) => this.entries.get(id) ?? []);
+    if (entries.length > 0) await this.persist(entries);
+    const gone = settled.filter((id) => !this.entries.has(id));
+    for (const id of gone) this.marked.delete(id);
+    if (gone.length > 0) await this.forget(gone);
 
     const reason = now.map((id) => this.unwritten.get(id)!).find((why) => why !== "") ?? "";
     const before = this._unsaved;
@@ -2902,7 +2979,7 @@ export class Bridge {
       this.retry.after = Math.min(this.retry.after * 2, RETRY_MAX_MS);
       if (this.closed) return;
       this.queue
-        .run(() => this.writeNow(), { urgent: true })
+        .run(() => this.writeAgain(), { urgent: true })
         .catch((error: unknown) => this.fail(error));
     }, this.retry.after);
     (timer as { unref?: () => void }).unref?.();
@@ -2942,7 +3019,7 @@ export class Bridge {
           const p = await this.placeDoc(id, touchedFolders, new Set(), false, doc);
           if (p) placed.push(p);
         } catch (error) {
-          this.couldNotWrite(id, error);
+          await this.couldNotWrite(id, error);
         }
       }
       await this.writeContents(placed, propertiesOnly(events));
@@ -3120,7 +3197,7 @@ export class Bridge {
       try {
         return await this.writeContent(p, row);
       } catch (error) {
-        this.couldNotWrite(p.entry.id, error);
+        await this.couldNotWrite(p.entry.id, error);
         return null;
       }
     });

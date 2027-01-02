@@ -121,6 +121,9 @@ export type Store = {
     list(workspaceId: string): Promise<FileIndexEntry[]>;
     // Many entries in one transaction (an index of a whole folder).
     putMany(entries: readonly FileIndexEntry[]): Promise<void>;
+    // Puts `mark` in place of what stands before the first ":" of these entries' hashes, and adds
+    // those that are not there. Their texts are not written again.
+    markMany(entries: readonly FileIndexEntry[], mark: string): Promise<void>;
     remove(id: string): Promise<void>;
     removeMany(ids: readonly string[]): Promise<void>;
   };
@@ -495,6 +498,25 @@ export async function createStore(
              SELECT value ->> 'id', value ->> 'workspaceId', value ->> 'path', value ->> 'mtime',
                     value ->> 'size', value ->> 'hash', value ->> 'lca', value ->> 'indexedAt'
              FROM json_each(?)`,
+            [rows],
+          );
+        });
+      },
+      async markMany(entries, mark) {
+        if (entries.length === 0) return;
+        const rows = JSON.stringify(entries);
+        await db.writeTransaction(async (tx) => {
+          await tx.execute(
+            `UPDATE file_index SET hash = ? || substr(hash, instr(hash, ':'))
+             WHERE id IN (SELECT value ->> 'id' FROM json_each(?))`,
+            [mark, rows],
+          );
+          await tx.execute(
+            `INSERT INTO file_index (${FILE_INDEX_COLUMNS})
+             SELECT value ->> 'id', value ->> 'workspaceId', value ->> 'path', value ->> 'mtime',
+                    value ->> 'size', value ->> 'hash', value ->> 'lca', value ->> 'indexedAt'
+             FROM json_each(?)
+             WHERE value ->> 'id' NOT IN (SELECT id FROM file_index)`,
             [rows],
           );
         });
