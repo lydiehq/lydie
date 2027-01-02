@@ -28,7 +28,7 @@ import type {
   ViewInput,
 } from "@lydie/contract";
 import { fromBase, frontmatterBlock, toBase } from "@lydie/contract/files";
-import { merge3, parse, reconcile, rewriteLinks, save } from "@lydie/markdown";
+import { merge3, reconcile, rewriteLinks, save } from "@lydie/markdown";
 import type { DocInput, ParseResult, ReplaceStepJSON, TextConflict } from "@lydie/markdown";
 import {
   bodyVersion,

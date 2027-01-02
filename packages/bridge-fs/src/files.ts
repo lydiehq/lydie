@@ -61,7 +61,7 @@ export type VaultFiles = {
   replace(
     path: VaultPath,
     data: Uint8Array | string,
-    seen?: { mtime: number; size: number } | null,
+    seen?: { mtime: number; size: number; id?: string } | null,
   ): Promise<{ mtime: number; size: number; id?: string } | null>;
   // Moves a file or folder, creating the destination's parent. Refuses to overwrite (a case-only
   // rename is not an overwrite). false when there is nothing at `from`.
@@ -109,16 +109,21 @@ export async function writeIfUnchanged(
   files: VaultFiles,
   path: VaultPath,
   data: Uint8Array | string,
-  seen: { mtime: number; size: number } | null,
+  seen: { mtime: number; size: number; id?: string } | null,
 ): Promise<{ mtime: number; size: number; id?: string } | null> {
   return files.replace(path, data, seen);
 }
 
 // For `replace`: whether a file is as it has to be.
 export const mayReplace = (
-  now: { mtime: number; size: number } | null,
-  seen: { mtime: number; size: number } | null | undefined,
-): boolean => (seen === undefined ? now !== null : isAsSeen(now, seen));
+  now: { mtime: number; size: number; id?: string } | null,
+  seen: { mtime: number; size: number; id?: string } | null | undefined,
+): boolean => {
+  if (seen === undefined) return now !== null;
+  // Another file of the same size, saved in the same millisecond.
+  if (now?.id !== undefined && seen?.id !== undefined && now.id !== seen.id) return false;
+  return isAsSeen(now, seen);
+};
 
 export function isAsSeen(
   now: { mtime: number; size: number } | null,
