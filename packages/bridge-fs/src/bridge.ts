@@ -18,6 +18,7 @@ import type {
   BaseDefinition,
   DatabaseDefinition,
   DatabaseProperty,
+  DefinitionInput,
   Document,
   DocumentBody,
   LydieEvent,
@@ -40,7 +41,7 @@ import {
   targetKey,
   uuid,
 } from "@lydie/runtime";
-import type { BlobEntry, DbRead, Extracted, LinkRow, Runtime } from "@lydie/runtime";
+import type { BlobEntry, DbRead, Extracted, ExtractedLink, LinkRow, Runtime } from "@lydie/runtime";
 import type { DocWithBody, FileIndexEntry, Store } from "@lydie/store";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 
@@ -55,7 +56,7 @@ import {
   obsidianTypes,
   sameDefinition,
 } from "./databases.ts";
-import { exists, isDirectory, readFileState } from "./files.ts";
+import { exists, isAsSeen, isDirectory, readFileState, writeIfUnchanged } from "./files.ts";
 import type { FileRead, VaultFiles } from "./files.ts";
 import { hashOf } from "./hash.ts";
 import { assignId, defaultId, deriveId } from "./ids.ts";
@@ -82,6 +83,15 @@ import {
   TRASH_DIR,
   uniqueName,
 } from "./paths.ts";
+import type {
+  AttachedPeer,
+  Landed,
+  PeerDocument,
+  PeerFolder,
+  PeerHooks,
+  PeerRead,
+  PeerResult,
+} from "./peer.ts";
 import { mapLimit, SerialQueue } from "./queue.ts";
 import { scan, unchanged } from "./scan.ts";
 import type { DiskEntry } from "./scan.ts";
@@ -134,6 +144,8 @@ type Entry = {
   fileId?: string;
   // Last agreed file text: the base for three-way merges.
   lca: string | null;
+  // A sync peer's text the file held while the database was still at `lca`. In memory only.
+  ahead?: string;
   trashed: boolean;
   // Indexed by another INDEX_VERSION: re-read even if unchanged.
   stale?: boolean;
@@ -190,6 +202,8 @@ export type BridgeOptions = {
   // How new links are written (folder setting `linkFormat`, default "wiki"). Relation and file
   // values in frontmatter stay `[[wikilinks]]` either way: Obsidian resolves only those there.
   linkFormat?: LinkFormat;
+  // A sync peer will be attached: what moved while the folder was closed is found as one needs it.
+  hasPeer?: boolean;
   watch?: WatchOptions;
   // The actor that editor saves run as.
   actor: Actor;
@@ -372,6 +386,7 @@ export class Bridge {
   private readonly statusListeners = new Set<(status: VaultStatus) => void>();
   private readonly changeListeners = new Set<(change: ExternalChange) => void>();
   private readonly conflictListeners = new Set<(conflict: FileConflict) => void>();
+  private syncPeer: PeerHooks | null = null;
   private readonly onError: (error: unknown) => void;
   private closed = false;
   private readonly stopping = signal();
@@ -431,6 +446,14 @@ export class Bridge {
   onConflict(listener: (conflict: FileConflict) => void): () => void {
     this.conflictListeners.add(listener);
     return () => this.conflictListeners.delete(listener);
+  }
+
+  private get hasPeer(): boolean {
+    return this.syncPeer !== null || this.options.hasPeer === true;
+  }
+
+  private settled(ids: readonly string[]): void {
+    if (ids.length) this.syncPeer?.onSettled(ids);
   }
 
   // Resolves when queued work and pending watcher batches are done (tests, CLI exit).
@@ -526,11 +549,15 @@ export class Bridge {
 
   private async persist(entries: Iterable<Entry>): Promise<void> {
     // One transaction, not one per file (a first open records every file).
-    await this.store.fileIndex.putMany([...entries].map((e) => this.indexRow(e)));
+    const rows = [...entries].map((e) => this.indexRow(e));
+    await this.store.fileIndex.putMany(rows);
+    this.settled(rows.map((r) => r.id));
   }
 
   private async forget(ids: Iterable<string>): Promise<void> {
-    await this.store.fileIndex.removeMany([...ids]);
+    const gone = [...ids];
+    await this.store.fileIndex.removeMany(gone);
+    this.settled(gone);
   }
 
   private fromRow(row: FileIndexEntry): Entry {
@@ -1262,6 +1289,7 @@ export class Bridge {
       const entry = obs.read?.fileId ? byFile.get(obs.read.fileId) : undefined;
       if (entry && !obs.read?.content.id && gone.has(entry.id)) pair(entry, obs, true);
     }
+    if (this.hasPeer) this.splitNotes(same, remaining, moved, observed);
     // Saved by writing a new file over the old one, or in a folder whose files have no identity:
     // only what it says is left to go by.
     if (!idFor) {
@@ -1302,6 +1330,36 @@ export class Bridge {
       created.push({ obs, id, fmId: fm !== null && id === fm });
     }
     return { same, moved, created, removed: [...gone.values()] };
+  }
+
+  // A note another program moved while its folder stayed: the file's `id:` says which document
+  // it is, so that one moves, and the folder it left is a new document with the same children.
+  private splitNotes(
+    same: Plan["same"],
+    remaining: Set<Observed>,
+    moved: Plan["moved"],
+    observed: ReadonlyMap<string, DiskEntry>,
+  ): void {
+    const left = new Map(
+      same
+        .filter((p) => p.entry.file && !p.obs.file && !this.schemas.has(p.entry.id))
+        .map((p) => [p.entry.id, p]),
+    );
+    for (const obs of [...remaining]) {
+      const id = obs.read?.content.id;
+      const was = id ? left.get(id) : undefined;
+      if (!id || !was) continue;
+      left.delete(id);
+      same.splice(same.indexOf(was), 1);
+      remaining.delete(obs);
+      moved.push({ entry: was.entry, obs, changed: true });
+      remaining.add({ ...observed.get(was.entry.key)! });
+      for (const child of [...same]) {
+        if (parentKey(child.entry.key) !== was.entry.key) continue;
+        same.splice(same.indexOf(child), 1);
+        moved.push(child);
+      }
+    }
   }
 
   private async indexAttachments(): Promise<void> {
@@ -1396,26 +1454,7 @@ export class Bridge {
           const doc = await tx.docs.get(u.id);
           if (!doc || !tx.links.from) continue;
           const keep = (await tx.links.from(u.id)).filter((l) => !l.sourceProperty);
-          const rows: LinkRow[] = [...keep];
-          for (const link of propertyLinks(doc.properties, await relationKeysOf(tx, doc))) {
-            rows.push({
-              id: uuid(),
-              workspaceId: doc.workspaceId,
-              sourceId: doc.id,
-              sourceBlockId: null,
-              // A relation id keeps its target in the trash, as a live link would.
-              targetId:
-                (await resolveLink(tx, doc, link)) ??
-                ((await tx.docs.get(link.target)) ? link.target : null),
-              targetRef: link.target,
-              targetKey: targetKey(link.target),
-              targetHeading: link.heading,
-              targetBlockId: link.blockId,
-              kind: link.kind,
-              syntax: link.syntax,
-              sourceProperty: link.property,
-            });
-          }
+          const rows = [...keep, ...(await propertyLinkRows(tx, doc))];
           await tx.links.replaceFrom(u.id, rows);
         }
       });
@@ -1745,6 +1784,7 @@ export class Bridge {
     await this.loadSchema(entry.id);
     const applied = await this.databaseDef(entry.id);
     if (applied) this.agreedBases.set(entry.id, { text, definition: definitionKey(applied) });
+    this.settled([entry.id]);
     if (read.id && read.id !== entry.id) {
       this.baseAliases.set(read.id, entry.id);
       await this.retargetTo(read.id);
@@ -1829,6 +1869,7 @@ export class Bridge {
     const dir = entry.key;
     const home = this.basePathOf(entry);
     let def = await this.databaseDef(id);
+    this.settled([id]);
     if (!def) {
       this.schemas.delete(id);
       for (const path of [home, previousName && joinKey(dir, previousName)]) {
@@ -2281,6 +2322,9 @@ export class Bridge {
   private async newlyGone(plan: Plan, gone: Set<string>): Promise<boolean> {
     const before = gone.size;
     for (const e of plan.removed) if (e.file) gone.add(e.id);
+    if (this.hasPeer) {
+      for (const { entry, obs } of plan.same) if (entry.file && !obs.file) gone.add(entry.id);
+    }
     // New files that would have been paired with a document (by content or id, as `plan` does) had
     // its old place been seen empty.
     const hashes = new Set<string>();
@@ -2362,6 +2406,7 @@ export class Bridge {
       try {
         await this.exec("database.delete", { id });
         this.schemas.delete(id);
+        this.settled([id]);
         changed.push(id);
       } catch (error) {
         this.onError(error);
@@ -2536,8 +2581,10 @@ export class Bridge {
           });
         } else {
           const doc = await this.store.getDoc(id, { includeBody: true });
-          const moved = doc !== null && doc.document.parentId !== parentId;
-          const renamed = doc !== null && doc.document.title !== title;
+          // Trashed by an operation whose files are still to be moved: it stays as that says.
+          const live = doc !== null && doc.document.deletedAt === null;
+          const moved = live && doc.document.parentId !== parentId;
+          const renamed = live && doc.document.title !== title;
           if (moved) await this.execPlaced(entry, parentId, "doc.move", { id, parentId });
           if (renamed) await this.exec("doc.rename", { id, title });
           if (doc && read && (item.changed || doc.body?.markdown !== read.content.body)) {
@@ -2547,6 +2594,11 @@ export class Bridge {
         }
       } catch (error) {
         this.onError(error);
+        // Its folder went into the trash meanwhile: an entry without a document would hide it.
+        if (item.kind === "created" && !(await this.store.getDoc(id, { includeBody: false }))) {
+          this.dropEntry(id);
+          continue;
+        }
         applied = item.kind === "created";
       }
       if (applied) this.applyObserved(entry, item.obs);
@@ -2618,6 +2670,7 @@ export class Bridge {
     entry.dir = obs.dir;
     entry.stale = false;
     entry.seen = undefined;
+    entry.ahead = undefined;
     if (obs.file && obs.read) {
       entry.file = true;
       entry.hash = obs.read.hash;
@@ -2757,7 +2810,7 @@ export class Bridge {
         this.onError(error);
       }
       this.dropEntry(id);
-      await this.store.fileIndex.remove(id);
+      await this.forget([id]);
       out.push(id);
     }
     return out;
@@ -3013,17 +3066,19 @@ export class Bridge {
     // Another program moved or deleted the file and the watcher has not reported it yet: rescan
     // first so the change lands where the file is now. If the file is gone, the database's version
     // is written back as a new file rather than dropped.
-    if (entry && !entry.trashed && !rescanned && !(await this.present(entry))) {
-      const lostKey = entry.key;
+    const movedElsewhere = async (lost: Entry) => {
+      const lostKey = lost.key;
       await this.syncPaths([""], new Set([id]));
-      entry = this.entries.get(id);
-      if (!entry) {
+      if (!this.entries.has(id)) {
         const row = await this.store.getDoc(id, { includeBody: true });
         if (row) await this.recover(row, lostKey);
         return null;
       }
       visiting.delete(id);
       return this.placeDoc(id, folders, visiting, true);
+    };
+    if (entry && !entry.trashed && !rescanned && !(await this.present(entry))) {
+      return movedElsewhere(entry);
     }
 
     if (doc.deletedAt) {
@@ -3037,7 +3092,15 @@ export class Bridge {
         p = parent.document.parentId;
       }
       const rootEntry = this.entries.get(root.id);
-      if (rootEntry && !rootEntry.trashed) await this.moveToTrash(rootEntry, root, folders);
+      if (rootEntry && !rootEntry.trashed) {
+        if (!(await this.moveToTrash(rootEntry, root, folders, rescanned))) {
+          await this.syncPaths([""], new Set([root.id]));
+          visiting.delete(id);
+          return this.placeDoc(id, folders, visiting, true);
+        }
+      }
+      const outside = this.entries.get(id);
+      if (outside && !outside.trashed) await this.moveToTrash(outside, doc, folders, true);
       return null;
     }
 
@@ -3086,7 +3149,14 @@ export class Bridge {
       if (parentKey(entry.key) !== folder || titleOf(current) !== doc.title) {
         const wanted = titleOf(current) === doc.title ? current : fileNameFor(doc.title);
         const target = joinKey(folder, await this.freeName(folder, wanted, id));
-        if (target !== entry.key) await this.relocate(entry, target, folders);
+        // Not found where it was: another program moved the file since it was last looked for.
+        // Not found by a scan of the whole folder either: it is gone, and written again below.
+        if (
+          target !== entry.key &&
+          !(await this.relocate(entry, target, folders, { missing: rescanned }))
+        ) {
+          return movedElsewhere(entry);
+        }
       }
     }
     folders.add(parentKey(entry.key));
@@ -3149,7 +3219,10 @@ export class Bridge {
     row: Row,
   ): Promise<Written | null> {
     let body = row.body === undefined ? undefined : (row.body?.markdown ?? null);
-    const current = entry.file ? await readFileState(this.files, filePath(entry.key)) : null;
+    const onDisk = entry.file ? await readFileState(this.files, filePath(entry.key)) : null;
+    // Deleted by another program right after a sync peer wrote it: written again with that text.
+    const ahead = onDisk === null && entry.file && entry.ahead !== undefined ? entry.ahead : null;
+    const current = onDisk ?? (ahead === null ? null : { text: ahead, hash: await hashOf(ahead) });
     if (current && current.text === null) return null; // not UTF-8: never written
     if (tidies && entry.file && !current) {
       this.missing.add(entry.id);
@@ -3176,21 +3249,39 @@ export class Bridge {
       body = (await this.store.getDoc(entry.id, { includeBody: true }))?.body?.markdown ?? null;
     }
     let source: string;
+    // What the database holds, as a file: without what another program did to it.
+    let ours: string | null = null;
+    let rebased: { base: string; disk: string } | null = null;
     if (current?.text != null && content) {
       const text = current.text;
       const eol = dominantEol(text);
       const nextBody = body == null ? content.body : fitBody(content.body, body, eol);
-      let prefix = content.prefix;
-      const frontmatter = mergeFrontmatter(content.frontmatter, properties);
-      if (JSON.stringify(frontmatter) !== JSON.stringify(content.frontmatter ?? {})) {
+      const prefixWith = (values: Properties) => {
+        const frontmatter = mergeFrontmatter(content.frontmatter, values);
+        if (JSON.stringify(frontmatter) === JSON.stringify(content.frontmatter ?? {})) {
+          return content.prefix;
+        }
         try {
-          prefix = headFor(content.prefix, frontmatter, eol);
+          return headFor(content.prefix, frontmatter, eol);
         } catch (error) {
           // Invalid YAML in the file: its frontmatter is left alone.
           this.onError(error);
+          return content.prefix;
         }
-      }
+      };
+      // Another program changed the file too: its properties by key, only the body as text.
+      const agreed =
+        current.hash !== entry.hash && entry.lca !== null ? readContent(entry.lca) : null;
+      const merged =
+        agreed && !agreed.frontmatterError && !content.frontmatterError
+          ? mergeProperties(agreed.properties, properties, content.properties)
+          : null;
+      const prefix = prefixWith(merged ?? properties);
       source = prefix + nextBody;
+      if (agreed && merged) {
+        rebased = { base: prefix + agreed.body, disk: prefix + content.body };
+        ours = prefixWith(properties) + nextBody;
+      }
     } else {
       // A new file. Documents Lydie creates carry their id (plan §3).
       const writeId = created && !Object.hasOwn(properties, "id");
@@ -3202,19 +3293,29 @@ export class Bridge {
       const head = Object.keys(frontmatter).length ? frontmatterBlock(frontmatter) : "";
       source = head + (body ?? "");
     }
-    const wrote = await this.writeFile(entry, source, current, tidies);
+    if (ahead !== null) {
+      const merged = merge3(rebased?.base ?? entry.lca ?? "", source, rebased?.disk ?? ahead);
+      if (merged.clean) source = merged.text;
+    }
+    const wrote = await this.writeFile(entry, source, onDisk, { tidies, rebased });
     if (!wrote) {
       this.missing.add(entry.id);
       return null;
     }
     const { final, conflicts, external } = wrote;
     const from = { body, parentId: row.document.parentId, properties: row.document.properties };
-    return { entry, source, final, conflicts, external, from, emptyBody: body === null && created };
+    const emptyBody = body === null && created;
+    return { entry, source: ours ?? source, final, conflicts, external, from, emptyBody };
   }
 
   private async present(entry: Entry): Promise<boolean> {
     if (entry.file) return exists(this.files, filePath(entry.key));
     return isDirectory(this.files, entry.key);
+  }
+
+  private async allPresent(key: string): Promise<boolean> {
+    const found = await mapLimit(this.subtree(key), 32, (e) => this.present(e));
+    return found.every(Boolean);
   }
 
   // Writes the database's version of a document whose file another program deleted while an
@@ -3257,7 +3358,7 @@ export class Bridge {
   // Writes a document's file and brings the database to what landed (see writeFile).
   private async writeDocument(entry: Entry, source: string, state: FileRead | null) {
     const agreed = { lca: entry.lca, hash: entry.hash };
-    const wrote = await this.writeFile(entry, source, state, true);
+    const wrote = await this.writeFile(entry, source, state, { tidies: true });
     if (!wrote) return;
     const { final, conflicts } = wrote;
     if (conflicts) await this.saveConflict(entry, source, conflicts);
@@ -3268,14 +3369,47 @@ export class Bridge {
   // since the bridge last saw it: then the change is merged three ways (base: the last agreed
   // text). A true conflict keeps the disk version in the file; the caller saves this version next
   // to it as `<name>.conflict-<time>.md` (`conflicts`). `external`: the file had changed.
-  // `tidies`: null when the file is gone by then (see Placed).
-  private async writeFile(entry: Entry, source: string, state: FileRead | null, tidies = false) {
+  // `rebased`: the agreed and the disk's text to merge with instead, with what `source` took from
+  // the disk already in both. `tidies`: null when the file is gone by then (see Placed).
+  private async writeFile(
+    entry: Entry,
+    source: string,
+    seen: FileRead | null,
+    {
+      tidies = false,
+      rebased = null,
+    }: { tidies?: boolean | undefined; rebased?: { base: string; disk: string } | null } = {},
+  ) {
     const path = filePath(entry.key);
+    for (let state = seen, attempt = 0; ; attempt++) {
+      const written = await this.tryWriteFile(
+        entry,
+        path,
+        source,
+        state,
+        attempt,
+        attempt === 0 ? rebased : null,
+      );
+      if (written) return written;
+      state = await readFileState(this.files, path);
+      if (tidies && seen && !state) return null;
+    }
+  }
+
+  // Null when another program changed the file after `state` was read.
+  private async tryWriteFile(
+    entry: Entry,
+    path: string,
+    source: string,
+    state: FileRead | null,
+    attempt: number,
+    rebased: { base: string; disk: string } | null,
+  ) {
     let final = source;
     let conflicts: TextConflict[] | null = null;
     const current = state?.text ?? null;
     if (state && current !== null && state.hash !== entry.hash && current !== source) {
-      const merged = merge3(entry.lca ?? "", source, current);
+      const merged = merge3(rebased?.base ?? entry.lca ?? "", source, rebased?.disk ?? current);
       if (merged.clean) {
         final = merged.text;
       } else {
@@ -3287,7 +3421,10 @@ export class Bridge {
     if (current !== final) {
       // The bytes written are the text's UTF-8, so its hash is theirs: no reading back.
       const hash = await hashOf(final);
-      const written = await this.files[tidies && state ? "replace" : "write"](path, final);
+      const written =
+        attempt < 10
+          ? await writeIfUnchanged(this.files, path, final, state)
+          : await this.files.write(path, final);
       if (!written) return null;
       const { mtime, size, id } = written;
       entry.hash = hash;
@@ -3303,6 +3440,7 @@ export class Bridge {
     entry.file = true;
     entry.lca = final;
     entry.seen = undefined;
+    entry.ahead = undefined;
     return { final, conflicts, external };
   }
 
@@ -3386,10 +3524,10 @@ export class Bridge {
     entry: Entry,
     ours: string,
     conflicts: TextConflict[],
-  ): Promise<string> {
+  ): Promise<string | null> {
     const at = new Date().toISOString();
     const stamp = at.replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
-    const folder = parentKey(entry.key);
+    const folder = entry.trashed ? "" : parentKey(entry.key);
     const name = await this.freeName(folder, `${baseName(entry.key)}.conflict-${stamp}`, "");
     const key = joinKey(folder, name);
     await this.files.write(filePath(key), ours);
@@ -3423,7 +3561,7 @@ export class Bridge {
         title: titleOf(name),
         properties: this.dbProperties(parentId, content),
         markdown: content.body,
-        afterId: entry.id,
+        ...(entry.trashed ? {} : { afterId: entry.id }),
       });
       this.noteId(copy);
       await this.persist([copy]);
@@ -3445,18 +3583,39 @@ export class Bridge {
     });
     for (const session of this.sessions.get(entry.id) ?? []) session.handle.onConflict?.(conflict);
     for (const listener of this.conflictListeners) listener(conflict);
-    return key;
+    return conflictId;
   }
 
-  // Moves a document's file and folder to `target` and rewrites links that pointed at the old paths.
-  private async relocate(entry: Entry, target: string, folders: Set<string>): Promise<void> {
+  // Moves what a document has on disk. False when it is not there and may not be `missing`: then
+  // nothing was changed. A folder that is gone while the note was there is looked for afterwards.
+  private async moveFiles(
+    entry: Entry,
+    from: string,
+    target: string,
+    missing = false,
+  ): Promise<boolean> {
+    const moved = entry.file && (await this.files.move(filePath(from), filePath(target)));
+    if (entry.file && !moved && !missing) return false;
+    if (entry.dir && !(await this.files.move(from, target))) {
+      if (!moved && !missing) return false;
+      entry.dir = false;
+      void this.queue.run(() => this.syncPaths([""])).catch((error: unknown) => this.fail(error));
+    }
+    return true;
+  }
+
+  // Moves a document's file and folder to `target` and, with `derive`, rewrites links that pointed
+  // at the old paths. False when another program moved them first, unless they may be `missing`.
+  private async relocate(
+    entry: Entry,
+    target: string,
+    folders: Set<string>,
+    { derive = true, missing = false }: { derive?: boolean; missing?: boolean } = {},
+  ): Promise<boolean> {
     const from = entry.key;
     const oldFolder = parentKey(from);
-    if (entry.file) await this.files.move(filePath(from), filePath(target));
-    if (entry.dir) {
-      await this.files.move(from, target);
-      this.findFilesLater();
-    }
+    if (!(await this.moveFiles(entry, from, target, missing))) return false;
+    if (entry.dir) this.findFilesLater();
     const moved = this.rekey(from, target);
     const oldKeys = new Map(moved.map((e) => [e.id, rebase(e.key, target, from)]));
     for (const e of moved) this.noteId(e, oldKeys.get(e.id));
@@ -3465,11 +3624,13 @@ export class Bridge {
     await this.cleanupFolder(oldFolder);
     // Rows first: their relation links are written from ids, so the body links rewritten next
     // never decide what a relation points at.
-    await this.relinkRows(new Set(moved.map((e) => e.id)));
-    await this.rewriteLinksTo(
-      moved.map((e) => e.id),
-      oldKeys,
-    );
+    if (derive) {
+      await this.relinkRows(new Set(moved.map((e) => e.id)));
+      await this.rewriteLinksTo(
+        moved.map((e) => e.id),
+        oldKeys,
+      );
+    }
     // Moved databases: their .base file takes the folder's new name and membership filter.
     for (const e of moved) {
       if (!this.schemas.has(e.id)) continue;
@@ -3477,7 +3638,8 @@ export class Bridge {
       this.baseDirty.set(e.id, adopted ? undefined : baseFileFor(oldKeys.get(e.id)!));
     }
     // Rows whose values were links to nothing may name the new path (Obsidian's rules).
-    await this.resolveRowLinks(moved);
+    if (derive) await this.resolveRowLinks(moved);
+    return true;
   }
 
   // After moves found on disk (another program, or while closed): Lydie keeps the ids, so it
@@ -3502,7 +3664,7 @@ export class Bridge {
     const placed: Placed[] = [];
     for (const rowId of await this.rowsReferencing(ids)) {
       const entry = this.entries.get(rowId);
-      if (!entry || entry.trashed) continue;
+      if (!entry || entry.trashed || this.syncPeer?.mayEdit?.(rowId) === false) continue;
       placed.push({ entry, created: false, isDatabase: this.schemas.has(rowId), tidies: true });
     }
     await this.writeContents(placed, new Set(placed.map((p) => p.entry.id)));
@@ -3520,21 +3682,24 @@ export class Bridge {
     }
   }
 
-  private async moveToTrash(entry: Entry, doc: Document, folders: Set<string>): Promise<void> {
+  // False when another program moved one of the files first. With a sync peer that is asked of
+  // everything in the folder: a note moved out of it would be taken for a new document with the
+  // same text.
+  private async moveToTrash(
+    entry: Entry,
+    doc: Document,
+    folders: Set<string>,
+    missing = false,
+  ): Promise<boolean> {
     const from = entry.key;
     const trashFolder = parentKey(from) === "" ? TRASH_DIR : joinKey(TRASH_DIR, parentKey(from));
-    let name = baseName(from);
-    for (let i = 1; ; i++) {
-      const key = joinKey(trashFolder, name);
-      if (!(await exists(this.files, filePath(key))) && !(await exists(this.files, key))) break;
-      name = `${baseName(from)} ${i}`;
+    const target = await this.freeTrashKey(trashFolder, baseName(from));
+    if (!missing && this.syncPeer && !(await this.allPresent(from))) return false;
+    if (!(await this.moveFiles(entry, from, target, missing))) return false;
+    if (missing && entry.lca !== null && !(await exists(this.files, filePath(target)))) {
+      await this.files.write(filePath(target), entry.lca);
     }
-    const target = joinKey(trashFolder, name);
-    if (entry.file) await this.files.move(filePath(from), filePath(target));
-    if (entry.dir) {
-      await this.files.move(from, target);
-      this.findFilesLater();
-    }
+    if (entry.dir) this.findFilesLater();
     const moved = this.rekey(from, target);
     const deletedAt = doc.deletedAt!;
     for (const e of moved) {
@@ -3552,9 +3717,26 @@ export class Bridge {
       };
       this.endSessions(e.id);
     }
+    if (this.syncPeer) {
+      await this.absorbTrashed(moved);
+      if (entry.dir) await this.adoptTrashed(target, doc);
+    }
     await this.persist(moved);
     folders.add(parentKey(from));
     await this.cleanupFolder(parentKey(from));
+    return true;
+  }
+
+  private async freeTrashKey(folder: string, wanted: string): Promise<string> {
+    let key = joinKey(folder, wanted);
+    for (
+      let i = 1;
+      (await exists(this.files, filePath(key))) || (await exists(this.files, key));
+      i++
+    ) {
+      key = joinKey(folder, `${wanted} ${i}`);
+    }
+    return key;
   }
 
   private async restoreFromTrash(
@@ -3562,6 +3744,7 @@ export class Bridge {
     doc: Document,
     folder: string,
     folders: Set<string>,
+    derive = true,
   ): Promise<Entry> {
     const from = entry.key;
     const name = await this.freeName(folder, fileNameFor(doc.title), entry.id);
@@ -3575,18 +3758,22 @@ export class Bridge {
     for (const e of moved) {
       delete this.meta.files.trash[e.id];
       this.noteId(e);
+      // The file names the folder, which may have moved meanwhile.
+      if (this.schemas.has(e.id)) this.baseDirty.set(e.id, undefined);
     }
     // Restored together: the subtree's other documents are live again too (and stay in it).
     await this.persist(moved);
     folders.add(folder);
     await this.removeEmptyTrashFolders(parentKey(from));
     // Rows written meanwhile name it by id; it may also come back under another name.
-    await this.relinkRows(new Set(moved.map((e) => e.id)));
+    if (derive) await this.relinkRows(new Set(moved.map((e) => e.id)));
     return entry;
   }
 
   private async removeEmptyTrashFolders(key: string): Promise<void> {
     for (let k = key; isTrashKey(k) && k !== TRASH_DIR; k = parentKey(k)) {
+      // A trashed document that is only a folder is still in the trash when nothing is in it.
+      if (this.entryAt(k)?.file === false) break;
       if (!(await this.files.removeIfEmpty(k))) break;
     }
   }
@@ -3636,6 +3823,7 @@ export class Bridge {
     for (const sourceId of sources) {
       const entry = this.entries.get(sourceId);
       if (!entry || entry.trashed || !entry.file) continue;
+      if (this.syncPeer?.mayEdit?.(sourceId) === false) continue;
       const links = await this.store.ports.db.read(
         async (tx) => (await tx.links.from?.(sourceId)) ?? [],
       );
@@ -3696,6 +3884,625 @@ export class Bridge {
         rows.map((l) => ({ ...l, targetId: target(l) ?? l.targetId })),
       );
     });
+  }
+
+  // ---- A sync peer (peer.ts)
+
+  // One sync peer at a time. `onSettled` hears which documents' files, places or definitions the
+  // bridge has just brought in step, whoever changed them (the peer too), while it still holds
+  // the queue. While one is attached every note has its `id:`, and a file that names a document is
+  // that document also where its folder stayed behind (`splitNotes`).
+  attachPeer(
+    onSettled: PeerHooks["onSettled"],
+    options: Omit<PeerHooks, "onSettled"> = {},
+  ): AttachedPeer {
+    if (this.syncPeer) throw new Error("A sync peer is attached already");
+    const hooks = { onSettled, ...options };
+    this.syncPeer = hooks;
+    return {
+      run: (task) => this.runPeer(task),
+      detach: () => {
+        if (this.syncPeer === hooks) this.syncPeer = null;
+      },
+    };
+  }
+
+  private async runPeer<T>(task: (folder: PeerFolder) => Promise<T>): Promise<T> {
+    return this.queue.run(async () => {
+      if (this.closed || !this.indexed) throw new Error("The folder is not open");
+      if (this.unwritten.size > 0) {
+        const ids = [...this.unwritten.keys()];
+        this.unwritten.clear();
+        await this.writeEvents([], ids);
+      }
+      try {
+        return await task({
+          read: (ids) => this.readForPeer(ids),
+          apply: (documents) => this.applyRemote(documents),
+          setOrder: (documents) => this.setOrder(documents),
+          keepConflict: async (id, text, conflicts) => {
+            const entry = this.entries.get(id);
+            return entry ? this.saveConflict(entry, text, conflicts) : null;
+          },
+        });
+      } finally {
+        await this.persistDeferred();
+        await this.meta.flush();
+      }
+    });
+  }
+
+  private async setOrder(wanted: Iterable<{ id: string; sortKey: string }>): Promise<void> {
+    const keys = new Map([...wanted].map((d) => [d.id, d.sortKey]));
+    if (keys.size === 0) return;
+    await this.store.ports.db.write(async (tx) => {
+      for (const doc of await tx.docs.tree(this.workspaceId, { includeDeleted: true })) {
+        const sortKey = keys.get(doc.id);
+        if (sortKey === undefined || sortKey === doc.sortKey || this.isPending(doc.id)) continue;
+        await tx.docs.update(doc.id, { sortKey });
+      }
+    });
+  }
+
+  private async readForPeer(wanted?: Iterable<string>): Promise<PeerRead> {
+    const ids = wanted ? [...new Set(wanted)] : [...this.entries.keys()];
+    const rows = wanted
+      ? await this.readRows(ids)
+      : new Map(
+          (
+            await this.store.ports.db.read((tx) =>
+              tx.docs.tree(this.workspaceId, { includeDeleted: true }),
+            )
+          ).map((document) => [document.id, { document }]),
+        );
+    const databases = await this.store.ports.db.read(
+      async (tx) => (await tx.databases?.list(this.workspaceId)) ?? [],
+    );
+    const collections = new Set(databases.filter((d) => !d.deletedAt).map((d) => d.id));
+    const documents: PeerRead["documents"] = new Map();
+    const busy: string[] = [];
+    const stuck: string[] = [];
+    for (const id of ids) {
+      const entry = this.entries.get(id);
+      const doc = rows.get(id)?.document;
+      const definition =
+        entry && !entry.trashed && collections.has(id) ? await this.databaseDef(id) : null;
+      if (this.pending.has(id) || this.pendingBases.has(id)) {
+        busy.push(id);
+        continue;
+      }
+      if (this.unwritten.has(id)) stuck.push(id);
+      if (!entry || !doc || this.unwritten.has(id)) continue;
+      documents.set(id, {
+        id,
+        parentId: doc.parentId,
+        title: doc.title,
+        sortKey: doc.sortKey,
+        trashed: entry.trashed,
+        text: textOf(entry),
+        ...(entry.trashed ? {} : { database: definition && definitionInput(definition) }),
+      });
+    }
+    return { documents, busy, stuck };
+  }
+
+  // Whether another program changed the files of these documents since the bridge last looked.
+  private async changedOutside(wanted: readonly PeerDocument[]): Promise<boolean> {
+    for (const { id } of wanted) {
+      const entry = this.entries.get(id);
+      if (!entry || entry.trashed) continue;
+      const file = await this.files.stat(filePath(entry.key));
+      if (!isAsSeen(file, entry.file ? entry : null)) return true;
+      if (entry.dir && !(await isDirectory(this.files, entry.key))) return true;
+    }
+    return false;
+  }
+
+  private async applyRemote(asked: readonly PeerDocument[]): Promise<PeerResult> {
+    const ids = asked.map((d) => d.id);
+    const parents = asked.flatMap((d) => (d.parentId === null || d.trashed ? [] : [d.parentId]));
+    const landed = new Map<string, Landed>();
+    const involved = [...ids, ...parents];
+    if (involved.some((id) => this.pending.has(id))) return { status: "busy", landed };
+    if (involved.some((id) => this.unwritten.has(id))) return { status: "applied", landed };
+    if (await this.changedOutside(asked)) {
+      await this.syncPaths([""]);
+      return { status: "changed", landed };
+    }
+    const depth = (d: PeerDocument) => this.entries.get(d.id)?.key.split("/").length ?? 0;
+    const live = asked.filter((d) => !d.trashed);
+    // A folder is trashed with what is in it, so the topmost first.
+    const trash = asked.filter((d) => d.trashed).sort((a, b) => depth(a) - depth(b));
+
+    // Files before the database: text that reached the database and not the file would be taken
+    // for an operation's, and shared as this device's own edit.
+    const before = new Map<string, Entry>();
+    const changed = new Set<string>();
+    const inTrash = new Set(ids.filter((id) => this.entries.get(id)?.trashed));
+    let ran: boolean;
+    try {
+      for (const d of asked) {
+        const entry = this.entries.get(d.id);
+        if (!entry || d.text === textOf(entry)) continue;
+        changed.add(d.id);
+        // No rescan looks into the trash: what is there is written when nothing can fail any more.
+        if (entry.trashed) continue;
+        const was = { ...entry };
+        if (!(await this.writeRemote(entry, d.text))) {
+          await this.revertRemote(before);
+          return { status: "changed", landed };
+        }
+        before.set(d.id, was);
+        landed.set(d.id, { place: false, text: true, title: d.title });
+      }
+      for (const d of live) if (d.database) this.schemas.set(d.id, schemaOf(d.id, d.database));
+      ran = await this.remoteToDatabase(live, trash, involved, changed);
+    } catch (error) {
+      this.onError(error);
+      await this.revertRemote(before);
+      return { status: "applied", landed };
+    }
+    for (const d of live) if (d.database !== undefined) await this.loadSchema(d.id);
+    if (!ran) {
+      await this.revertRemote(before);
+      return { status: "busy", landed };
+    }
+
+    const alive = new Set(live.map((d) => d.id));
+    const restored = live.filter((d) => inTrash.has(d.id)).map((d) => d.id);
+    const failed = new Set<string>();
+    // Another program was at a live document's files first: nothing is trashed on top of that.
+    let interrupted = false;
+    const folders = new Set<string>();
+    const arrived: Entry[] = [];
+    const attempt = async (d: PeerDocument, run: () => Promise<string | null>) => {
+      try {
+        const title = await run();
+        if (title !== null) {
+          landed.set(d.id, { place: true, text: true, title });
+          return;
+        }
+      } catch (error) {
+        this.onError(error);
+      }
+      failed.add(d.id);
+      interrupted = true;
+    };
+    for (const d of live) {
+      await attempt(d, async () => {
+        const known = this.entries.get(d.id)?.key;
+        const entry = await this.placeRemote(d, folders, failed);
+        if (!entry) return null;
+        if (entry.key !== known) arrived.push(entry);
+        // One that is new here or was in the trash: the others' text is written.
+        if (
+          !(await this.writeRemote(entry, d.text)) &&
+          (known === undefined || changed.has(d.id))
+        ) {
+          if (known === undefined) this.dropEntry(d.id);
+          return null;
+        }
+        this.noteId(entry);
+        this.persistLater(entry);
+        if (d.database !== undefined && !this.baseDirty.has(d.id))
+          this.baseDirty.set(d.id, undefined);
+        const title = titleOf(baseName(entry.key));
+        if (title !== d.title) {
+          await this.unlessPending([d.id], async (exec) => {
+            await exec("doc.rename", { id: d.id, title });
+          });
+        }
+        return title;
+      });
+    }
+    // A folder brings what is in it back from the trash; what stays trashed returns there.
+    for (const id of restored) {
+      const key = this.entries.get(id)?.key;
+      if (key === undefined) continue;
+      const inside = this.subtree(key).sort((a, b) => a.key.length - b.key.length);
+      for (const entry of inside) {
+        if (entry.trashed || alive.has(entry.id)) continue;
+        const doc = (await this.store.getDoc(entry.id, { includeBody: false }))?.document;
+        if (doc?.deletedAt) await this.moveToTrash(entry, doc, folders);
+      }
+    }
+    for (const d of trash) {
+      if (interrupted) {
+        failed.add(d.id);
+        continue;
+      }
+      await attempt(d, async () => {
+        const doc = (await this.store.getDoc(d.id, { includeBody: false }))?.document;
+        if (!doc) return null;
+        const entry = this.entries.get(d.id);
+        if (!entry) await this.createInTrash(d, doc);
+        else if (inTrash.has(d.id)) {
+          if (!changed.has(d.id)) return d.title;
+          const was = { ...entry };
+          if (!(await this.writeRemote(entry, d.text))) return null;
+          // Restored meanwhile: that operation's write merges what it had with this text.
+          if (!(await this.trashedToDatabase(entry))) revertEntry(entry, was);
+          this.persistLater(entry);
+        } else {
+          if (!entry.trashed && doc.deletedAt && !(await this.moveToTrash(entry, doc, folders))) {
+            return null;
+          }
+          this.persistLater(entry);
+        }
+        return d.title;
+      });
+    }
+
+    if (failed.size > 0) {
+      await this.syncPaths([""]);
+      for (const id of failed) await this.followFolder(id);
+      this.settled([...failed]);
+    }
+    for (const folder of folders) await this.syncOrder(folder);
+    await this.flushBases();
+    if (arrived.length) await this.resolveRowLinks(arrived);
+    for (const id of ids) this.synced.delete(id);
+    await this.flushSynced();
+    return { status: "applied", landed };
+  }
+
+  // The files hold remote text the database did not take. Where an operation is ahead of it, its
+  // write merges the two from what they last agreed on; the rest is read as any changed file.
+  private async revertRemote(before: ReadonlyMap<string, Entry>): Promise<void> {
+    for (const [id, was] of before) {
+      const entry = this.entries.get(id);
+      if (!entry) continue;
+      revertEntry(entry, was);
+    }
+    await this.syncPaths([""]);
+  }
+
+  // The documents as given, in one transaction as the bridge, or not at all when an operation's
+  // change to one of them is not written yet.
+  private async remoteToDatabase(
+    live: readonly PeerDocument[],
+    trash: readonly PeerDocument[],
+    ids: readonly string[],
+    // Those whose text differs from what the database holds.
+    changed: ReadonlySet<string>,
+  ): Promise<boolean> {
+    const rows = await this.readRows(ids, new Set(ids));
+    const { definitions, together } = await this.store.ports.db.read(async (tx) => {
+      const definitions = new Map<string, boolean>();
+      const together = new Map<string, string[]>();
+      for (const d of live) {
+        const database = await tx.databases?.get(d.id);
+        if (database) definitions.set(d.id, !database.deletedAt);
+        const doc = rows.get(d.id)?.document;
+        if (!doc?.deletedAt) continue;
+        const inside = await tx.docs.descendants(d.id);
+        together.set(
+          d.id,
+          inside.filter((x) => x.deletedAt === doc.deletedAt).map((x) => x.id),
+        );
+      }
+      return { definitions, together };
+    });
+    const alive = new Set(live.map((d) => d.id));
+
+    const write = async (exec: Exec, d: PeerDocument, parentId: string | null) => {
+      const row = rows.get(d.id)!;
+      const body = row.body?.markdown ?? null;
+      const content = readContent(d.text ?? "");
+      const document = { ...row.document, parentId };
+      const kept = d.text === null && body === null ? "" : body;
+      await this.applyContent(d.id, document, kept, content, undefined, exec, true);
+    };
+    const create = async (exec: Exec, d: PeerDocument, parentId: string | null) => {
+      const content = readContent(d.text ?? "");
+      await exec("doc.create", {
+        workspaceId: this.workspaceId,
+        id: d.id,
+        parentId,
+        title: d.title,
+        sortKey: d.sortKey,
+        properties: this.dbProperties(parentId, content),
+        ...(d.text !== null ? { markdown: content.body } : {}),
+      });
+    };
+
+    return this.unlessPending(ids, async (exec, check) => {
+      if (ids.some((id) => this.pendingBases.has(id))) throw PENDING;
+      const back = new Set<string>();
+      for (const d of live) {
+        const doc = rows.get(d.id)?.document;
+        if (!doc) await create(exec, d, d.parentId);
+        else {
+          if (doc.deletedAt && !back.has(d.id)) {
+            await exec("doc.restore", { id: d.id });
+            for (const id of [d.id, ...(together.get(d.id) ?? [])]) back.add(id);
+          }
+          if (doc.deletedAt || doc.parentId !== d.parentId || doc.sortKey !== d.sortKey) {
+            await exec("doc.move", { id: d.id, parentId: d.parentId, sortKey: d.sortKey });
+          }
+          if (doc.title !== d.title) await exec("doc.rename", { id: d.id, title: d.title });
+        }
+        if (d.database !== undefined) await this.defineRemote(exec, d, definitions.get(d.id));
+        if (doc && changed.has(d.id)) await write(exec, d, d.parentId);
+      }
+      for (const d of trash) {
+        const doc = rows.get(d.id)?.document;
+        if (doc?.deletedAt) continue;
+        if (doc) {
+          if (changed.has(d.id)) await write(exec, d, doc.parentId);
+        } else {
+          const parent = d.parentId === null ? undefined : this.entries.get(d.parentId);
+          await create(exec, d, parent && !parent.trashed ? parent.id : null);
+        }
+      }
+      for (const { id } of trash) {
+        if (rows.get(id)?.document.deletedAt) continue;
+        const { deletedIds } = (await exec("doc.delete", { id })) as { deletedIds: string[] };
+        check(deletedIds);
+      }
+      // Restoring brings back what was trashed together; only what was asked for stays.
+      for (const id of back) if (!alive.has(id)) await exec("doc.delete", { id });
+    });
+  }
+
+  // Brings the database to the file of a document in the trash, directly: operations change live
+  // documents only. False when it was restored meanwhile.
+  private async trashedToDatabase(entry: Entry): Promise<boolean> {
+    const { id } = entry;
+    const content = readContent(entry.lca ?? "");
+    const x = extractBody(content.body);
+    return this.store.ports.db.write(async (tx) => {
+      const doc = await tx.docs.get(id);
+      const ahead = (this.pending.get(id) ?? 0) > (this.writing?.get(id) ?? 0);
+      if (!doc?.deletedAt || ahead || this.unwritten.has(id)) return false;
+      const properties = this.dbProperties(doc.parentId, content, doc.properties);
+      const updatedAt = new Date().toISOString();
+      await tx.docs.update(id, { properties, updatedAt, updatedBy: BRIDGE_REF });
+      const body = { markdown: content.body, version: bodyVersion(content.body) };
+      await tx.bodies.put(id, doc.workspaceId, body, updatedAt);
+      const links = await propertyLinkRows(tx, { ...doc, properties });
+      for (const link of x.links) {
+        links.push(linkRow(doc, link, await resolveLink(tx, doc, link), null));
+      }
+      await tx.links.replaceFrom(id, links);
+      await tx.blocks?.replaceFor(
+        id,
+        doc.workspaceId,
+        x.blocks.map((b) => ({
+          docId: id,
+          blockId: b.id,
+          type: b.type,
+          text: b.text,
+          order: b.order,
+        })),
+      );
+      return true;
+    });
+  }
+
+  // A file another program moved in the moment its folder was trashed goes there too.
+  private async fetchMoved(entry: Entry): Promise<boolean> {
+    for (const found of (await scan(this.files, "", { excluded: this.excluded })).values()) {
+      if (!found.file || this.entryAt(found.key)?.file) continue;
+      const text = await this.readText(filePath(found.key));
+      if (text === null || readContent(text).id !== entry.id) continue;
+      return this.files.move(filePath(found.key), filePath(entry.key));
+    }
+    return false;
+  }
+
+  // Notes in a trashed folder the bridge had not seen there yet. A new one is trashed like the rest
+  // of it; one another program had just moved in goes back to where it was.
+  private async adoptTrashed(key: string, root: Document): Promise<void> {
+    for (const found of (await scan(this.files, key, { excluded: () => false })).values()) {
+      if (!found.file || this.entryAt(found.key)?.file) continue;
+      const state = await readFileState(this.files, filePath(found.key));
+      if (state?.text == null || this.entryAt(found.key)) continue;
+      const content = readContent(state.text);
+      const known = content.id === null ? undefined : this.entries.get(content.id);
+      if (known?.file && !known.trashed && !(await this.present(known))) {
+        await this.files.move(filePath(found.key), filePath(known.key));
+        continue;
+      }
+      const id = assignId(this.workspaceId, found.key, content.id, {}, (x) => this.entries.has(x));
+      const title = titleOf(baseName(found.key));
+      await this.exec("doc.create", {
+        workspaceId: this.workspaceId,
+        id,
+        parentId: null,
+        title,
+        properties: content.properties,
+        markdown: content.body,
+      });
+      await this.exec("doc.delete", { id });
+      const { hash, mtime, size, text: lca } = state;
+      const entry: Entry = { ...newEntry(id, found.key), file: true, hash, mtime, size, lca };
+      entry.trashed = true;
+      this.setEntry(entry);
+      const { deletedAt } = root;
+      this.meta.files.trash[id] = { key: found.key, title, deletedAt: deletedAt!, parentId: null };
+      this.persistLater(entry);
+    }
+  }
+
+  // Files that went into the trash after another program edited or deleted them, unseen: no rescan
+  // looks there, so a sync peer would never hear of the edit, and a deleted one is trashed like
+  // the rest.
+  private async absorbTrashed(moved: readonly Entry[]): Promise<void> {
+    for (const entry of moved) {
+      if (!entry.file) continue;
+      const stat = await this.files.stat(filePath(entry.key));
+      if (!stat && (await this.fetchMoved(entry))) continue;
+      if (!stat && entry.lca !== null) {
+        const { mtime, size, id } = await this.files.write(filePath(entry.key), entry.lca);
+        Object.assign(entry, { mtime, size, fileId: id });
+      }
+      if (!stat || isAsSeen(stat, entry)) continue;
+      const state = await readFileState(this.files, filePath(entry.key));
+      if (state?.text == null || state.hash === entry.hash) continue;
+      const was = { ...entry };
+      const { text, hash, mtime, size } = state;
+      Object.assign(entry, { lca: text, hash, mtime, size, fileId: state.id });
+      if (!(await this.trashedToDatabase(entry))) revertEntry(entry, was);
+    }
+  }
+
+  // `known`: whether its database is live; undefined when it never was one.
+  private async defineRemote(exec: Exec, d: PeerDocument, known: boolean | undefined) {
+    if (!d.database) {
+      if (known) await exec("database.delete", { id: d.id });
+      return;
+    }
+    if (known === false) await exec("database.restore", { id: d.id });
+    if (known === undefined) {
+      const title = d.database.properties.find((p) => p.type === "title");
+      const view = d.database.views[0];
+      await exec("database.create", {
+        workspaceId: this.workspaceId,
+        documentId: d.id,
+        ...(title ? { titlePropertyId: title.id } : {}),
+        ...(view ? { viewId: view.id, viewType: view.type } : {}),
+      });
+    }
+    await exec("database.setDefinition", { id: d.id, definition: d.database });
+  }
+
+  // Puts a live document's files where `d` says. Null when another program moved them first.
+  // Documents moved out of the way are added to `aside` unless their own turn comes.
+  private async placeRemote(
+    d: PeerDocument,
+    folders: Set<string>,
+    aside: Set<string>,
+  ): Promise<Entry | null> {
+    const parent = d.parentId === null ? null : this.entries.get(d.parentId);
+    if (parent === undefined || parent?.trashed) {
+      throw new Error(`Parent ${d.parentId} of ${d.id} has no files`);
+    }
+    const folder = parent?.key ?? "";
+    if (parent && !parent.dir) {
+      parent.dir = true;
+      this.persistLater(parent);
+    }
+    folders.add(folder);
+    const known = this.entries.get(d.id);
+    const wanted = fileNameFor(d.title);
+    if (known && !known.trashed && known.key === joinKey(folder, wanted)) return known;
+    const holder = this.named(wanted).find((e) => e.id !== d.id && parentKey(e.key) === folder);
+    if (holder) {
+      const free = await this.freeName(folder, `${wanted} 1`, "");
+      if (!(await this.relocate(holder, joinKey(folder, free), folders, { derive: false })))
+        return null;
+      aside.add(holder.id);
+    }
+    aside.delete(d.id);
+    if (known?.trashed) {
+      const doc = (await this.store.getDoc(d.id, { includeBody: false }))!.document;
+      await this.restoreFromTrash(known, doc, folder, folders, false);
+      if (this.schemas.has(d.id)) this.baseDirty.set(d.id, undefined);
+      return known;
+    }
+    const key = joinKey(folder, await this.freeName(folder, wanted, d.id));
+    if (known) {
+      if (key !== known.key && !(await this.relocate(known, key, folders, { derive: false })))
+        return null;
+      return known;
+    }
+    const entry = newEntry(d.id, key);
+    if (d.text === null) {
+      await this.files.mkdir(key);
+      entry.dir = true;
+    }
+    this.setEntry(entry);
+    return entry;
+  }
+
+  // Makes a document's file hold `text`, unless another program changed it since the bridge last
+  // read it: then it is left, to be read as that program's edit.
+  private async writeRemote(entry: Entry, text: string | null): Promise<boolean> {
+    if (text === textOf(entry)) return true;
+    const path = filePath(entry.key);
+    const state = await readFileState(this.files, path);
+    if ((state?.hash ?? "") !== entry.hash) return false;
+    if (text === null) {
+      if (!entry.dir) {
+        await this.files.mkdir(entry.key);
+        entry.dir = true;
+      }
+      await this.files.remove(path);
+      Object.assign(entry, { file: false, hash: "", mtime: 0, size: 0, lca: null, fmId: false });
+      return true;
+    }
+    const hash = await hashOf(text);
+    const written = await writeIfUnchanged(this.files, path, text, state);
+    if (!written) return false;
+    entry.file = true;
+    entry.hash = hash;
+    entry.mtime = written.mtime;
+    entry.size = written.size;
+    entry.fileId = written.id;
+    entry.lca = text;
+    entry.seen = undefined;
+    entry.ahead = undefined;
+    entry.fmId = readContent(text).id === entry.id;
+    await this.notifySession(entry.id, text);
+    return true;
+  }
+
+  // A document that was trashed elsewhere before this device had it.
+  private async createInTrash(d: PeerDocument, doc: Document): Promise<void> {
+    const entry = newEntry(d.id, await this.freeTrashKey(TRASH_DIR, fileNameFor(d.title)));
+    entry.trashed = true;
+    this.setEntry(entry);
+    this.meta.files.trash[d.id] = {
+      key: entry.key,
+      title: doc.title,
+      deletedAt: doc.deletedAt!,
+      parentId: doc.parentId,
+      sortKey: doc.sortKey,
+    };
+    if (d.text === null) {
+      await this.files.mkdir(entry.key);
+      entry.dir = true;
+    } else {
+      await this.writeRemote(entry, d.text);
+    }
+    this.persistLater(entry);
+  }
+
+  // The database went ahead of a document's files, which could not follow (another program was
+  // there first): it goes back to what the folder says.
+  private async followFolder(id: string): Promise<void> {
+    if (this.isPending(id)) return;
+    const row = await this.store.getDoc(id, { includeBody: true });
+    if (!row) return;
+    const doc = row.document;
+    const entry = this.entries.get(id);
+    try {
+      if (!entry) {
+        if (!doc.deletedAt) await this.exec("doc.delete", { id });
+        await this.exec("doc.purge", { id });
+        return;
+      }
+      const deletedAt = entry.trashed
+        ? (this.meta.files.trash[id]?.deletedAt ?? doc.deletedAt ?? new Date().toISOString())
+        : null;
+      if (doc.deletedAt !== deletedAt) {
+        await this.store.ports.db.write((tx) => tx.docs.update(id, { deletedAt }));
+      }
+      if (entry.trashed) return;
+      const parentId = this.entryAt(parentKey(entry.key))?.id ?? null;
+      const title = titleOf(baseName(entry.key));
+      if (doc.parentId !== parentId) {
+        await this.exec("doc.move", { id, parentId, sortKey: doc.sortKey });
+      }
+      if (doc.title !== title) await this.exec("doc.rename", { id, title });
+      const body = row.body?.markdown ?? null;
+      if (!entry.file && body === null) return;
+      const content = readContent(entry.lca ?? "");
+      await this.applyContent(id, { ...doc, parentId }, body, content, undefined, undefined, true);
+    } catch (error) {
+      this.onError(error);
+    }
   }
 
   // ---- Attachments
@@ -4117,6 +4924,90 @@ export class Bridge {
 }
 
 // ---- Helpers
+
+// Two changes to the properties of `base`, by key. null when both changed one, differently.
+function mergeProperties(
+  base: Properties,
+  ours: Properties,
+  theirs: Properties,
+): Properties | null {
+  const at = (from: Properties, key: string) => JSON.stringify(ownValue(from, key));
+  const out: Properties = {};
+  for (const key of new Set([...Object.keys(theirs), ...Object.keys(ours)])) {
+    const [was, mine, other] = [at(base, key), at(ours, key), at(theirs, key)];
+    if (mine !== other && mine !== was && other !== was) return null;
+    const from = mine === was ? theirs : ours;
+    if (Object.hasOwn(from, key)) out[key] = from[key]!;
+  }
+  return out;
+}
+
+// The file was written and the database could not follow: what they last agreed on is as before.
+function revertEntry(entry: Entry, { file, hash, lca, fmId }: Entry): void {
+  // Read again on the next open if the write that is to merge them never happens.
+  const ahead = entry.lca ?? undefined;
+  Object.assign(entry, { file, hash, lca, fmId, ahead, mtime: 0, seen: entry.hash || undefined });
+}
+
+const textOf = (entry: Entry) => (entry.file ? (entry.lca ?? "") : null);
+
+function newEntry(id: string, key: string): Entry {
+  return {
+    id,
+    key,
+    file: false,
+    dir: false,
+    hash: "",
+    fmId: false,
+    mtime: 0,
+    size: 0,
+    lca: null,
+    trashed: false,
+  };
+}
+
+function linkRow(
+  doc: Document,
+  link: ExtractedLink,
+  targetId: string | null,
+  property: string | null,
+): LinkRow {
+  return {
+    id: uuid(),
+    workspaceId: doc.workspaceId,
+    sourceId: doc.id,
+    sourceBlockId: link.sourceBlockId,
+    targetId,
+    targetRef: link.target,
+    targetKey: targetKey(link.target),
+    targetHeading: link.heading,
+    targetBlockId: link.blockId,
+    kind: link.kind,
+    syntax: link.syntax,
+    sourceProperty: property,
+  };
+}
+
+async function propertyLinkRows(tx: DbRead, doc: Document): Promise<LinkRow[]> {
+  const rows: LinkRow[] = [];
+  for (const link of propertyLinks(doc.properties, await relationKeysOf(tx, doc))) {
+    // A relation id keeps its target in the trash, as a live link would.
+    const targetId =
+      (await resolveLink(tx, doc, link)) ?? ((await tx.docs.get(link.target)) ? link.target : null);
+    rows.push(linkRow(doc, link, targetId, link.property));
+  }
+  return rows;
+}
+
+function definitionInput(def: DatabaseDefinition): DefinitionInput {
+  const { config, properties, views } = baseDefinitionOf(def);
+  return { config, properties: [...properties], views: [...views] };
+}
+
+// Enough of a definition to read its rows' values with, before the database holds it.
+function schemaOf(databaseId: string, definition: DefinitionInput): DatabaseProperty[] {
+  return definition.properties.map((p) => ({ ...p, databaseId }) as DatabaseProperty);
+}
 
 function signal(): { promise: Promise<void>; resolve(): void } {
   let resolve!: () => void;

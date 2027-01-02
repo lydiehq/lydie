@@ -5,6 +5,7 @@
 // move everywhere (folders especially): a move is then a copy and a delete. Nothing reports
 // changes made by other pages, so `watch` hears this port's own changes only and one page at a
 // time may write a folder. Folders have no mtime here (0).
+import { mayReplace } from "./files.ts";
 import type {
   VaultChange,
   VaultDirEntry,
@@ -239,10 +240,13 @@ export function handleVaultFiles(root: DirectoryHandle): VaultFiles {
       return { mtime: written.lastModified, size: written.size };
     },
 
-    async replace(path, data) {
+    async replace(path, data, seen) {
       const names = namesOf(path);
       const file = await fileAt(path);
-      if (!file) return null;
+      const now = await file?.getFile();
+      const shape = now ? { mtime: now.lastModified, size: now.size } : null;
+      if (!mayReplace(shape, seen)) return null;
+      if (!file) return this.write(path, data);
       await writeTo(file, typeof data === "string" ? encoder.encode(data) : data);
       const written = await file.getFile();
       emit("update", names);
