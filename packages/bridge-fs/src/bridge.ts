@@ -11,7 +11,15 @@
 //   write   handleEvents(): for every document an operation touched, make the file match the
 //           database (create, write, rename/move with link rewriting, trash, restore, purge).
 //   merge   open documents (S2): external edits are reconciled with the editor's state.
-import { fromFileValue, isLydieError, isUuid, ownValue, toFileValue } from "@lydie/contract";
+import {
+  fromFileValue,
+  isLydieError,
+  isUuid,
+  keepFormerNames,
+  ownValue,
+  toFileValue,
+  withSpelledOptionNames,
+} from "@lydie/contract";
 import type {
   Actor,
   Attachment,
@@ -1732,6 +1740,17 @@ export class Bridge {
       if (!created) return false;
     }
     const now = current ?? (await this.databaseDef(entry.id));
+    let renames = false;
+    for (const p of read.definition.properties) {
+      const before = now?.properties.find(({ id }) => id === p.id)?.config.options;
+      if (!before || !p.config.options) continue;
+      // An older app writes options without the names they had: nothing anyone changed.
+      const options = keepFormerNames(p.config.options, before);
+      p.config = { ...p.config, options };
+      renames ||= before.some((o) =>
+        options.some(({ id, name }) => id === o.id && name !== o.name),
+      );
+    }
     if (now && !sameDefinition(now, read.definition)) {
       const key = definitionKey(now);
       const applied = await this.unlessPending([], async (exec) => {
@@ -1749,11 +1768,12 @@ export class Bridge {
       this.baseAliases.set(read.id, entry.id);
       await this.retargetTo(read.id);
     }
-    // Persist ids minted for an edit made elsewhere and relation targets found under another id,
+    // Persist ids minted for an edit made elsewhere, the new names of options in filters and relation
+    // targets found under another id,
     // move a renamed folder's file into place, and name the folder where a file Lydie wrote
     // still names the one it was moved from.
     const stale = read.id !== null && read.folder !== null && read.folder !== entry.key;
-    if ((current && minted > 0) || retargeted || path !== home || stale) {
+    if ((current && minted > 0) || retargeted || path !== home || stale || renames) {
       this.baseDirty.set(entry.id, path === home ? undefined : baseName(path));
     }
     return true;
@@ -1935,9 +1955,10 @@ export class Bridge {
     content: FileContent,
     known?: Properties,
   ): Properties {
+    const properties = this.withRenamedOptions(parentId, content.properties);
     const linked = this.rowSchema(parentId);
-    if (!linked?.length || !content.frontmatter) return content.properties;
-    const out: Properties = { ...content.properties };
+    if (!linked?.length || !content.frontmatter) return properties;
+    const out: Properties = { ...properties };
     for (const p of linked) {
       if (!Object.hasOwn(content.frontmatter, p.key)) continue;
       const written = content.frontmatter[p.key];
@@ -1948,6 +1969,19 @@ export class Bridge {
       }
       const value = fromFileValue(p, written, { idFor: (t) => this.idForValue(p, t) });
       out[p.key] = had !== undefined && hasIds(had) && hasLinks(value) ? had : value;
+    }
+    return out;
+  }
+
+  // A row's file that still has an option's former name, from before a rename it did not see, is read as
+  // the option. The file stays as it is until the row is written. A name of no option is text.
+  private withRenamedOptions(parentId: string | null, properties: Properties): Properties {
+    let out = properties;
+    for (const p of (parentId && this.schemas.get(parentId)) || []) {
+      const value = ownValue(properties, p.key);
+      if (value === undefined) continue;
+      const next = withSpelledOptionNames(p, value);
+      if (next !== value) out = { ...out, [p.key]: next };
     }
     return out;
   }
