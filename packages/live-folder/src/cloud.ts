@@ -41,7 +41,8 @@ type Refusal = { isNew: boolean; text: string; operations: string[] };
 const SENT = "sent:";
 const WITH_WORDS = new Set(["doc.create", "doc.updateBody", "doc.setProperties"]);
 const WITH_BODY = new Set(["doc.create", "doc.updateBody"]);
-const FETCHED_AT_ONCE = 100;
+const FETCHED_AT_ONCE = 200;
+const WITHHELD_MS = 2_000;
 const WATCHED = [
   "documents",
   "access_scope_members",
@@ -68,6 +69,8 @@ export class CloudPages implements Pages {
   private readonly settling = new Set<string>();
   // The body version last asked about, so one that is not what the server answers is asked about once.
   private readonly asked = new Map<string, string>();
+  // Pages whose text the server did not give, and when to ask again: their access went, and that is on its way.
+  private readonly withheld = new Map<string, number>();
   // Raised by every change made here, so a body fetched before it is not taken for what came of it.
   private readonly epochs = new Map<string, number>();
   // Until they are given back, the operations they are of stay in what is stored: a run that ends before
@@ -108,7 +111,7 @@ export class CloudPages implements Pages {
     return pages;
   }
 
-  private async start(): Promise<void> {
+  async start(): Promise<void> {
     const { store, workspaceId } = this.options;
     const stream = await store.db.syncStream("body_versions").subscribe();
     this.closers.push(() => stream.unsubscribe());
@@ -184,7 +187,8 @@ export class CloudPages implements Pages {
   }
 
   awaits(id: string): boolean {
-    return this.pending.has(id) || this.settling.has(id);
+    const isWithoutText = this.copies.has(id) && !this.pages.has(id);
+    return this.pending.has(id) || this.settling.has(id) || isWithoutText;
   }
 
   isReady(): boolean {
@@ -358,7 +362,8 @@ export class CloudPages implements Pages {
       this.runtime.execute(id as never, input as never, { history: false });
     const { id } = step;
     if (step.kind === "create") {
-      const { title, parent, order, properties, body, database, trashed } = step.page;
+      const { title, parent, order, body, database, trashed } = step.page;
+      const { properties, numbers } = await this.numbered(tx, step.page);
       await exec("doc.create", {
         workspaceId: this.options.workspaceId,
         id,
@@ -368,6 +373,9 @@ export class CloudPages implements Pages {
         properties,
         ...(body === "" ? {} : { markdown: body }),
       });
+      if (parent && Object.keys(numbers).length) {
+        await exec("database.setValues", { databaseId: parent, rowIds: [id], set: numbers });
+      }
       if (database) await this.define(tx, exec, id, database);
       if (trashed) await exec("doc.delete", { id });
     } else if (step.kind === "edit") {
@@ -394,6 +402,21 @@ export class CloudPages implements Pages {
       const parentId = parent === undefined ? (doc?.parentId ?? null) : parent;
       await exec("doc.move", { id, parentId, ...(order === undefined ? {} : { sortKey: order }) });
     }
+  }
+
+  // A row made as a file gets its numbers as one made in the app: this device proposes the next, or the one
+  // the file has, and the server gives another when that is taken.
+  private async numbered(tx: DbTx, { parent, properties }: Page) {
+    const rest: Properties = { ...properties };
+    const numbers: Record<string, number> = {};
+    const columns = parent ? await tx.databases!.properties(parent) : [];
+    for (const { id, key, type } of columns) {
+      if (type !== "uniqueId") continue;
+      const own = rest[key];
+      delete rest[key];
+      numbers[id] = typeof own === "number" ? own : await tx.databases!.nextUniqueId(parent!, key);
+    }
+    return { properties: rest, numbers };
   }
 
   private async define(
@@ -461,7 +484,7 @@ export class CloudPages implements Pages {
       this.copies.set(id, copy);
       const known = before.copies.get(id);
       if (known && known.access.level !== copy.access.level) levels.add(id);
-      if (copy.bodyVersion && !this.bodies.has(id)) continue;
+      if (!this.bodies.has(id) && (copy.bodyVersion || this.withheld.has(id))) continue;
       const was = before.pages.get(id);
       const page = pageOf(copy, this.bodies.get(id)?.markdown ?? "", definitions.get(id));
       const isSame = was !== undefined && stableJson(was) === stableJson(page);
@@ -475,6 +498,7 @@ export class CloudPages implements Pages {
       this.settling.delete(id);
       this.bodies.delete(id);
       this.asked.delete(id);
+      this.withheld.delete(id);
     }
     for (const id of [...this.settling]) if (!this.copies.has(id)) this.settling.delete(id);
     for (const id of [...this.settled]) if (!this.awaits(id)) this.settled.delete(id);
@@ -536,7 +560,7 @@ export class CloudPages implements Pages {
   private wanted(): string[] {
     const out: string[] = [];
     for (const [id, { bodyVersion: version }] of this.copies) {
-      if (this.pending.has(id)) continue;
+      if (this.pending.has(id) || (this.withheld.get(id) ?? 0) > performance.now()) continue;
       const isBehind =
         version !== null &&
         version !== this.bodies.get(id)?.version &&
@@ -573,6 +597,7 @@ export class CloudPages implements Pages {
 
   private async fetchAll(): Promise<void> {
     const { api, store, workspaceId } = this.options;
+    let refreshed = performance.now();
     for (let ids = this.wanted(); ids.length && !this.closed; ids = this.wanted()) {
       const part = ids.slice(0, FETCHED_AT_ONCE);
       const epochs = new Map(part.map((id) => [id, this.epochs.get(id) ?? 0]));
@@ -581,25 +606,35 @@ export class CloudPages implements Pages {
         "/v1/documents/bodies",
         { ids: part },
       );
+      const given = new Map(bodies.map(({ id, markdown, version }) => [id, { markdown, version }]));
       await this.alone(async () => {
-        const isCurrent = (id: string) =>
-          epochs.get(id) === (this.epochs.get(id) ?? 0) && !this.pending.has(id);
-        const taken = bodies.filter(({ id }) => isCurrent(id));
+        const current = part.filter(
+          (id) => epochs.get(id) === (this.epochs.get(id) ?? 0) && !this.pending.has(id),
+        );
         const updatedAt = new Date().toISOString();
-        const rows = taken.map(({ id, markdown, version }) => ({
-          id,
-          workspaceId,
-          body: { markdown, version },
-          updatedAt,
-        }));
+        const rows = current.flatMap((id) => {
+          const body = given.get(id);
+          return body ? [{ id, workspaceId, body, updatedAt }] : [];
+        });
         await store.ports.db.write((tx) => tx.bodies.putMany!(rows));
-        for (const { id, markdown, version } of taken) this.bodies.set(id, { markdown, version });
-        for (const id of part) {
-          if (!isCurrent(id)) continue;
+        for (const id of current) {
+          const body = given.get(id);
+          if (body) {
+            this.bodies.set(id, body);
+            this.withheld.delete(id);
+          } else {
+            // What is here may be an edit the server refused, which is not what the page says.
+            this.bodies.delete(id);
+            this.withheld.set(id, performance.now() + WITHHELD_MS);
+            setTimeout(() => this.refreshSoon(), WITHHELD_MS);
+          }
           this.asked.set(id, versions.get(id)!);
           this.settling.delete(id);
         }
+        // Every row is read again each time, so not after every part of a first copy.
+        if (this.wanted().length && performance.now() - refreshed < 1_000) return;
         await this.refresh();
+        refreshed = performance.now();
       });
     }
   }

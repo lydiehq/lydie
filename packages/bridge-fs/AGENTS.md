@@ -405,7 +405,8 @@ as they are when what they name moves. `run(task)` holds the queue and gives the
   paths in other files. It answers `busy`, `changed` (another program was first; its change is in
   the database now) or `applied`, and per document what landed.
 - `setOrder(documents)`: sort keys for documents just indexed, directly. `keepConflict(...)`: a
-  conflict copy, as for local conflicts; it resolves the copy's id.
+  conflict copy, as for local conflicts; it resolves the copy's id. With a `title`, a document without files
+  here has one too, at the top level.
 
 While a peer is attached, or the folder was opened with `hasPeer` (which one that will have a peer needs,
 since it is indexed before one can attach), and only then:
@@ -416,7 +417,7 @@ since it is indexed before one can attach), and only then:
   program made in it that no rescan has seen (`absorbTrashed`, `adoptTrashed`), since none looks
   into the trash.
 
-`@lydie/relay-folder` is the peer; its fuzz is the test of all this.
+`@lydie/live-folder` is the peer; its fuzz is the test of all this.
 
 ## Open documents (S2)
 

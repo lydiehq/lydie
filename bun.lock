@@ -362,6 +362,23 @@
         "yjs": "catalog:",
       },
     },
+    "packages/live-folder": {
+      "name": "@lydie/live-folder",
+      "version": "0.0.0",
+      "dependencies": {
+        "@lydie/bridge-fs": "workspace:*",
+        "@lydie/contract": "workspace:*",
+        "@lydie/markdown": "workspace:*",
+        "@lydie/runtime": "workspace:*",
+        "@lydie/store": "workspace:*",
+        "@lydie/sync": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "@types/node": "catalog:",
+        "playwright": "^1.66.0",
+      },
+    },
     "packages/markdown": {
       "name": "@lydie/markdown",
       "version": "0.1.0",
@@ -1475,6 +1492,8 @@
     "@lydie/host": ["@lydie/host@workspace:packages/host"],
 
     "@lydie/ios": ["@lydie/ios@workspace:apps/ios"],
+
+    "@lydie/live-folder": ["@lydie/live-folder@workspace:packages/live-folder"],
 
     "@lydie/markdown": ["@lydie/markdown@workspace:packages/markdown"],
 
