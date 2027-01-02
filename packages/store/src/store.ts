@@ -20,7 +20,7 @@ import { createViews } from "./live-view.ts";
 import type { LiveView } from "./live-view.ts";
 import { migrate } from "./migrations.ts";
 import { indexPlainText } from "./plain-text.ts";
-import { createDbPort, createSearchPort } from "./ports.ts";
+import { createDbPort, createSearchPort, setMeta } from "./ports.ts";
 import { queries } from "./queries.ts";
 import type { StoreQuery, TreeOptions } from "./queries.ts";
 import { toAppliedOperation } from "./rows.ts";
@@ -140,6 +140,8 @@ export type Store = {
   meta: {
     get(key: string): Promise<string | null>;
     set(key: string, value: string): Promise<void>;
+    // Every value whose key starts so.
+    list(prefix: string): Promise<Map<string, string>>;
   };
 
   // Upload state of attachment bytes. Rows start "local" when the attachment is created; the sync
@@ -519,10 +521,15 @@ export async function createStore(
         return row?.value ?? null;
       },
       async set(key, value) {
-        await db.execute("INSERT OR REPLACE INTO lydie_meta(key, value) VALUES (?, ?)", [
-          `app:${key}`,
-          value,
-        ]);
+        await setMeta(db, key, value);
+      },
+      async list(prefix) {
+        const from = `app:${prefix}`;
+        const rows = await db.getAll<{ key: string; value: string }>(
+          "SELECT key, value FROM lydie_meta WHERE substr(key, 1, ?) = ?",
+          [from.length, from],
+        );
+        return new Map(rows.map((r) => [r.key.slice("app:".length), r.value]));
       },
     },
 

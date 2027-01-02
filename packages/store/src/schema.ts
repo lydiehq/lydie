@@ -13,6 +13,7 @@ export const SYNCED_TABLES = [
   "teamspace_members",
   "access_scope_members",
   "documents",
+  "body_versions",
   "document_grants",
   "share_links",
   "links",
@@ -156,6 +157,9 @@ export function createSchema(mode: StoreMode = "local") {
         },
       },
     ),
+    // Which version each page's body is at on the server (id = document id). Comes only to a client that
+    // subscribes to the `body_versions` stream; empty everywhere else.
+    body_versions: new Table({ workspace_id: column.text, version: column.text }, shared),
     links: new Table(
       {
         workspace_id: column.text,

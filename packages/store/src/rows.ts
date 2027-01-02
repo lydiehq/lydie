@@ -486,3 +486,20 @@ export function toDocumentAccess(row: Row): DocumentAccess {
     level: (str(row.level) as DocumentAccess["level"]) ?? null,
   };
 }
+
+export type PageCopy = {
+  document: Document;
+  access: DocumentAccess;
+  hasGrants: boolean;
+  // null: the server has no text for it, or this device did not ask for the versions.
+  bodyVersion: string | null;
+};
+
+export function toPageCopy(row: Row): PageCopy {
+  return {
+    document: toDocument(row),
+    access: toDocumentAccess(row),
+    hasGrants: Number(row.has_grants) === 1,
+    bodyVersion: str(row.body_version),
+  };
+}

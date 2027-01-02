@@ -8,6 +8,7 @@ import type {
   DatabaseView,
   Document,
   DocumentAccess,
+  DocumentBody,
   DocumentGrantRow,
   Favorite,
   OutgoingLink,
@@ -46,6 +47,7 @@ import {
   toGrant,
   toMention,
   toOutgoingLink,
+  toPageCopy,
   toProperty,
   toPublicAccess,
   toPublicPage,
@@ -60,7 +62,7 @@ import {
   toWorkspaceMember,
   VIEW_COLUMNS,
 } from "./rows.ts";
-import type { DocWithBody } from "./rows.ts";
+import type { DocWithBody, PageCopy } from "./rows.ts";
 
 // A domain query: SQL, parameters and a row mapper. The same descriptor runs once (`store.query`),
 // and as a live query (`store.live`).
@@ -1028,6 +1030,57 @@ export function accessOf(ids: readonly string[]): StoreQuery<DocumentAccess> {
   };
 }
 
+// Every page of a cloud workspace on this device, trashed ones too, with what a copy of it in a folder
+// goes by: the person's level, the version of its body, and whether someone was given this page apart
+// from those who have what it is in.
+export function pageCopies(workspaceId: string): StoreQuery<PageCopy> {
+  return {
+    name: "pageCopies",
+    sql: `SELECT ${documentColumns("d")}, d.teamspace_id, d.private_owner_id, d.restricted, d.scope_id,
+            (SELECT a.level FROM access_scope_members a WHERE a.scope_id = d.scope_id LIMIT 1) AS level,
+            (SELECT b.version FROM body_versions b WHERE b.id = d.id) AS body_version,
+            EXISTS (SELECT 1 FROM document_grants g WHERE g.document_id = d.id) AS has_grants
+          FROM documents d WHERE d.workspace_id = ? ORDER BY d.id`,
+    parameters: [workspaceId],
+    map: toPageCopy,
+    key: (p) => p.document.id,
+    tables: ["documents", "access_scope_members", "body_versions", "document_grants"],
+  };
+}
+
+// What is on its way to the server (`Store.oplog`), without what it says.
+export type PendingOperation = { id: string; operation: string; documentId: string | null };
+
+export function pendingOperations(): StoreQuery<PendingOperation> {
+  return {
+    name: "pendingOperations",
+    sql: "SELECT id, operation, input ->> '$.id' AS document_id FROM operation_log ORDER BY id",
+    parameters: [],
+    map: (r) => ({
+      id: String(r.id),
+      operation: String(r.operation),
+      documentId: (r.document_id as string | null) ?? null,
+    }),
+    key: (r) => r.id,
+    tables: ["operation_log"],
+  };
+}
+
+export function bodies(workspaceId: string): StoreQuery<{ id: string } & DocumentBody> {
+  return {
+    name: "bodies",
+    sql: "SELECT id, markdown, version FROM document_bodies WHERE workspace_id = ?",
+    parameters: [workspaceId],
+    map: (r) => ({
+      id: String(r.id),
+      markdown: String(r.markdown ?? ""),
+      version: String(r.version),
+    }),
+    key: (r) => r.id,
+    tables: ["document_bodies"],
+  };
+}
+
 // A public link counts until it is revoked (the row leaves) or expires. Timestamps arrive as
 // Postgres text ("2026-11-16 10:00:00Z"), which julianday reads as well as ISO.
 const LIVE_LINK = "(s.expires_at IS NULL OR julianday(s.expires_at) > julianday('now'))";
@@ -1104,6 +1157,9 @@ export const queries = {
   grants,
   myAccess,
   accessOf,
+  pageCopies,
+  pendingOperations,
+  bodies,
   publicPages,
   publicAccess,
   databaseTemplates,
