@@ -396,7 +396,8 @@ describe("uploader", () => {
       );
     };
     const error = await failure(uploader.drain());
-    expect(error.message).toContain("1 of 3");
+    // Shown in the sync details as it is.
+    expect(error.message).toBe("Lydie Cloud handled 1 of 3 changes. The rest are still waiting.");
     expect(oplog.entries).toHaveLength(2);
   });
 

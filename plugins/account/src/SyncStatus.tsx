@@ -66,7 +66,7 @@ export function RejectedList({
           </li>
         ))}
       </ul>
-      <p className="text-xs text-gray-400">These pages show what the server has.</p>
+      <p className="text-xs text-gray-400">These pages were set back to what is in Lydie Cloud.</p>
     </div>
   );
 }

@@ -12,7 +12,7 @@ const at = "2026-11-13T04:00:00.000Z";
 
 function show(options: { offline?: string; refuse?: boolean; methods?: string[] } = {}) {
   const calls: { id: string; input: Record<string, string> }[] = [];
-  const confirms: { message: string; detail?: string }[] = [];
+  const confirms: { message: string; detail?: string; confirmLabel?: string }[] = [];
   const state = {
     status: "signed-in",
     user: { id: "u1", email: "ada@example.com", twoFactorEnabled: false },
@@ -84,7 +84,7 @@ function show(options: { offline?: string; refuse?: boolean; methods?: string[] 
     backend,
     workspace: info,
     services: { account },
-    confirm: async (question: { message: string; detail?: string }) => {
+    confirm: async (question: (typeof confirms)[number]) => {
       confirms.push(question);
       return true;
     },
@@ -123,9 +123,9 @@ test("lists tokens and apps of every workspace, with what each may do", async ()
 
 test("ends one token, one app or the other devices, and nothing besides", async () => {
   const { calls, confirms } = show();
-  await press("Revoke access of Script in Studio");
+  await press("Revoke Script in Studio");
   await waitFor(() => expect(screen.getAllByTestId("access-token")).toHaveLength(1));
-  await press("Revoke access of Clipper in Studio");
+  await press("Disconnect Clipper in Studio");
   await screen.findByText("No apps connected.");
   await press("Sign out all other devices");
   await waitFor(() => expect(screen.getAllByTestId("signed-in-device")).toHaveLength(1));
@@ -135,6 +135,11 @@ test("ends one token, one app or the other devices, and nothing besides", async 
     { id: "oauthGrant.revoke", input: { grantId: "g1" } },
     { id: "authSession.revokeOthers", input: {} },
   ]);
+  // One name for each: on the button, in the question and on its answer.
+  expect(confirms.slice(0, 2)).toMatchObject([
+    { message: "Revoke Script?", confirmLabel: "Revoke" },
+    { message: "Disconnect Clipper?", confirmLabel: "Disconnect" },
+  ]);
   expect(confirms[1]!.detail).toBe(
     "It can no longer add to your inbox or to collections that take clips.",
   );
@@ -143,14 +148,14 @@ test("ends one token, one app or the other devices, and nothing besides", async 
 test("names a workspace whose list did not load, and keeps what was not ended", async () => {
   show({ offline: "w1", refuse: true });
   expect((await screen.findAllByText(/Home did not answer/)).length).toBeGreaterThan(0);
-  await press("Revoke access of Script in Studio");
+  await press("Revoke Script in Studio");
   expect((await screen.findAllByText("The server said no")).length).toBeGreaterThan(0);
   expect(screen.getAllByTestId("access-token")).toHaveLength(1);
 });
 
 test("the keyboard goes on from the row that took the place of an ended one", async () => {
   show();
-  const buttons = () => screen.getAllByRole("button", { name: /^Revoke access of Script/ });
+  const buttons = () => screen.getAllByRole("button", { name: /^Revoke Script/ });
   await screen.findAllByTestId("access-token");
   buttons()[0]!.focus();
   fireEvent.click(buttons()[0]!);

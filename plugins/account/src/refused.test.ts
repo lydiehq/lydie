@@ -6,13 +6,13 @@ const refused = (operation: string, pageTitle?: string | null, code = "change_fa
   describeRejected({
     operationId: "op",
     operation,
-    reason: { code, message: "Lydie Cloud could not take this change." },
+    reason: { code, message: "Lydie Cloud did not accept this change." },
     rejectedAt: "2026-12-31T00:00:00.000Z",
     pageTitle,
   });
 
 test("a refused change names its page", () => {
-  const why = "Lydie Cloud could not take this change.";
+  const why = "Lydie Cloud did not accept this change.";
   expect(refused("doc.rename", "Plan")).toBe(`Could not rename “Plan”: ${why}`);
   expect(refused("doc.purge", "Plan", "forbidden")).toBe(
     "Could not delete “Plan” permanently: you no longer have access",

@@ -268,8 +268,9 @@ export function Sidebar() {
             )
           }
         >
-          {status.rejected.length} change{status.rejected.length === 1 ? " was" : "s were"} refused
-          by the server: {status.rejected[0]!.reason.message}
+          {status.rejected.length === 1
+            ? `1 change was refused by the server: ${status.rejected[0]!.reason.message}`
+            : `${status.rejected.length} changes were refused by the server.`}
         </StatusBanner>
       )}
       {!host.backend.info.persistent && !host.backend.info.ephemeral && (

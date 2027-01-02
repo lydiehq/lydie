@@ -68,12 +68,11 @@ export function AccessSections({ api }: { api: AccountApi }) {
 
   const revoke = async (
     button: Element,
-    question: { message: string; detail: string },
+    question: { message: string; detail: string; confirmLabel: string },
     end: () => Promise<unknown>,
   ) => {
     const sure = await app.confirm({
       ...question,
-      confirmLabel: "Revoke access",
       destructive: true,
     });
     if (!sure) return;
@@ -140,16 +139,20 @@ export function AccessSections({ api }: { api: AccountApi }) {
                 <Button
                   size="xs"
                   variant="ghost"
-                  aria-label={`Revoke access of ${t.name} in ${t.workspace}`}
+                  aria-label={`Revoke ${t.name} in ${t.workspace}`}
                   onPress={({ target }) =>
                     void revoke(
                       target,
-                      { message: `Revoke ${t.name}?`, detail: "Anything using it stops working." },
+                      {
+                        message: `Revoke ${t.name}?`,
+                        detail: "Anything using it stops working.",
+                        confirmLabel: "Revoke",
+                      },
                       () => api.call("apiToken.revoke", { tokenId: t.id }),
                     )
                   }
                 >
-                  Revoke access
+                  Revoke
                 </Button>
               }
             />
@@ -159,7 +162,7 @@ export function AccessSections({ api }: { api: AccountApi }) {
       </SettingsSection>
       <SettingsSection
         title="Connected apps"
-        description="Apps you allowed to act for you, such as Claude, ChatGPT or the web clipper, in every workspace. They stay connected until you revoke them, also after a new password."
+        description="Apps you allowed to act for you, such as Claude, ChatGPT or the web clipper, in every workspace. They stay connected until you disconnect them, also after a new password."
       >
         {card(
           (access?.apps ?? []).map((g) => (
@@ -178,16 +181,20 @@ export function AccessSections({ api }: { api: AccountApi }) {
                 <Button
                   size="xs"
                   variant="ghost"
-                  aria-label={`Revoke access of ${g.client.name} in ${g.workspace}`}
+                  aria-label={`Disconnect ${g.client.name} in ${g.workspace}`}
                   onPress={({ target }) =>
                     void revoke(
                       target,
-                      { message: `Disconnect ${g.client.name}?`, detail: lostAccess(g.scopes) },
+                      {
+                        message: `Disconnect ${g.client.name}?`,
+                        detail: lostAccess(g.scopes),
+                        confirmLabel: "Disconnect",
+                      },
                       () => api.call("oauthGrant.revoke", { grantId: g.id }),
                     )
                   }
                 >
-                  Revoke access
+                  Disconnect
                 </Button>
               }
             />
